@@ -243,7 +243,7 @@ export class HudOverlay {
     this.stockText.textContent = `Tortillas ∞ · Carne ${snapshot.meatStock}/${snapshot.meatMax} · Chiles ${snapshot.chiliStock}/${snapshot.chiliMax} | Tacos: ${snapshot.tacosDelivered} · Fuegos: ${snapshot.activeFires}${mini} · ${Math.round(fps)} FPS`;
     this.muteBtn.textContent = snapshot.muted ? '🔇' : '🔊';
 
-    this.progressText.textContent = `🌍 Mundos: ${snapshot.worldsConquered}/${snapshot.worldsTotal} · 🦴 Reliquias: ${snapshot.relicsCollected}/${snapshot.relicsTotal}`;
+    this.progressText.textContent = `🌍 ${snapshot.worldsConquered}/${snapshot.worldsTotal} · 🦴 ${snapshot.relicsCollected}/${snapshot.relicsTotal}`;
     this.camBtn.textContent = `🎥 ${this.getCameraSpanishName(snapshot.cameraMode)} [C]`;
 
     this.updateDinoCard(0, snapshot.dinos[0], snapshot.mode);
@@ -729,7 +729,7 @@ export class HudOverlay {
     const progressCamPill = document.createElement('div');
     progressCamPill.className = 'rex-glass-pill rex-progress-cam-pill';
     this.progressText = document.createElement('span');
-    this.progressText.textContent = '🌍 Mundos: 0/3 · 🦴 Reliquias: 0/6';
+    this.progressText.textContent = '🌍 0/3 · 🦴 0/6';
     this.camBtn = document.createElement('button');
     this.camBtn.className = 'rex-cam-btn';
     this.camBtn.textContent = '🎥 Aventura [C]';

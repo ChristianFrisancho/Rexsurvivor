@@ -41,3 +41,11 @@
 - [x] Optimize draw calls (`InstancedMesh` batching, pooled materials), adaptive software WebGL scaling, HUD/telemetry throttling, parallel camera glide, and zero-lag `updateMatrixWorld` label projections
 - [x] Complete multi-pass visual/physics frame audit and live browser verification (`0` console errors, `0` failed requests, `23/23` PBR textures verified)
 - [x] Update documentation and verify `tsc --noEmit`, `vitest run`, and `vite build` (`dist/`)
+
+## Phase 7: AAA 3D Overhaul — Skeletal Dinosaurs, Sculpted Food, Open World & 3 Dimensional Realms
+- [x] Upgrade [`scripts/generate_assets.py`](./scripts/generate_assets.py) to `512x512` PBR maps (`44` PNG textures including `tortilla`, `meat_raw`, `meat_cooked`, `sandstone`, `ice`, `lava`, `canyon`) and `20` 16-bit WAV SFX
+- [x] Implement articulated skeletal rigs (`DinoRigBuilder.ts`), expressive procedural animator (`DinoAnimator3D.ts` with blinking eyelids, jaw roars/flames, 3-joint strides, chop strikes), and 4-stage Chef Hat parabolic throw with foot-catch kick -> head bounce
+- [x] Implement sculpted realistic 3D food (`FoodMeshBuilder.ts`: curved U-shell tacos, carne asada, marbled bone-in steaks, curved chiles), layered Taquería assembly previews, Aztec gyro Laser Core, and T-Rex idol Totem
+- [x] Expand playable Open World valley to `136m x 108m` across 5 biomes with GLSL Sky Dome (`SkyDomeBuilder.ts`), lava rivers & bridges, fossil ribcage arches, `papel picado`, volcano caldera, Mayan pyramid, crystal waterfall cliff, `6` Golden Relics, `3` breakable boulders, and `3` speed geysers
+- [x] Build `3` playable Dimensional Puzzle Realms ([`src/domain/realmPuzzleLogic.ts`](./src/domain/realmPuzzleLogic.ts) + [`src/game3d/RealmManager3D.ts`](./src/game3d/RealmManager3D.ts)): *Santuario de Magma*, *Templo del Sol Jurásico*, and *Caverna de Cristales Congelados* (`7x5` sliding frost cube solver) with unit tests (`9` test files, `28` tests passing)
+- [x] Implement `Mundo Abierto (Exploración Libre)` mode, `C` camera presets (`Aventura` / `Cerca` / `Táctica`) + mouse wheel zoom, Radar Mini-Map & Realm Objective HUD card, circular SVG hat cooldown ring, and horizon/HUD visual polish fixes

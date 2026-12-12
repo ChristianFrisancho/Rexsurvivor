@@ -558,10 +558,10 @@ export class GameApp3D {
       const rightZ = -Math.sin(orbitAngle);
       this.camera.position.set(
         Math.sin(orbitAngle) * 16.0,
-        8.4,
+        5.8,
         Math.cos(orbitAngle) * 16.0,
       );
-      this.camera.lookAt(-rightX * 3.8, 1.85, -rightZ * 3.8);
+      this.camera.lookAt(-rightX * 3.8, 2.75, -rightZ * 3.8);
       this.dino1.animate(dt, this.totalTimeSec, true, 0);
       this.dino2.animate(dt, this.totalTimeSec, false, 0);
       this.kitchen.update(dt, this.totalTimeSec, []);

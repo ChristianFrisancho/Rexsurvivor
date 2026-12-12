@@ -742,22 +742,62 @@ export class KitchenManager3D {
       s.itemPreview = undefined;
     }
 
+    if (s.type === 'ASSEMBLY') {
+      const res = getAssemblyResult(s.assembly);
+      if (res) {
+        s.itemPreview = this.factory.createItemMesh({ type: res, state: 'READY' });
+        s.itemPreview.scale.setScalar(1.2);
+        s.itemAnchor.add(s.itemPreview);
+        return;
+      }
+
+      if (
+        s.assembly.hasTortilla ||
+        s.assembly.hasCookedMeat ||
+        s.assembly.choppedChilies > 0
+      ) {
+        const stack = new THREE.Group();
+        let nextY = 0;
+
+        if (s.assembly.hasTortilla) {
+          const tortilla = this.factory.createItemMesh({ type: 'TORTILLA', state: 'RAW' });
+          tortilla.position.y = nextY;
+          stack.add(tortilla);
+          nextY += 0.08;
+        }
+
+        if (s.assembly.hasCookedMeat) {
+          const meat = this.factory.createItemMesh({ type: 'MEAT', state: 'COOKED' });
+          meat.position.y = nextY;
+          stack.add(meat);
+          nextY += 0.09;
+        }
+
+        if (s.assembly.choppedChilies > 0) {
+          const chili1 = this.factory.createItemMesh({ type: 'CHILI', state: 'CHOPPED' });
+          chili1.position.y = nextY;
+          stack.add(chili1);
+
+          if (s.assembly.choppedChilies >= 2) {
+            const chili2 = this.factory.createItemMesh({ type: 'CHILI', state: 'CHOPPED' });
+            chili2.position.set(0.11, nextY + 0.03, -0.06);
+            chili2.rotation.y = 0.85;
+            stack.add(chili2);
+          }
+        }
+
+        stack.scale.setScalar(1.2);
+        s.itemPreview = stack;
+        s.itemAnchor.add(s.itemPreview);
+      }
+      return;
+    }
+
     let previewItem: CarriedItem | null = null;
     if (s.type === 'CHOP_BOARD') {
       previewItem = s.boardItem;
     } else if (s.type === 'COMAL') {
       previewItem = s.grill.item;
-    } else if (s.type === 'ASSEMBLY') {
-      const res = getAssemblyResult(s.assembly);
-      if (res) {
-        previewItem = { type: res, state: 'READY' };
-      } else if (s.assembly.hasCookedMeat) {
-        previewItem = { type: 'MEAT', state: 'COOKED' };
-      } else if (s.assembly.hasTortilla) {
-        previewItem = { type: 'TORTILLA', state: 'RAW' };
-      } else if (s.assembly.choppedChilies > 0) {
-        previewItem = { type: 'CHILI', state: 'CHOPPED' };
-      }
     }
 
     if (previewItem) {

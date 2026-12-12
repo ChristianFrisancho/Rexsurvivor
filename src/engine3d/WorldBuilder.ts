@@ -710,10 +710,10 @@ export class WorldBuilder {
     group.add(pyramidGroup);
 
     // 3. North Giant Crystal Spires & Waterfall Cliff (x = 0, z = -88)
-    const cliff = new THREE.Mesh(new THREE.BoxGeometry(44, 28, 16), volcanicMat);
-    cliff.position.set(0, 14, -92);
+    const cliff = new THREE.Mesh(new THREE.BoxGeometry(40, 14, 14), volcanicMat);
+    cliff.position.set(0, 7, -92);
     const waterfall = new THREE.Mesh(
-      new THREE.PlaneGeometry(8.5, 28),
+      new THREE.PlaneGeometry(8.5, 14),
       new THREE.MeshBasicMaterial({
         color: 0x67e8f9,
         transparent: true,
@@ -721,7 +721,7 @@ export class WorldBuilder {
         side: THREE.DoubleSide,
       }),
     );
-    waterfall.position.set(0, 14, -83.8);
+    waterfall.position.set(0, 7, -84.8);
     group.add(cliff, waterfall);
 
     const bigCrystalMat = new THREE.MeshStandardMaterial({
@@ -731,10 +731,10 @@ export class WorldBuilder {
       roughness: 0.14,
     });
     for (const [cx, cz, ch] of [
-      [-14, -82, 22],
-      [15, -82, 24],
-      [-26, -78, 16],
-      [28, -76, 18],
+      [-14, -82, 12],
+      [15, -82, 14],
+      [-26, -78, 10],
+      [28, -76, 11],
     ]) {
       const spire = new THREE.Mesh(new THREE.ConeGeometry(4.2, ch, 6), bigCrystalMat);
       spire.position.set(cx, ch / 2, cz);
@@ -744,15 +744,15 @@ export class WorldBuilder {
 
     // 4. Full 360-degree distant mountain ridge silhouettes (zero void horizon!)
     const ridgeCount = 32;
-    const mountainGeo = new THREE.ConeGeometry(20, 32, 6);
+    const mountainGeo = new THREE.ConeGeometry(20, 17, 6);
     const mountainInst = new THREE.InstancedMesh(mountainGeo, volcanicMat, ridgeCount);
     const dummy = new THREE.Object3D();
     for (let i = 0; i < ridgeCount; i++) {
       const a = (i / ridgeCount) * Math.PI * 2;
-      const r = 108 + (i % 3) * 14;
+      const r = 118 + (i % 3) * 14;
       const sx = 0.8 + (i % 4) * 0.25;
       const sy = 0.7 + ((i * 7) % 5) * 0.24;
-      dummy.position.set(Math.cos(a) * r, 14 * sy, Math.sin(a) * r);
+      dummy.position.set(Math.cos(a) * r, 8.5 * sy, Math.sin(a) * r);
       dummy.rotation.set(0, a, 0);
       dummy.scale.set(sx, sy, sx);
       dummy.updateMatrix();
