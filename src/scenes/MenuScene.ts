@@ -105,14 +105,14 @@ export class MenuScene extends Phaser.Scene {
 
     // Controls quick guide panel
     this.add
-      .rectangle(cx, 505, 760, 146, 0x0f172a, 0.88)
+      .rectangle(cx, 505, 940, 148, 0x0f172a, 0.88)
       .setStrokeStyle(2, 0x475569)
       .setDepth(6);
 
     this.add
       .text(
         cx,
-        452,
+        450,
         'GUÍA RÁPIDA DE CONTROLES',
         {
           fontSize: '15px',
@@ -127,12 +127,13 @@ export class MenuScene extends Phaser.Scene {
       .text(
         cx,
         514,
-        '1P:  Mover [WASD / Flechas]  ·  Interactuar / Picar / Extintor [E / Espacio]  ·  Lanzar Sombrero [Q / Shift]  ·  Habilidad [F]\n2P:  Jugador 1 [WASD + E + Q/F]   |   Jugador 2 [Flechas + Enter + Shift]\nAudio:  Silenciar / Activar [M]   ·   Meta:  Carga el Núcleo Láser al 100% antes de 04:00',
+        '1P: Mover [WASD / Flechas] · Interactuar / Picar / Extintor [E / Espacio] · Sombrero [Q / Shift] · Habilidad [F]\n2P: Jugador 1 [WASD + E + Q/F]   |   Jugador 2 [Flechas + Enter + Shift]\nAudio: Silenciar [M]   ·   Meta: Carga el Núcleo Láser al 100% antes de 04:00',
         {
-          fontSize: '14px',
+          fontSize: '13.5px',
           color: '#cbd5e1',
           align: 'center',
           lineSpacing: 10,
+          wordWrap: { width: 900 },
         },
       )
       .setOrigin(0.5)

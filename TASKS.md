@@ -42,8 +42,8 @@
 - [x] Verify Phase 5 tests and build (`npm test && npm run build`)
 
 ## Phase 6: AWS Infrastructure, Juice Polish, Docs & End-to-End Browser QA
-- [ ] Create `infra/aws/template.yaml`, `infra/aws/lambdas/scores/index.mjs`, and `infra/aws/README.md`
-- [ ] Add unit tests for AWS Lambda handler (`tests/infra/scoresLambda.test.ts`)
-- [ ] Audit screen-shake, floating texts, and off-screen directional edge arrows
-- [ ] Update `README.md`, `docs/README.md`, and `docs/reference/aws-deployment-guide.md`
-- [ ] Run full `tsc`, `vitest`, `vite build`, and live browser verification
+- [x] Create `infra/aws/template.yaml`, `infra/aws/lambdas/scores/index.mjs`, and `infra/aws/README.md`
+- [x] Add unit tests for AWS Lambda handler (`tests/infra/scoresLambda.test.ts`)
+- [x] Audit screen-shake, floating texts, and off-screen directional edge arrows
+- [x] Update `README.md`, `docs/README.md`, and `docs/reference/aws-deployment-guide.md`
+- [x] Run full `tsc`, `vitest`, `vite build`, and live browser verification

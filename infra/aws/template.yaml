@@ -1,0 +1,119 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: RexSurvivor Hackathon Serverless Backend (API Gateway HTTP API + Lambda + DynamoDB + optional Amazon Bedrock)
+
+Parameters:
+  TableName:
+    Type: String
+    Default: RexSurvivorScores
+    Description: DynamoDB table storing RexSurvivor leaderboard submissions.
+  EnableBedrock:
+    Type: String
+    Default: 'false'
+    AllowedValues: ['true', 'false']
+    Description: Set to true to enable Amazon Bedrock prehistoric taco name generation.
+  BedrockModelId:
+    Type: String
+    Default: anthropic.claude-3-5-haiku-20241022-v1:0
+    Description: Amazon Bedrock model identifier used by GET /recipe when enabled.
+
+Conditions:
+  UseBedrock: !Equals [!Ref EnableBedrock, 'true']
+
+Globals:
+  Function:
+    Runtime: nodejs22.x
+    Timeout: 10
+    MemorySize: 256
+    Architectures:
+      - x86_64
+
+Resources:
+  RexSurvivorScoresTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Ref TableName
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: id
+          AttributeType: S
+        - AttributeName: timeRemaining
+          AttributeType: N
+        - AttributeName: board
+          AttributeType: S
+      KeySchema:
+        - AttributeName: id
+          KeyType: HASH
+        - AttributeName: timeRemaining
+          KeyType: RANGE
+      GlobalSecondaryIndexes:
+        - IndexName: LeaderboardIndex
+          KeySchema:
+            - AttributeName: board
+              KeyType: HASH
+            - AttributeName: timeRemaining
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+
+  RexSurvivorApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      CorsConfiguration:
+        AllowOrigins:
+          - '*'
+        AllowMethods:
+          - GET
+          - POST
+          - OPTIONS
+        AllowHeaders:
+          - Content-Type
+
+  ScoresFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: lambdas/scores/
+      Handler: index.handler
+      Environment:
+        Variables:
+          TABLE_NAME: !Ref RexSurvivorScoresTable
+          ENABLE_BEDROCK: !Ref EnableBedrock
+          BEDROCK_MODEL_ID: !Ref BedrockModelId
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref RexSurvivorScoresTable
+        - !If
+          - UseBedrock
+          - Statement:
+              - Effect: Allow
+                Action:
+                  - bedrock:InvokeModel
+                Resource: !Sub arn:aws:bedrock:${AWS::Region}::foundation-model/${BedrockModelId}
+          - !Ref AWS::NoValue
+      Events:
+        PostScore:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref RexSurvivorApi
+            Path: /scores
+            Method: POST
+        GetLeaderboard:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref RexSurvivorApi
+            Path: /leaderboard
+            Method: GET
+        GetRecipe:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref RexSurvivorApi
+            Path: /recipe
+            Method: GET
+
+Outputs:
+  ApiBaseUrl:
+    Description: Base URL for VITE_AWS_API_URL in AWS Amplify / .env
+    Value: !Sub https://${RexSurvivorApi}.execute-api.${AWS::Region}.amazonaws.com
+  TableName:
+    Description: DynamoDB Leaderboard Table Name
+    Value: !Ref RexSurvivorScoresTable

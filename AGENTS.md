@@ -19,6 +19,7 @@ These instructions apply throughout this repository. Read any more specific `AGE
 
 - `src/`: application and domain source code, organized by clear module boundaries.
 - `tests/`: automated unit, integration, and end-to-end tests mirroring `src/`.
+- `infra/`: infrastructure-as-code templates and serverless handlers (e.g., `infra/aws/`).
 - `docs/README.md`: entry point to current documentation.
 - `docs/decisions/`: dated architectural and workflow decisions (`YYYY-MM-DD-topic.md`).
 - `docs/reference/`: source-backed reference material and external specifications.
