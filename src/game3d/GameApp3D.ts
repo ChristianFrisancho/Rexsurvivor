@@ -14,6 +14,7 @@ import { AssetRegistry } from '../engine3d/AssetRegistry';
 import { MeshFactory } from '../engine3d/MeshFactory';
 import { ParticlePool } from '../engine3d/ParticlePool';
 import { PhysicsWorld } from '../engine3d/PhysicsWorld';
+import type { RealmId } from '../engine3d/SkyDomeBuilder';
 import {
   WorldBuilder,
   type WorldEnvironmentHandles,
@@ -21,15 +22,18 @@ import {
 import { audioSystem } from '../systems/AudioSystem';
 import { HudOverlay } from '../ui/HudOverlay';
 import type {
+  CameraPreset,
   DinoHudSnapshot,
   GameEndPayload,
   GameMode,
   HudSnapshot,
+  PlayStyle,
 } from '../types/gameTypes';
 import { ChefHat3D, DinoController3D } from './DinoController3D';
 import { ExteriorManager3D } from './ExteriorManager3D';
 import { HazardsManager3D } from './HazardsManager3D';
 import { KitchenManager3D, type ProjectedLabel } from './KitchenManager3D';
+import { RealmManager3D } from './RealmManager3D';
 
 type AppState = 'MENU' | 'PLAYING' | 'END';
 
@@ -41,6 +45,13 @@ declare global {
       triangles: number;
       state: AppState;
       mode: GameMode;
+      playStyle: PlayStyle;
+      activeRealm: RealmId;
+      cameraMode: CameraPreset;
+      hatPhase: string;
+      relicsCollected: number;
+      worldsConquered: number;
+      activeFires: number;
       laserCharge: number;
       timeRemaining: number;
       physicsBodies: number;
@@ -85,6 +96,7 @@ export class GameApp3D {
   private kitchen!: KitchenManager3D;
   private hazards!: HazardsManager3D;
   private exterior!: ExteriorManager3D;
+  private realmManager!: RealmManager3D;
   private dino1!: DinoController3D;
   private dino2!: DinoController3D;
   private activeDino!: DinoController3D;
@@ -96,6 +108,10 @@ export class GameApp3D {
 
   private appState: AppState = 'MENU';
   private mode: GameMode = '1P';
+  private playStyle: PlayStyle = 'MISSION';
+  private cameraMode: CameraPreset = 'ADVENTURE';
+  private manualZoomOffset = 0;
+
   private timeRemaining: number = GAME_CONFIG.timers.meteorSeconds;
   private shakeIntensity = 0;
   private cutsceneVictory = false;
@@ -123,7 +139,7 @@ export class GameApp3D {
   private lastLaserSent = -1;
   private lastTacosSent = -1;
   private lastShadowUpdateMs = 0;
-  private readonly camTarget = new THREE.Vector3(0, 0.9, 0);
+  private readonly camTarget = new THREE.Vector3(0, 1.5, 0);
   private camZoom = 0;
   private readonly setPausedHook = (paused: boolean): void => {
     this.paused = paused;
@@ -138,7 +154,7 @@ export class GameApp3D {
     });
 
     const maxDpr = this.isSoftwareRenderer
-      ? 0.7
+      ? 0.72
       : Math.min(window.devicePixelRatio || 1, 1.75);
     this.renderer.setPixelRatio(maxDpr);
     this.renderer.setSize(container.clientWidth || 1280, container.clientHeight || 720);
@@ -156,10 +172,10 @@ export class GameApp3D {
 
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(
-      46,
+      48,
       (container.clientWidth || 1280) / (container.clientHeight || 720),
       0.5,
-      180,
+      360,
     );
 
     const maxAniso = this.renderer.capabilities.getMaxAnisotropy();
@@ -168,11 +184,12 @@ export class GameApp3D {
     this.particles = new ParticlePool(this.scene, 480);
 
     this.hud = new HudOverlay(container, {
-      onStartGame: (mode) => this.startMatch(mode),
+      onStartGame: (mode, style) => this.startMatch(mode, style),
       onReturnMenu: () => this.enterMenu(),
       onToggleMute: () => {
         audioSystem.toggleMute();
       },
+      onCycleCamera: () => this.cycleCameraPreset(),
     });
 
     this.bindInputEvents();
@@ -180,39 +197,47 @@ export class GameApp3D {
 
   static async create(container: HTMLElement): Promise<GameApp3D> {
     const app = new GameApp3D(container);
-    await app.rebuildWorld('1P');
+    await app.rebuildWorld('1P', 'MISSION');
     app.appState = 'MENU';
     app.hud.showMenu();
     app.loop(performance.now());
     return app;
   }
 
-  private async rebuildWorld(mode: GameMode): Promise<void> {
+  private async rebuildWorld(mode: GameMode, playStyle: PlayStyle): Promise<void> {
     this.isRebuilding = true;
     try {
       const nextPhysics = await PhysicsWorld.create();
-      this.swapWorld(mode, nextPhysics);
+      this.swapWorld(mode, playStyle, nextPhysics);
     } finally {
       this.isRebuilding = false;
     }
   }
 
-  private rebuildWorldSync(mode: GameMode): void {
+  private rebuildWorldSync(mode: GameMode, playStyle: PlayStyle): void {
     this.isRebuilding = true;
     try {
       const nextPhysics = PhysicsWorld.createSync();
-      this.swapWorld(mode, nextPhysics);
+      this.swapWorld(mode, playStyle, nextPhysics);
     } finally {
       this.isRebuilding = false;
     }
   }
 
-  private swapWorld(mode: GameMode, nextPhysics: PhysicsWorld): void {
+  private swapWorld(
+    mode: GameMode,
+    playStyle: PlayStyle,
+    nextPhysics: PhysicsWorld,
+  ): void {
     this.disposeSessionEntities();
     this.mode = mode;
+    this.playStyle = playStyle;
     this.timeRemaining = GAME_CONFIG.timers.meteorSeconds;
     this.shakeIntensity = 0;
     this.channelMap.clear();
+    this.cameraMode = 'ADVENTURE';
+    this.manualZoomOffset = 0;
+    this.applyCameraFov(48);
 
     const keepMesh = this.particles.mesh;
     while (this.scene.children.length > 0) {
@@ -247,7 +272,9 @@ export class GameApp3D {
           this.spawnWorldFloatingText(wx, 2.2, wz, '+RECURSO RESCATADO', '#4ade80');
         },
       },
+      this.worldEnv.overworldGroup,
     );
+    this.hazards.setFreeRoam(playStyle === 'FREE_ROAM');
 
     this.kitchen = new KitchenManager3D(
       this.scene,
@@ -277,6 +304,43 @@ export class GameApp3D {
       this.physics,
       this.particles,
       this.worldEnv.overworldGroup,
+    );
+
+    this.realmManager = new RealmManager3D(
+      this.scene,
+      this.worldEnv.overworldGroup,
+      this.factory,
+      this.assets,
+      this.physics,
+      this.particles,
+      {
+        onWarpToRealm: (realm) => this.warpToRealm(realm),
+        onExitToOverworld: (sx, sz) => this.warpToOverworld(sx, sz),
+        onFloatingText: (wx, wy, wz, text, color) =>
+          this.spawnWorldFloatingText(wx, wy, wz, text, color),
+        onAlertBanner: (text, color) => this.hud.showAlertBanner(text, color),
+        onScreenShake: (intensity = 0.28) => {
+          this.shakeIntensity = Math.max(this.shakeIntensity, intensity);
+        },
+        onGrantRelicItem: (item, targetDino, wx, wz) => {
+          if (!targetDino.carriedItem) {
+            targetDino.setCarriedItem(item);
+            this.spawnWorldFloatingText(wx, 2.5, wz, '¡RELIQUIA OBTENIDA!', '#facc15');
+          } else {
+            this.kitchen.addBonusLaserCharge(35);
+            this.spawnWorldFloatingText(wx, 2.5, wz, '+35% LÁSER DIRECTO', '#facc15');
+          }
+        },
+        onRescueMiniDino: () => {
+          this.exterior.spawnMiniDinoAtKitchen();
+        },
+        onGrantSunBlessing: () => {
+          this.kitchen.cookSpeedMultiplier = 1.25;
+        },
+        onCrystalExtinguishAllFires: () => {
+          this.hazards.clearAllFires();
+        },
+      },
     );
 
     const start1 = logicalToWorld(920, 750);
@@ -314,7 +378,7 @@ export class GameApp3D {
     }
 
     this.meteorMesh = this.factory.createMeteorMesh();
-    this.meteorMesh.position.set(0, 26, -16);
+    this.meteorMesh.position.set(0, 34, -26);
     this.scene.add(this.meteorMesh);
 
     this.laserBeamMesh = undefined;
@@ -324,49 +388,123 @@ export class GameApp3D {
     }
   }
 
-  private startMatch(mode: GameMode): void {
-    this.rebuildWorldSync(mode);
+  private warpToRealm(realm: Exclude<RealmId, 'OVERWORLD'>): void {
+    const colorCss =
+      realm === 'MAGMA_SANCTUARY'
+        ? 'rgba(249, 115, 22, 0.85)'
+        : realm === 'SUN_TEMPLE'
+          ? 'rgba(250, 204, 21, 0.85)'
+          : 'rgba(34, 211, 238, 0.85)';
+    this.hud.triggerWarpFlash(colorCss);
+
+    this.clearChannel(this.dino1);
+    this.clearChannel(this.dino2);
+    this.dino1.burstTimer = 0;
+    this.dino1.isCharging = false;
+    this.dino2.burstTimer = 0;
+    this.dino2.isCharging = false;
+
+    this.realmManager.setActiveRealm(realm);
+    this.worldEnv.overworldGroup.visible = false;
+    this.meteorMesh.visible = false;
+    this.worldEnv.setRealmAtmosphere(realm);
+
+    const sp = this.realmManager.getSpawnPointForRealm(realm);
+    this.physics.teleportDino(1, sp.x - 1.4, sp.z);
+    this.physics.teleportDino(2, sp.x + 1.4, sp.z);
+    this.dino1.setWorldPosition(sp.x - 1.4, sp.z);
+    this.dino2.setWorldPosition(sp.x + 1.4, sp.z);
+
+    this.camTarget.set(this.activeDino.x, 1.5, this.activeDino.z);
+    if (this.isSoftwareRenderer) {
+      this.renderer.shadowMap.needsUpdate = true;
+    }
+  }
+
+  private warpToOverworld(sx: number, sz: number): void {
+    this.hud.triggerWarpFlash('rgba(74, 222, 128, 0.8)');
+
+    this.clearChannel(this.dino1);
+    this.clearChannel(this.dino2);
+    this.realmManager.setActiveRealm('OVERWORLD');
+    this.worldEnv.overworldGroup.visible = true;
+    this.meteorMesh.visible = true;
+    this.worldEnv.setRealmAtmosphere('OVERWORLD');
+
+    this.physics.teleportDino(1, sx - 1.2, sz);
+    this.physics.teleportDino(2, sx + 1.2, sz);
+    this.dino1.setWorldPosition(sx - 1.2, sz);
+    this.dino2.setWorldPosition(sx + 1.2, sz);
+
+    this.camTarget.set(this.activeDino.x, 1.5, this.activeDino.z);
+    if (this.isSoftwareRenderer) {
+      this.renderer.shadowMap.needsUpdate = true;
+    }
+  }
+
+  private cycleCameraPreset(): void {
+    const order: CameraPreset[] = ['ADVENTURE', 'CLOSE', 'TACTICAL'];
+    const nextIdx = (order.indexOf(this.cameraMode) + 1) % order.length;
+    this.cameraMode = order[nextIdx];
+    const targetFov =
+      this.cameraMode === 'CLOSE' ? 50 : this.cameraMode === 'TACTICAL' ? 46 : 48;
+    this.applyCameraFov(targetFov);
+  }
+
+  private applyCameraFov(fov: number): void {
+    if (Math.abs(this.camera.fov - fov) > 0.1) {
+      this.camera.fov = fov;
+      this.camera.updateProjectionMatrix();
+    }
+  }
+
+  private startMatch(mode: GameMode, playStyle: PlayStyle = 'MISSION'): void {
+    this.rebuildWorldSync(mode, playStyle);
     this.appState = 'PLAYING';
     this.hud.showPlaying();
-    this.camTarget.set(0, 0.9, 0);
+    this.camTarget.set(0, 1.65, 0);
     this.camZoom = 0;
-    this.camera.position.set(0, 16.0, 14.2);
-    this.camera.lookAt(0, 0.9, 0);
+    this.camera.position.set(0, 9.8, 13.6);
+    this.camera.lookAt(0, 1.65, 0);
     this.camera.updateMatrixWorld(true);
+    this.worldEnv.updateAtmosphere(this.totalTimeSec, this.camera.position.x, this.camera.position.z);
   }
 
   private enterMenu(): void {
-    this.rebuildWorldSync('1P');
+    this.rebuildWorldSync('1P', 'MISSION');
     this.appState = 'MENU';
     this.hud.showMenu();
   }
 
   private finishMatch(victory: boolean): void {
     if (this.appState !== 'PLAYING') return;
+    if (this.realmManager.activeRealm !== 'OVERWORLD') {
+      this.warpToOverworld(0, 3.6);
+    }
     this.appState = 'END';
     this.cutsceneVictory = victory;
     this.cutsceneTimer = 0;
 
     if (victory) {
       audioSystem.playLaserBlast();
-      const beamGeo = new THREE.CylinderGeometry(0.45, 0.72, 34, 16);
+      const beamGeo = new THREE.CylinderGeometry(0.48, 0.78, 36, 16);
       const beamMat = new THREE.MeshBasicMaterial({
         color: 0x7dd3fc,
         transparent: true,
-        opacity: 0.92,
+        opacity: 0.94,
       });
       this.laserBeamMesh = new THREE.Mesh(beamGeo, beamMat);
-      this.laserBeamMesh.position.set(0, 17, 0);
+      this.laserBeamMesh.position.set(0, 18, 0);
       this.scene.add(this.laserBeamMesh);
 
-      this.meteorMesh.position.set(0, 22, 0);
-      this.particles.emitBurst(0, 22, 0, 0xfacc15, 70, 14, -5, 1.4, 2.5);
-      this.particles.emitBurst(0, 22, 0, 0x38bdf8, 50, 12, -3, 1.3, 2.2);
+      this.meteorMesh.position.set(0, 24, 0);
+      this.particles.emitBurst(0, 24, 0, 0xfacc15, 70, 14, -5, 1.4, 2.5);
+      this.particles.emitBurst(0, 24, 0, 0x38bdf8, 50, 12, -3, 1.3, 2.2);
       this.meteorMesh.visible = false;
       this.shakeIntensity = 0.5;
     } else {
       audioSystem.playDefeatExplosion();
-      this.meteorMesh.position.set(0, 16, -6);
+      this.meteorMesh.position.set(0, 18, -6);
       this.shakeIntensity = 0.7;
     }
 
@@ -375,6 +513,7 @@ export class GameApp3D {
       timeRemaining: this.timeRemaining,
       tacosDelivered: this.kitchen.tacosDelivered,
       mode: this.mode,
+      playStyle: this.playStyle,
       laserCharge: this.kitchen.laserCharge,
     };
     this.hud.showEnd(payload);
@@ -418,15 +557,20 @@ export class GameApp3D {
       const rightX = Math.cos(orbitAngle);
       const rightZ = -Math.sin(orbitAngle);
       this.camera.position.set(
-        Math.sin(orbitAngle) * 15.0,
-        9.5,
-        Math.cos(orbitAngle) * 15.0,
+        Math.sin(orbitAngle) * 16.0,
+        8.4,
+        Math.cos(orbitAngle) * 16.0,
       );
-      this.camera.lookAt(-rightX * 3.8, 1.3, -rightZ * 3.8);
-      this.dino1.animate(dt, this.totalTimeSec, true);
-      this.dino2.animate(dt, this.totalTimeSec, false);
+      this.camera.lookAt(-rightX * 3.8, 1.85, -rightZ * 3.8);
+      this.dino1.animate(dt, this.totalTimeSec, true, 0);
+      this.dino2.animate(dt, this.totalTimeSec, false, 0);
       this.kitchen.update(dt, this.totalTimeSec, []);
       this.worldEnv.updateLightsTarget(0, 0);
+      this.worldEnv.updateAtmosphere(
+        this.totalTimeSec,
+        this.camera.position.x,
+        this.camera.position.z,
+      );
       this.updateDebugState();
       return;
     }
@@ -455,27 +599,38 @@ export class GameApp3D {
         this.camera.lookAt(0, 2, -2);
       }
       this.applyCameraShake(dt);
+      this.worldEnv.updateAtmosphere(
+        this.totalTimeSec,
+        this.camera.position.x,
+        this.camera.position.z,
+      );
       this.updateDebugState();
       return;
     }
 
     // PLAYING state
-    this.timeRemaining = Math.max(0, this.timeRemaining - dt);
-    if (this.timeRemaining <= 0) {
-      this.finishMatch(false);
-      return;
+    if (this.playStyle === 'MISSION') {
+      this.timeRemaining = Math.max(0, this.timeRemaining - dt);
+      if (this.timeRemaining <= 0) {
+        this.finishMatch(false);
+        return;
+      }
     }
 
     // Lower meteor subtly in northern sky as countdown progresses
-    const progress = 1 - this.timeRemaining / GAME_CONFIG.timers.meteorSeconds;
+    const progress =
+      this.playStyle === 'MISSION'
+        ? 1 - this.timeRemaining / GAME_CONFIG.timers.meteorSeconds
+        : 0.15;
     this.meteorMesh.position.set(
       Math.sin(this.totalTimeSec * 0.25) * 4,
-      28 - progress * 12,
-      -18 + progress * 6,
+      34 - progress * 14,
+      -26 + progress * 8,
     );
 
+    const isOverworld = this.realmManager.activeRealm === 'OVERWORLD';
     this.handlePlayingInputs(dt);
-    if (this.mode === '1P') {
+    if (this.mode === '1P' && isOverworld) {
       this.updateDinobot(dt);
     }
 
@@ -484,16 +639,22 @@ export class GameApp3D {
 
     const activeList =
       this.mode === '2P' ? [this.dino1, this.dino2] : [this.activeDino];
-    this.kitchen.update(dt, this.totalTimeSec, activeList);
-    this.hazards.update(dt, this.totalTimeSec, [this.dino1, this.dino2], this.kitchen);
+    if (isOverworld) {
+      this.kitchen.update(dt, this.totalTimeSec, activeList);
+    }
+    this.hazards.update(dt, this.totalTimeSec, [this.dino1, this.dino2], this.kitchen, isOverworld);
     this.exterior.update(
       dt,
       this.totalTimeSec,
       [this.dino1, this.dino2],
       this.kitchen,
       (wx, wy, wz, txt, col) => this.spawnWorldFloatingText(wx, wy, wz, txt, col),
+      isOverworld,
     );
-    this.checkChargeBoulderShove();
+    this.realmManager.update(dt, this.totalTimeSec, [this.dino1, this.dino2]);
+    if (isOverworld) {
+      this.checkChargeBoulderShove();
+    }
 
     const hatCdRatio = this.chefHat.getCooldownRatio();
     this.dino1.animate(
@@ -509,12 +670,16 @@ export class GameApp3D {
       this.mode === '1P' ? hatCdRatio : 0,
     );
 
-    // Update Laser Core PointLight intensity
     this.worldEnv.coreLight.intensity = 2.8 + (this.kitchen.laserCharge / 100) * 5.0;
 
     this.updatePlayingCamera(dt);
     this.applyCameraShake(dt);
     this.camera.updateMatrixWorld(true);
+    this.worldEnv.updateAtmosphere(
+      this.totalTimeSec,
+      this.camera.position.x,
+      this.camera.position.z,
+    );
     this.syncHudAndProjections();
     this.updateDebugState();
   }
@@ -524,6 +689,9 @@ export class GameApp3D {
 
     if (this.consumeJustPressed('KeyM')) {
       audioSystem.toggleMute();
+    }
+    if (this.consumeJustPressed('KeyC')) {
+      this.cycleCameraPreset();
     }
 
     const axis = (posKey: string, negKey: string): number =>
@@ -597,6 +765,16 @@ export class GameApp3D {
     isHeld: boolean,
     dt: number,
   ): void {
+    if (justPressed && this.realmManager.interact(dino)) {
+      this.clearChannel(dino);
+      return;
+    }
+
+    if (this.realmManager.activeRealm !== 'OVERWORLD') {
+      this.clearChannel(dino);
+      return;
+    }
+
     if (dino.carriedItem?.type === 'EXTINGUISHER') {
       if (justPressed && this.kitchen.interact(dino)) {
         this.clearChannel(dino);
@@ -709,11 +887,13 @@ export class GameApp3D {
       audioSystem.playCharge();
       this.shakeIntensity = Math.max(this.shakeIntensity, 0.25);
       this.particles.emitBurst(dino.x, 0.9, dino.z, 0xfacc15, 16, 5.0);
-      const b = this.exterior.getBoulderPosition();
-      if (Math.hypot(dino.x - b.x, dino.z - b.z) <= 3.8) {
-        this.physics.shoveBoulder(dino.facingX, dino.facingZ, 210);
+      if (this.realmManager.activeRealm === 'OVERWORLD') {
+        const b = this.exterior.getBoulderPosition();
+        if (Math.hypot(dino.x - b.x, dino.z - b.z) <= 3.8) {
+          this.physics.shoveBoulder(dino.facingX, dino.facingZ, 210);
+        }
+        this.hazards.repelPterodactylsNear(dino.x, dino.z, this.kitchen);
       }
-      this.hazards.repelPterodactylsNear(dino.x, dino.z, this.kitchen);
       return;
     }
 
@@ -735,6 +915,11 @@ export class GameApp3D {
       0.42,
       1.35,
     );
+
+    if (this.realmManager.activeRealm !== 'OVERWORLD') {
+      this.realmManager.onFlameUsedInRealm(dino);
+      return;
+    }
 
     const hitComal = this.kitchen.instantCookComalesInCone(
       dino.x,
@@ -787,7 +972,8 @@ export class GameApp3D {
       ) <= 1.9;
 
     const started = this.chefHat.throwTo(fromDino, toDino, () => {
-      fromDino.dinobotHoldingPlate = onA || onB;
+      fromDino.dinobotHoldingPlate =
+        this.realmManager.activeRealm === 'OVERWORLD' && (onA || onB);
       fromDino.dinobotHarvestTimer = 0;
 
       toDino.dinobotState = 'IDLE';
@@ -927,18 +1113,29 @@ export class GameApp3D {
   }
 
   private updatePlayingCamera(dt: number): void {
-    const smooth = Math.min(1, dt * 6.5);
+    const smooth = Math.min(1, dt * 7.2);
+    const presetSpec =
+      this.cameraMode === 'CLOSE'
+        ? { h: 5.4, back: 8.8, lookY: 1.75 }
+        : this.cameraMode === 'TACTICAL'
+          ? { h: 15.6, back: 13.0, lookY: 0.9 }
+          : { h: 9.8, back: 13.6, lookY: 1.65 };
+
     if (this.mode === '1P') {
       const hatFocus = new THREE.Vector3();
       const hasHatFocus = this.chefHat.getCameraFocusPoint(hatFocus);
       const goalX = hasHatFocus ? hatFocus.x : this.activeDino.x;
       const goalZ = hasHatFocus ? hatFocus.z : this.activeDino.z;
-      const goalLookY = hasHatFocus ? hatFocus.y : 0.9;
+      const goalLookY = hasHatFocus ? hatFocus.y : presetSpec.lookY;
       this.camTarget.x = THREE.MathUtils.lerp(this.camTarget.x, goalX, smooth);
       this.camTarget.y = THREE.MathUtils.lerp(this.camTarget.y, goalLookY, smooth);
       this.camTarget.z = THREE.MathUtils.lerp(this.camTarget.z, goalZ, smooth);
-      this.camZoom = THREE.MathUtils.lerp(this.camZoom, 0, smooth);
-      this.camera.position.set(this.camTarget.x, 16.0, this.camTarget.z + 14.2);
+      this.camZoom = THREE.MathUtils.lerp(this.camZoom, this.manualZoomOffset, smooth);
+      this.camera.position.set(
+        this.camTarget.x,
+        Math.max(4.0, presetSpec.h + this.camZoom * 0.72),
+        this.camTarget.z + Math.max(6.2, presetSpec.back + this.camZoom * 0.85),
+      );
       this.camera.lookAt(this.camTarget.x, this.camTarget.y, this.camTarget.z);
       this.worldEnv.updateLightsTarget(this.camTarget.x, this.camTarget.z);
       return;
@@ -947,16 +1144,17 @@ export class GameApp3D {
     const midX = (this.dino1.x + this.dino2.x) / 2;
     const midZ = (this.dino1.z + this.dino2.z) / 2;
     const sep = Math.hypot(this.dino1.x - this.dino2.x, this.dino1.z - this.dino2.z);
-    const desiredZoom = THREE.MathUtils.clamp(sep * 0.52, 0, 12);
+    const desiredZoom = THREE.MathUtils.clamp(sep * 0.45 + this.manualZoomOffset, -2.0, 14);
     this.camTarget.x = THREE.MathUtils.lerp(this.camTarget.x, midX, smooth);
+    this.camTarget.y = THREE.MathUtils.lerp(this.camTarget.y, presetSpec.lookY, smooth);
     this.camTarget.z = THREE.MathUtils.lerp(this.camTarget.z, midZ, smooth);
     this.camZoom = THREE.MathUtils.lerp(this.camZoom, desiredZoom, smooth);
     this.camera.position.set(
       this.camTarget.x,
-      16.2 + this.camZoom * 0.78,
-      this.camTarget.z + 14.2 + this.camZoom * 0.68,
+      Math.max(4.5, presetSpec.h + this.camZoom * 0.75),
+      this.camTarget.z + Math.max(7.0, presetSpec.back + this.camZoom * 0.82),
     );
-    this.camera.lookAt(this.camTarget.x, 0.9, this.camTarget.z);
+    this.camera.lookAt(this.camTarget.x, this.camTarget.y, this.camTarget.z);
     this.worldEnv.updateLightsTarget(this.camTarget.x, this.camTarget.z);
   }
 
@@ -1007,6 +1205,7 @@ export class GameApp3D {
     const w = this.container.clientWidth || 1280;
     const h = this.container.clientHeight || 720;
     const hatCd = this.chefHat.cooldownRemaining;
+    const isOverworld = this.realmManager.activeRealm === 'OVERWORLD';
 
     const toDinoHud = (d: DinoController3D): DinoHudSnapshot => ({
       id: d.id,
@@ -1021,9 +1220,17 @@ export class GameApp3D {
       hatCooldownTotal: GAME_CONFIG.timers.hatCooldownSeconds,
     });
 
-    const alerts = this.hazards.getAlerts();
+    const alerts = isOverworld ? this.hazards.getAlerts() : [];
+    const conqueredMap = this.realmManager.getConqueredMap();
     const snapshot: HudSnapshot = {
       mode: this.mode,
+      playStyle: this.playStyle,
+      activeRealm: this.realmManager.activeRealm,
+      cameraMode: this.cameraMode,
+      relicsCollected: this.exterior.relicsCollected,
+      relicsTotal: this.exterior.totalRelics,
+      worldsConquered: this.realmManager.getConqueredCount(),
+      worldsTotal: 3,
       laserCharge: this.kitchen.laserCharge,
       timeRemaining: this.timeRemaining,
       tacosDelivered: this.kitchen.tacosDelivered,
@@ -1036,8 +1243,32 @@ export class GameApp3D {
       muted: audioSystem.isMuted(),
       dinos: [toDinoHud(this.dino1), toDinoHud(this.dino2)],
       alerts,
+      minimapData: {
+        realm: this.realmManager.activeRealm,
+        dinos: [
+          { x: this.dino1.x, z: this.dino1.z, id: 1, hasHat: this.dino1.hasHat },
+          { x: this.dino2.x, z: this.dino2.z, id: 2, hasHat: this.dino2.hasHat },
+        ],
+        portals: this.realmManager.portals.map((p) => ({
+          x: p.wx,
+          z: p.wz,
+          color:
+            p.realm === 'MAGMA_SANCTUARY'
+              ? '#f97316'
+              : p.realm === 'SUN_TEMPLE'
+                ? '#facc15'
+                : '#22d3ee',
+          conquered: conqueredMap[p.realm],
+        })),
+        relics: this.exterior.relics
+          .filter((r) => !r.collected)
+          .map((r) => ({ x: r.wx, z: r.wz })),
+        fires: this.hazards.getFirePositions(),
+        realmObjectives: this.realmManager.getRealmObjectives(),
+      },
       cameraView: { x: 0, y: 0, width: w, height: h },
     };
+
     const nowMs = performance.now();
     const roundedLaser = Math.round(snapshot.laserCharge);
     if (
@@ -1051,9 +1282,8 @@ export class GameApp3D {
       this.hud.updateHud(snapshot, this.smoothedFps);
     }
 
-    // Projected world tags for stations, exterior POIs, fires, and dinos
     const dinoTags: ProjectedLabel[] = [this.dino1, this.dino2].map((d) => {
-      const isBot = this.mode === '1P' && !d.hasHat;
+      const isBot = this.mode === '1P' && !d.hasHat && isOverworld;
       const progress = d.isChanneling
         ? d.channelProgress
         : isBot && d.dinobotState === 'HARVESTING'
@@ -1064,19 +1294,32 @@ export class GameApp3D {
         wx: d.x,
         wy: 2.35,
         wz: d.z,
-        text: this.mode === '1P' ? (d.hasHat ? 'TÚ' : 'DINOBOT') : `J${d.id}`,
+        text: this.mode === '1P' ? (d.hasHat ? 'TÚ' : isOverworld ? 'DINOBOT' : 'COMPAÑERO') : `J${d.id}`,
         color: d.hasHat ? '#facc15' : '#94a3b8',
         progress,
         progressColor: isBot ? '#38bdf8' : '#4ade80',
       };
     });
 
-    const allLabels = [
-      ...this.kitchen.getProjectedLabels(),
-      ...this.exterior.getProjectedLabels(),
-      ...this.hazards.getProjectedLabels(),
-      ...dinoTags,
-    ];
+    let allLabels: ProjectedLabel[];
+    if (isOverworld) {
+      const raw = [
+        ...this.kitchen.getProjectedLabels(),
+        ...this.exterior.getProjectedLabels(),
+        ...this.hazards.getProjectedLabels(),
+        ...this.realmManager.getProjectedLabels(),
+      ].filter((lbl) => {
+        if (lbl.progress !== undefined) return true;
+        const maxRange = lbl.id.startsWith('portal_') ? 28 : 14.5;
+        const d1 = Math.hypot(lbl.wx - this.dino1.x, lbl.wz - this.dino1.z);
+        const d2 = Math.hypot(lbl.wx - this.dino2.x, lbl.wz - this.dino2.z);
+        return Math.min(d1, d2) <= maxRange;
+      });
+      allLabels = [...raw, ...dinoTags];
+    } else {
+      allLabels = [...this.realmManager.getProjectedLabels(), ...dinoTags];
+    }
+
     const projectedLabels = allLabels.map((lbl) => {
       const p = this.projectWorldPoint(lbl.wx, lbl.wy, lbl.wz);
       return { ...lbl, ...p };
@@ -1099,6 +1342,13 @@ export class GameApp3D {
       triangles: this.renderer.info.render.triangles,
       state: this.appState,
       mode: this.mode,
+      playStyle: this.playStyle,
+      activeRealm: this.realmManager.activeRealm,
+      cameraMode: this.cameraMode,
+      hatPhase: this.chefHat.getPhase(),
+      relicsCollected: this.exterior.relicsCollected,
+      worldsConquered: this.realmManager.getConqueredCount(),
+      activeFires: this.hazards.getActiveFireCount(),
       laserCharge: this.kitchen.laserCharge,
       timeRemaining: Number(this.timeRemaining.toFixed(1)),
       physicsBodies: this.physics.getBodyCount(),
@@ -1136,6 +1386,13 @@ export class GameApp3D {
       triangles: dbg.triangles,
       state: dbg.state,
       mode: dbg.mode,
+      'play-style': dbg.playStyle,
+      'active-realm': dbg.activeRealm,
+      'camera-mode': dbg.cameraMode,
+      'hat-phase': dbg.hatPhase,
+      'relics-collected': dbg.relicsCollected,
+      'worlds-conquered': dbg.worldsConquered,
+      'active-fires': dbg.activeFires,
       'laser-charge': dbg.laserCharge,
       'physics-bodies': dbg.physicsBodies,
       'dino1-x': dbg.dino1.x,
@@ -1182,6 +1439,19 @@ export class GameApp3D {
       this.keysDown.clear();
       this.keysJustPressed.clear();
     });
+
+    this.renderer.domElement.addEventListener(
+      'wheel',
+      (ev) => {
+        if (this.appState !== 'PLAYING') return;
+        this.manualZoomOffset = THREE.MathUtils.clamp(
+          this.manualZoomOffset + Math.sign(ev.deltaY) * 0.9,
+          -2.5,
+          5.0,
+        );
+      },
+      { passive: true },
+    );
 
     window.addEventListener('resize', () => {
       const w = this.container.clientWidth || 1280;

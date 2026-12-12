@@ -1,9 +1,7 @@
 import * as THREE from 'three';
 import { GAME_CONFIG } from '../config/gameConfig';
 import {
-  WORLD_DEPTH_METERS,
   WORLD_UNITS_PER_METER,
-  WORLD_WIDTH_METERS,
 } from '../domain/worldCoordinates';
 import type { MeshFactory, PterodactylRig } from '../engine3d/MeshFactory';
 import type { ParticlePool } from '../engine3d/ParticlePool';
@@ -23,7 +21,9 @@ interface Fire3D {
   id: string;
   wx: number;
   wz: number;
-  coreMesh: THREE.Mesh;
+  fireGroup: THREE.Group;
+  outerTongues: THREE.Mesh[];
+  innerCore: THREE.Mesh;
   health: number;
   maxHealth: number;
   spreadTimer: number;
@@ -57,7 +57,7 @@ interface ActivePtero3D {
 }
 
 export class HazardsManager3D {
-  private readonly scene: THREE.Scene;
+  private readonly scene: THREE.Object3D;
   private readonly factory: MeshFactory;
   private readonly particles: ParticlePool;
   private readonly callbacks: HazardsCallbacks;
@@ -70,13 +70,22 @@ export class HazardsManager3D {
 
   private pteroArmed = false;
   private pteroTimer = 5;
-  private wildfireTimer = 24;
+  private freeRoamMode = false;
+  private wildfireTimer = 28;
   private wildfireNorthNext = true;
 
-  private readonly fireCoreMat = new THREE.MeshBasicMaterial({
+  private readonly fireOuterMat = new THREE.MeshBasicMaterial({
     color: 0xf97316,
     transparent: true,
-    opacity: 0.85,
+    opacity: 0.88,
+  });
+  private readonly fireInnerMat = new THREE.MeshBasicMaterial({
+    color: 0xfef08a,
+    transparent: true,
+    opacity: 0.92,
+  });
+  private readonly emberBedMat = new THREE.MeshBasicMaterial({
+    color: 0x7c2d12,
   });
 
   constructor(
@@ -84,15 +93,35 @@ export class HazardsManager3D {
     factory: MeshFactory,
     particles: ParticlePool,
     callbacks: HazardsCallbacks,
+    parentGroup?: THREE.Object3D,
   ) {
-    this.scene = scene;
+    this.scene = parentGroup ?? scene;
     this.factory = factory;
     this.particles = particles;
     this.callbacks = callbacks;
   }
 
+  setFreeRoam(freeRoam: boolean): void {
+    this.freeRoamMode = freeRoam;
+    if (freeRoam) {
+      this.wildfireTimer = 90;
+    }
+  }
+
   getActiveFireCount(): number {
     return this.fires.length;
+  }
+
+  getFirePositions(): { x: number; z: number }[] {
+    return this.fires.map((f) => ({ x: f.wx, z: f.wz }));
+  }
+
+  clearAllFires(): void {
+    while (this.fires.length > 0) {
+      const fire = this.fires.pop()!;
+      this.scene.remove(fire.fireGroup);
+      this.particles.emitBurst(fire.wx, 0.8, fire.wz, 0x67e8f9, 12, 4.0);
+    }
   }
 
   getAlerts(): OffscreenAlert[] {
@@ -138,31 +167,51 @@ export class HazardsManager3D {
   }
 
   spawnFire(wx: number, wz: number, isWildfire: boolean): boolean {
-    if (this.fires.length >= GAME_CONFIG.hazards.maxActiveFires) {
+    const cap = this.freeRoamMode ? 3 : GAME_CONFIG.hazards.maxActiveFires;
+    if (this.fires.length >= cap) {
       return false;
     }
-    const hw = WORLD_WIDTH_METERS / 2 - 3;
-    const hd = WORLD_DEPTH_METERS / 2 - 3;
+    const hw = GAME_CONFIG.openWorld.halfWidth - 3;
+    const hd = GAME_CONFIG.openWorld.halfDepth - 3;
     const cx = THREE.MathUtils.clamp(wx, -hw, hw);
     const cz = THREE.MathUtils.clamp(wz, -hd, hd);
 
-    if (this.fires.some((f) => Math.hypot(f.wx - cx, f.wz - cz) < 1.8)) {
+    if (this.fires.some((f) => Math.hypot(f.wx - cx, f.wz - cz) < 2.0)) {
       return false;
     }
 
-    const coreMesh = new THREE.Mesh(
-      new THREE.ConeGeometry(0.55, 1.35, 8),
-      this.fireCoreMat,
-    );
-    coreMesh.position.set(cx, 0.68, cz);
-    this.scene.add(coreMesh);
+    const fireGroup = new THREE.Group();
+    fireGroup.position.set(cx, 0, cz);
+
+    const bed = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.7, 0.08, 10), this.emberBedMat);
+    bed.position.y = 0.04;
+    fireGroup.add(bed);
+
+    const outerTongues: THREE.Mesh[] = [];
+    for (let i = 0; i < 3; i++) {
+      const a = (i / 3) * Math.PI * 2;
+      const tongue = new THREE.Mesh(new THREE.ConeGeometry(0.38, 1.25, 7), this.fireOuterMat);
+      tongue.position.set(Math.cos(a) * 0.22, 0.62, Math.sin(a) * 0.22);
+      tongue.rotation.z = -Math.cos(a) * 0.14;
+      tongue.rotation.x = Math.sin(a) * 0.14;
+      fireGroup.add(tongue);
+      outerTongues.push(tongue);
+    }
+
+    const innerCore = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.92, 7), this.fireInnerMat);
+    innerCore.position.y = 0.52;
+    fireGroup.add(innerCore);
+
+    this.scene.add(fireGroup);
 
     const maxHealth = GAME_CONFIG.timers.extinguishSeconds;
     this.fires.push({
       id: `fire_${++this.fireCounter}`,
       wx: cx,
       wz: cz,
-      coreMesh,
+      fireGroup,
+      outerTongues,
+      innerCore,
       health: maxHealth,
       maxHealth,
       spreadTimer: 0,
@@ -227,8 +276,8 @@ export class HazardsManager3D {
       if (Math.hypot(wx - p.wx, wz - p.wz) > rangeMeters) continue;
 
       if (p.stolenItem) {
-        const clampedX = THREE.MathUtils.clamp(p.wx, -36, 36);
-        const clampedZ = THREE.MathUtils.clamp(p.wz, -26, 26);
+        const clampedX = THREE.MathUtils.clamp(p.wx, -52, 52);
+        const clampedZ = THREE.MathUtils.clamp(p.wz, -40, 40);
         kitchen.spawnGroundItem(clampedX, clampedZ, p.stolenItem);
         p.stolenItem = null;
         if (p.lootMesh) {
@@ -254,7 +303,11 @@ export class HazardsManager3D {
     timeSec: number,
     dinos: DinoController3D[],
     kitchen: KitchenManager3D,
+    isOverworldActive = true,
   ): void {
+    if (!isOverworldActive) {
+      return;
+    }
     this.updateFires(deltaSec, timeSec, dinos);
     this.updateWildfires(deltaSec);
     this.updatePterodactyls(deltaSec, kitchen);
@@ -265,18 +318,22 @@ export class HazardsManager3D {
       const f = this.fires[i];
       f.spreadTimer += deltaSec;
       f.particleTimer -= deltaSec;
-      f.coreMesh.scale.y = 0.88 + Math.sin(timeSec * 16 + i) * 0.2;
-      f.coreMesh.rotation.y += deltaSec * 2.5;
+
+      f.outerTongues.forEach((t, ti) => {
+        t.scale.y = 0.85 + Math.sin(timeSec * 14 + i * 1.7 + ti * 2.1) * 0.28;
+        t.rotation.y += deltaSec * (ti % 2 === 0 ? 2.2 : -2.0);
+      });
+      f.innerCore.scale.y = 0.9 + Math.cos(timeSec * 19 + i) * 0.22;
 
       if (f.particleTimer <= 0) {
-        f.particleTimer = 0.14;
-        this.particles.emitBurst(f.wx, 0.85, f.wz, 0xfacc15, 2, 2.2, 3.5, 0.45, 0.9);
+        f.particleTimer = 0.22;
+        this.particles.emitBurst(f.wx, 0.9, f.wz, 0xfacc15, 2, 1.8, 3.6, 0.48, 0.85);
       }
 
-      if (f.spreadTimer >= GAME_CONFIG.timers.fireSpreadSeconds) {
+      if (!this.freeRoamMode && f.spreadTimer >= GAME_CONFIG.timers.fireSpreadSeconds) {
         f.spreadTimer = 0;
         const a = Math.random() * Math.PI * 2;
-        this.spawnFire(f.wx + Math.cos(a) * 2.5, f.wz + Math.sin(a) * 2.5, f.isWildfire);
+        this.spawnFire(f.wx + Math.cos(a) * 2.8, f.wz + Math.sin(a) * 2.8, f.isWildfire);
       }
 
       for (const dino of dinos) {
@@ -295,9 +352,11 @@ export class HazardsManager3D {
   private updateWildfires(deltaSec: number): void {
     this.wildfireTimer -= deltaSec;
     if (this.wildfireTimer <= 0) {
-      this.wildfireTimer = GAME_CONFIG.timers.wildfireIntervalSeconds;
+      this.wildfireTimer = this.freeRoamMode
+        ? 90
+        : GAME_CONFIG.timers.wildfireIntervalSeconds;
       const fx = (Math.random() - 0.5) * 8.0;
-      const fz = this.wildfireNorthNext ? -19.5 : 19.5;
+      const fz = this.wildfireNorthNext ? -18.5 : 18.5;
       this.wildfireNorthNext = !this.wildfireNorthNext;
       if (this.spawnFire(fx, fz, true)) {
         this.callbacks.onAlertBanner('¡INCENDIO EN ZONA EXTERIOR!', '#fdba74');
@@ -325,9 +384,17 @@ export class HazardsManager3D {
     for (let i = this.pterodactyls.length - 1; i >= 0; i--) {
       const p = this.pterodactyls[i];
       p.flapPhase += deltaSec * 14;
-      const flap = Math.sin(p.flapPhase) * 0.55;
+      const flap = Math.sin(p.flapPhase) * 0.52;
+      const tipFlap = Math.sin(p.flapPhase - 0.55) * 0.45;
       p.rig.wingL.rotation.z = flap;
       p.rig.wingR.rotation.z = -flap;
+      if (p.rig.outerWingL && p.rig.outerWingR) {
+        p.rig.outerWingL.rotation.z = tipFlap;
+        p.rig.outerWingR.rotation.z = -tipFlap;
+      }
+      if (p.rig.jawGroup) {
+        p.rig.jawGroup.rotation.x = p.state === 'SWOOPING' ? 0.52 : 0.08;
+      }
 
       if (p.state === 'APPROACHING') {
         if (!p.target) {
@@ -367,7 +434,7 @@ export class HazardsManager3D {
         p.wy = THREE.MathUtils.lerp(p.wy, 4.2, deltaSec * 4);
         const spd = p.state === 'FLEEING' ? fleeSpeed : normalSpeed;
         this.movePteroToward(p, p.escapeX, p.escapeZ, spd, deltaSec);
-        if (Math.abs(p.wx) > 45 || Math.abs(p.wz) > 35) {
+        if (Math.abs(p.wx) > 62 || Math.abs(p.wz) > 48) {
           this.scene.remove(p.rig.root);
           this.scene.remove(p.rig.shadowMesh);
           this.pterodactyls.splice(i, 1);
@@ -400,8 +467,8 @@ export class HazardsManager3D {
 
   private spawnPterodactyl(kitchen: KitchenManager3D): void {
     const edge = Math.floor(Math.random() * 4);
-    const sx = edge === 0 ? -42 : edge === 1 ? 42 : (Math.random() - 0.5) * 60;
-    const sz = edge === 2 ? -32 : edge === 3 ? 32 : (Math.random() - 0.5) * 44;
+    const sx = edge === 0 ? -55 : edge === 1 ? 55 : (Math.random() - 0.5) * 70;
+    const sz = edge === 2 ? -42 : edge === 3 ? 42 : (Math.random() - 0.5) * 54;
 
     const rig = this.factory.createPterodactylRig();
     rig.root.position.set(sx, 3.8, sz);
@@ -431,10 +498,10 @@ export class HazardsManager3D {
 
   private pickEscapeEdge(wx: number, wz: number): { x: number; z: number } {
     const candidates = [
-      { x: -46, z: wz },
-      { x: 46, z: wz },
-      { x: wx, z: -36 },
-      { x: wx, z: 36 },
+      { x: -64, z: wz },
+      { x: 64, z: wz },
+      { x: wx, z: -50 },
+      { x: wx, z: 50 },
     ];
     let best = candidates[0];
     let bestD = Infinity;
@@ -450,7 +517,7 @@ export class HazardsManager3D {
 
   private removeFireAt(idx: number): void {
     const [fire] = this.fires.splice(idx, 1);
-    this.scene.remove(fire.coreMesh);
+    this.scene.remove(fire.fireGroup);
     audioSystem.playExtinguish();
     this.particles.emitBurst(fire.wx, 0.8, fire.wz, 0xf8fafc, 16, 4.5);
     this.callbacks.onScreenShake(0.2);

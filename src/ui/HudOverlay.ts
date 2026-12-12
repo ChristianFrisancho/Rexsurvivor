@@ -13,18 +13,22 @@ import {
 } from '../services/awsService';
 import { audioSystem } from '../systems/AudioSystem';
 import type {
+  CameraPreset,
   DinoHudSnapshot,
   GameEndPayload,
   GameMode,
   HudSnapshot,
   LeaderboardResponse,
+  MiniMapSnapshot,
   OffscreenAlert,
+  PlayStyle,
 } from '../types/gameTypes';
 
 export interface HudCallbacks {
-  onStartGame: (mode: GameMode) => void;
+  onStartGame: (mode: GameMode, playStyle: PlayStyle) => void;
   onReturnMenu: () => void;
   onToggleMute: () => void;
+  onCycleCamera: () => void;
 }
 
 interface PooledTagEl {
@@ -44,6 +48,7 @@ export class HudOverlay {
   private readonly container: HTMLElement;
   private readonly callbacks: HudCallbacks;
   private readonly root: HTMLDivElement;
+  private warpOverlay!: HTMLDivElement;
 
   private menuLayer!: HTMLDivElement;
   private playLayer!: HTMLDivElement;
@@ -57,11 +62,19 @@ export class HudOverlay {
   private floatingLayer!: HTMLDivElement;
   private arrowsLayer!: HTMLDivElement;
   private stockText!: HTMLSpanElement;
+  private progressText!: HTMLSpanElement;
+  private camBtn!: HTMLButtonElement;
   private muteBtn!: HTMLButtonElement;
   private laserWrap!: HTMLDivElement;
   private laserFill!: HTMLDivElement;
   private laserText!: HTMLDivElement;
   private timerEl!: HTMLDivElement;
+  private minimapBox!: HTMLDivElement;
+  private minimapCanvas!: HTMLCanvasElement;
+  private minimapCtx!: CanvasRenderingContext2D | null;
+  private realmCard!: HTMLDivElement;
+  private realmTitleEl!: HTMLDivElement;
+  private realmStepsEl!: HTMLDivElement;
   private alertEl!: HTMLDivElement;
   private alertTimeout?: number;
   private lastLaser = 0;
@@ -70,6 +83,8 @@ export class HudOverlay {
     card: HTMLDivElement;
     title: HTMLSpanElement;
     role: HTMLSpanElement;
+    hatRingSvg: SVGSVGElement;
+    hatRingProgress: SVGCircleElement;
     item: HTMLDivElement;
     fill: HTMLDivElement;
     abilityText: HTMLSpanElement;
@@ -87,6 +102,7 @@ export class HudOverlay {
   private saveBtn!: HTMLButtonElement;
   private formError!: HTMLDivElement;
   private endMode: GameMode = '1P';
+  private endPlayStyle: PlayStyle = 'MISSION';
   private lastEndPayload: GameEndPayload | null = null;
 
   constructor(container: HTMLElement, callbacks: HudCallbacks) {
@@ -96,6 +112,10 @@ export class HudOverlay {
     this.root.className = 'rex-hud-root';
     this.container.appendChild(this.root);
 
+    this.warpOverlay = document.createElement('div');
+    this.warpOverlay.className = 'rex-warp-overlay';
+    this.root.appendChild(this.warpOverlay);
+
     this.buildMenuLayer();
     this.buildPlayLayer();
     this.buildEndLayer();
@@ -104,6 +124,14 @@ export class HudOverlay {
 
   isTypingInInput(): boolean {
     return document.activeElement === this.teamInput;
+  }
+
+  triggerWarpFlash(colorCss = 'rgba(56, 189, 248, 0.85)'): void {
+    this.warpOverlay.style.background = `radial-gradient(circle at center, rgba(255,255,255,0.92), ${colorCss})`;
+    this.warpOverlay.classList.add('active');
+    window.setTimeout(() => {
+      this.warpOverlay.classList.remove('active');
+    }, 180);
   }
 
   showMenu(): void {
@@ -127,6 +155,7 @@ export class HudOverlay {
   showEnd(payload: GameEndPayload): void {
     this.lastEndPayload = payload;
     this.endMode = payload.mode;
+    this.endPlayStyle = payload.playStyle ?? 'MISSION';
     this.menuLayer.style.display = 'none';
     this.playLayer.style.display = 'none';
     this.endLayer.style.display = 'flex';
@@ -141,9 +170,16 @@ export class HudOverlay {
     const secs = Math.max(0, Math.ceil(payload.timeRemaining)) % 60;
     const formatted = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 
-    this.endStats.textContent = `Modo: ${payload.mode === '1P' ? '1 Jugador + Dinobot' : '2 Jugadores Local'} · Tiempo Restante: ${formatted} · Tacos: ${payload.tacosDelivered} · Láser: ${Math.round(payload.laserCharge)}%`;
+    const modeDesc =
+      this.endPlayStyle === 'FREE_ROAM'
+        ? 'Mundo Abierto (Exploración)'
+        : payload.mode === '1P'
+          ? '1 Jugador + Dinobot'
+          : '2 Jugadores Local';
+    this.endStats.textContent = `Modo: ${modeDesc} · Tiempo Restante: ${formatted} · Tacos: ${payload.tacosDelivered} · Láser: ${Math.round(payload.laserCharge)}%`;
 
-    this.endFormWrap.style.display = payload.victory ? 'flex' : 'none';
+    this.endFormWrap.style.display =
+      payload.victory && this.endPlayStyle !== 'FREE_ROAM' ? 'flex' : 'none';
     this.formError.textContent = '';
     this.teamInput.value = '';
     this.saveBtn.disabled = false;
@@ -187,12 +223,18 @@ export class HudOverlay {
     }
     this.lastLaser = pct;
 
-    const secs = Math.max(0, Math.ceil(snapshot.timeRemaining));
-    const mins = Math.floor(secs / 60);
-    const rem = secs % 60;
-    this.timerEl.textContent = `☄️ ${String(mins).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
-    const urgent = secs <= GAME_CONFIG.timers.meteorUrgentThresholdSeconds;
-    this.timerEl.classList.toggle('urgent', urgent);
+    if (snapshot.playStyle === 'FREE_ROAM') {
+      this.timerEl.textContent = '∞ MUNDO LIBRE';
+      this.timerEl.classList.remove('urgent');
+      this.timerEl.classList.add('free-roam');
+    } else {
+      const secs = Math.max(0, Math.ceil(snapshot.timeRemaining));
+      const mins = Math.floor(secs / 60);
+      const rem = secs % 60;
+      this.timerEl.textContent = `☄️ ${String(mins).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
+      this.timerEl.classList.remove('free-roam');
+      this.timerEl.classList.toggle('urgent', secs <= GAME_CONFIG.timers.meteorUrgentThresholdSeconds);
+    }
 
     const mini =
       snapshot.miniDinoRemaining > 0
@@ -201,8 +243,111 @@ export class HudOverlay {
     this.stockText.textContent = `Tortillas ∞ · Carne ${snapshot.meatStock}/${snapshot.meatMax} · Chiles ${snapshot.chiliStock}/${snapshot.chiliMax} | Tacos: ${snapshot.tacosDelivered} · Fuegos: ${snapshot.activeFires}${mini} · ${Math.round(fps)} FPS`;
     this.muteBtn.textContent = snapshot.muted ? '🔇' : '🔊';
 
+    this.progressText.textContent = `🌍 Mundos: ${snapshot.worldsConquered}/${snapshot.worldsTotal} · 🦴 Reliquias: ${snapshot.relicsCollected}/${snapshot.relicsTotal}`;
+    this.camBtn.textContent = `🎥 ${this.getCameraSpanishName(snapshot.cameraMode)} [C]`;
+
     this.updateDinoCard(0, snapshot.dinos[0], snapshot.mode);
     this.updateDinoCard(1, snapshot.dinos[1], snapshot.mode);
+    this.renderMiniMapOrRealm(snapshot.minimapData);
+  }
+
+  private getCameraSpanishName(cam: CameraPreset): string {
+    switch (cam) {
+      case 'ADVENTURE':
+        return 'Aventura';
+      case 'CLOSE':
+        return 'Cerca';
+      case 'TACTICAL':
+        return 'Táctica';
+    }
+  }
+
+  private renderMiniMapOrRealm(data: MiniMapSnapshot): void {
+    if (data.realm !== 'OVERWORLD' && data.realmObjectives) {
+      this.minimapBox.style.display = 'none';
+      this.realmCard.style.display = 'block';
+      this.realmTitleEl.textContent = data.realmObjectives.title;
+      this.realmStepsEl.innerHTML = data.realmObjectives.steps
+        .map(
+          (st) =>
+            `<div class="rex-realm-step ${st.done ? 'done' : ''}">${st.done ? '✓' : '○'} ${st.label}</div>`,
+        )
+        .join('');
+      return;
+    }
+
+    this.minimapBox.style.display = 'block';
+    this.realmCard.style.display = 'none';
+
+    const ctx = this.minimapCtx;
+    if (!ctx) return;
+    const w = this.minimapCanvas.width;
+    const h = this.minimapCanvas.height;
+    const hw = GAME_CONFIG.openWorld.halfWidth;
+    const hd = GAME_CONFIG.openWorld.halfDepth;
+
+    const toPx = (wx: number, wz: number): [number, number] => [
+      ((wx + hw) / (hw * 2)) * w,
+      ((wz + hd) / (hd * 2)) * h,
+    ];
+
+    ctx.clearRect(0, 0, w, h);
+
+    // Biome background quadrants
+    const [kX0, kZ0] = toPx(-12, -10);
+    const [kX1, kZ1] = toPx(12, 10);
+    ctx.fillStyle = '#3b2422'; // West volcanic
+    ctx.fillRect(0, 0, kX0, h);
+    ctx.fillStyle = '#334155'; // East ruins
+    ctx.fillRect(kX1, 0, w - kX1, h);
+    ctx.fillStyle = '#1e3a29'; // North jungle
+    ctx.fillRect(kX0, 0, kX1 - kX0, kZ0);
+    ctx.fillStyle = '#6e3422'; // South canyon
+    ctx.fillRect(kX0, kZ1, kX1 - kX0, h - kZ1);
+    ctx.fillStyle = '#c28b59'; // Kitchen floor
+    ctx.fillRect(kX0, kZ0, kX1 - kX0, kZ1 - kZ0);
+
+    // Relics (gold stars)
+    ctx.fillStyle = '#facc15';
+    for (const r of data.relics) {
+      const [rx, ry] = toPx(r.x, r.z);
+      ctx.beginPath();
+      ctx.arc(rx, ry, 2.3, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Active Fires (bright orange dots)
+    ctx.fillStyle = '#f97316';
+    for (const f of data.fires) {
+      const [fx, fy] = toPx(f.x, f.z);
+      ctx.beginPath();
+      ctx.arc(fx, fy, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // 3 Portals
+    for (const p of data.portals) {
+      const [px, py] = toPx(p.x, p.z);
+      ctx.fillStyle = p.conquered ? '#4ade80' : p.color;
+      ctx.beginPath();
+      ctx.arc(px, py, 4.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
+
+    // Dinos
+    for (const d of data.dinos) {
+      const [dx, dy] = toPx(d.x, d.z);
+      ctx.fillStyle = d.hasHat ? '#facc15' : '#38bdf8';
+      ctx.beginPath();
+      ctx.arc(dx, dy, d.hasHat ? 4.0 : 3.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+    }
   }
 
   private lastArrowsKey = '';
@@ -285,17 +430,16 @@ export class HudOverlay {
 
     const cx = viewW / 2;
     const cy = viewH / 2;
-    const padX = 72;
-    const padY = 92;
-    const key = offscreen.map((a) => `${a.id}:${Math.round(a.sx)}:${Math.round(a.sy)}`).join('|');
-    if (key === this.lastArrowsKey) {
-      return;
-    }
-    this.lastArrowsKey = key;
-    this.arrowsLayer.innerHTML = '';
+    const padX = 78;
+    const padY = 96;
 
-    for (const a of offscreen) {
-      const angle = Math.atan2(a.sy - cy, a.sx - cx);
+    // Aggregate offscreen FIRE alerts into 4 clean directional sectors (eliminates duplicate overlapping fire pills!)
+    type Sector = 'LEFT' | 'RIGHT' | 'TOP' | 'BOTTOM';
+    const fireBuckets = new Map<Sector, { count: number; ax: number; ay: number }>();
+    const pteroAlerts: { id: string; label: string; ax: number; ay: number }[] = [];
+
+    const projectEdge = (sx: number, sy: number) => {
+      const angle = Math.atan2(sy - cy, sx - cx);
       const cos = Math.cos(angle);
       const sin = Math.sin(angle);
       const halfW = cx - padX;
@@ -304,14 +448,59 @@ export class HudOverlay {
         Math.abs(cos) > 0.001 ? halfW / Math.abs(cos) : 9999,
         Math.abs(sin) > 0.001 ? halfH / Math.abs(sin) : 9999,
       );
-      const ax = cx + cos * scale;
-      const ay = cy + sin * scale;
+      return {
+        ax: Math.round(cx + cos * scale),
+        ay: Math.round(cy + sin * scale),
+        sector: (Math.abs(cos) >= Math.abs(sin)
+          ? cos >= 0
+            ? 'RIGHT'
+            : 'LEFT'
+          : sin >= 0
+            ? 'BOTTOM'
+            : 'TOP') as Sector,
+      };
+    };
 
+    for (const a of offscreen) {
+      const e = projectEdge(a.sx, a.sy);
+      if (a.kind === 'FIRE') {
+        const cur = fireBuckets.get(e.sector);
+        if (!cur) {
+          fireBuckets.set(e.sector, { count: 1, ax: e.ax, ay: e.ay });
+        } else {
+          cur.count += 1;
+        }
+      } else {
+        pteroAlerts.push({ id: a.id, label: a.label, ax: e.ax, ay: e.ay });
+      }
+    }
+
+    const renderList: { kind: 'FIRE' | 'PTERODACTYL'; label: string; ax: number; ay: number }[] = [];
+    for (const b of fireBuckets.values()) {
+      renderList.push({
+        kind: 'FIRE',
+        label: b.count > 1 ? `🔥 FUEGO x${b.count}` : '🔥 FUEGO',
+        ax: b.ax,
+        ay: b.ay,
+      });
+    }
+    for (const p of pteroAlerts) {
+      renderList.push({ kind: 'PTERODACTYL', label: p.label, ax: p.ax, ay: p.ay });
+    }
+
+    const key = renderList.map((r) => `${r.label}:${r.ax}:${r.ay}`).join('|');
+    if (key === this.lastArrowsKey) {
+      return;
+    }
+    this.lastArrowsKey = key;
+    this.arrowsLayer.innerHTML = '';
+
+    for (const item of renderList) {
       const el = document.createElement('div');
-      el.className = `rex-edge-arrow ${a.kind === 'PTERODACTYL' ? 'ptero' : ''}`;
-      el.style.left = `${Math.round(ax)}px`;
-      el.style.top = `${Math.round(ay)}px`;
-      el.textContent = a.label;
+      el.className = `rex-edge-arrow ${item.kind === 'PTERODACTYL' ? 'ptero' : ''}`;
+      el.style.left = `${item.ax}px`;
+      el.style.top = `${item.ay}px`;
+      el.textContent = item.label;
       this.arrowsLayer.appendChild(el);
     }
   }
@@ -378,11 +567,25 @@ export class HudOverlay {
       c.role.style.color = dino.hasHat ? '#facc15' : '#94a3b8';
       c.card.classList.toggle('active-hat', dino.hasHat);
       c.card.classList.remove('coop');
+
+      if (dino.hasHat) {
+        c.hatRingSvg.style.display = 'block';
+        const cdRatio = Math.min(
+          1,
+          Math.max(0, dino.hatCooldownRemaining / Math.max(0.1, dino.hatCooldownTotal)),
+        );
+        const circ = 62.83;
+        c.hatRingProgress.style.strokeDashoffset = `${circ * cdRatio}`;
+        c.hatRingProgress.style.stroke = cdRatio > 0.02 ? '#f97316' : '#4ade80';
+      } else {
+        c.hatRingSvg.style.display = 'none';
+      }
     } else {
       c.role.textContent = dino.id === 1 ? 'J1 [Q/F]' : 'J2 [SHIFT]';
       c.role.style.color = '#38bdf8';
       c.card.classList.remove('active-hat');
       c.card.classList.add('coop');
+      c.hatRingSvg.style.display = 'none';
     }
 
     c.item.textContent = `Ítem: ${getItemSpanishLabel(dino.carriedItem)}`;
@@ -433,7 +636,7 @@ export class HudOverlay {
 
     const sub = document.createElement('div');
     sub.className = 'rex-subtitle';
-    sub.textContent = 'Cocina 3D · Física Real · Salva la Tierra del Meteorito';
+    sub.textContent = 'Mundo Abierto 3D · 3 Reinos Dimensionales · Física Real';
 
     this.recipeEl = document.createElement('div');
     this.recipeEl.className = 'rex-recipe-banner';
@@ -444,23 +647,32 @@ export class HudOverlay {
 
     const btn1p = document.createElement('button');
     btn1p.className = 'rex-btn rex-btn-1p';
-    btn1p.textContent = '1 Jugador (Modo Sombrero + Dinobot)';
+    btn1p.textContent = '1 Jugador — Misión Meteorito (Sombrero + Dinobot)';
     btn1p.onclick = () => {
       audioSystem.unlock();
       audioSystem.playUiClick();
-      this.callbacks.onStartGame('1P');
+      this.callbacks.onStartGame('1P', 'MISSION');
     };
 
     const btn2p = document.createElement('button');
     btn2p.className = 'rex-btn rex-btn-2p';
-    btn2p.textContent = '2 Jugadores Local';
+    btn2p.textContent = '2 Jugadores Local — Cooperativo';
     btn2p.onclick = () => {
       audioSystem.unlock();
       audioSystem.playUiClick();
-      this.callbacks.onStartGame('2P');
+      this.callbacks.onStartGame('2P', 'MISSION');
     };
 
-    btns.append(btn1p, btn2p);
+    const btnFreeRoam = document.createElement('button');
+    btnFreeRoam.className = 'rex-btn rex-btn-freeroam';
+    btnFreeRoam.textContent = '🌍 Mundo Abierto — Exploración Libre (Sin Límite)';
+    btnFreeRoam.onclick = () => {
+      audioSystem.unlock();
+      audioSystem.playUiClick();
+      this.callbacks.onStartGame('1P', 'FREE_ROAM');
+    };
+
+    btns.append(btn1p, btn2p, btnFreeRoam);
 
     const ctrlBox = document.createElement('div');
     ctrlBox.className = 'rex-controls-box';
@@ -469,9 +681,9 @@ export class HudOverlay {
     ctrlTitle.textContent = 'GUÍA RÁPIDA DE CONTROLES';
     const ctrlLines = document.createElement('div');
     ctrlLines.innerHTML =
-      '<div><strong>1P:</strong> Mover [WASD / Flechas] · Interactuar / Picar / Extintor [E / Espacio] · Sombrero [Q / Shift] · Habilidad [F]</div>' +
+      '<div><strong>1P:</strong> Mover [WASD / Flechas] · Interactuar / Picar / Portales [E / Espacio] · Sombrero (Pata→Cabeza) [Q / Shift] · Habilidad [F]</div>' +
       '<div><strong>2P:</strong> Jugador 1 [WASD + E + Q/F] &nbsp;|&nbsp; Jugador 2 [Flechas + Enter + Shift]</div>' +
-      '<div><strong>Audio:</strong> Silenciar [M] &nbsp;·&nbsp; <strong>Meta:</strong> Carga el Núcleo Láser al 100% antes de 04:00</div>';
+      '<div><strong>Cámara 3D:</strong> Cambiar ángulo [C] &nbsp;·&nbsp; Zoom [Rueda] &nbsp;·&nbsp; <strong>Audio:</strong> Silenciar [M]</div>';
     ctrlBox.append(ctrlTitle, ctrlLines);
 
     card.append(title, sub, this.recipeEl, btns, ctrlBox);
@@ -514,11 +726,39 @@ export class HudOverlay {
     track.append(this.laserFill, this.laserText);
     this.laserWrap.appendChild(track);
 
+    const progressCamPill = document.createElement('div');
+    progressCamPill.className = 'rex-glass-pill rex-progress-cam-pill';
+    this.progressText = document.createElement('span');
+    this.progressText.textContent = '🌍 Mundos: 0/3 · 🦴 Reliquias: 0/6';
+    this.camBtn = document.createElement('button');
+    this.camBtn.className = 'rex-cam-btn';
+    this.camBtn.textContent = '🎥 Aventura [C]';
+    this.camBtn.onclick = () => this.callbacks.onCycleCamera();
+    progressCamPill.append(this.progressText, this.camBtn);
+
     this.timerEl = document.createElement('div');
     this.timerEl.className = 'rex-glass-pill rex-timer-pill';
     this.timerEl.textContent = '☄️ 04:00';
 
-    topbar.append(stockPill, this.laserWrap, this.timerEl);
+    topbar.append(stockPill, this.laserWrap, progressCamPill, this.timerEl);
+
+    // Top-right Radar Mini-Map & Dimensional Realm Objectives panel
+    this.minimapBox = document.createElement('div');
+    this.minimapBox.className = 'rex-minimap-box';
+    this.minimapCanvas = document.createElement('canvas');
+    this.minimapCanvas.className = 'rex-minimap-canvas';
+    this.minimapCanvas.width = 138;
+    this.minimapCanvas.height = 108;
+    this.minimapCtx = this.minimapCanvas.getContext('2d');
+    this.minimapBox.appendChild(this.minimapCanvas);
+
+    this.realmCard = document.createElement('div');
+    this.realmCard.className = 'rex-realm-card';
+    this.realmCard.style.display = 'none';
+    this.realmTitleEl = document.createElement('div');
+    this.realmTitleEl.className = 'rex-realm-title';
+    this.realmStepsEl = document.createElement('div');
+    this.realmCard.append(this.realmTitleEl, this.realmStepsEl);
 
     this.alertEl = document.createElement('div');
     this.alertEl.className = 'rex-alert-banner';
@@ -531,8 +771,37 @@ export class HudOverlay {
       const head = document.createElement('div');
       head.className = 'rex-card-head';
       const title = document.createElement('span');
+
+      const roleWrap = document.createElement('div');
+      roleWrap.className = 'rex-role-wrap';
       const role = document.createElement('span');
-      head.append(title, role);
+
+      const svgNS = 'http://www.w3.org/2000/svg';
+      const hatRingSvg = document.createElementNS(svgNS, 'svg');
+      hatRingSvg.setAttribute('viewBox', '0 0 28 28');
+      hatRingSvg.setAttribute('class', 'rex-hat-ring');
+
+      const bgCircle = document.createElementNS(svgNS, 'circle');
+      bgCircle.setAttribute('cx', '14');
+      bgCircle.setAttribute('cy', '14');
+      bgCircle.setAttribute('r', '10');
+      bgCircle.setAttribute('fill', 'none');
+      bgCircle.setAttribute('stroke', '#334155');
+      bgCircle.setAttribute('stroke-width', '3.2');
+
+      const hatRingProgress = document.createElementNS(svgNS, 'circle');
+      hatRingProgress.setAttribute('cx', '14');
+      hatRingProgress.setAttribute('cy', '14');
+      hatRingProgress.setAttribute('r', '10');
+      hatRingProgress.setAttribute('fill', 'none');
+      hatRingProgress.setAttribute('stroke', '#4ade80');
+      hatRingProgress.setAttribute('stroke-width', '3.2');
+      hatRingProgress.setAttribute('stroke-dasharray', '62.83');
+      hatRingProgress.setAttribute('stroke-dashoffset', '0');
+
+      hatRingSvg.append(bgCircle, hatRingProgress);
+      roleWrap.append(role, hatRingSvg);
+      head.append(title, roleWrap);
 
       const item = document.createElement('div');
       item.className = 'rex-card-item';
@@ -547,7 +816,16 @@ export class HudOverlay {
 
       card.append(head, item, bar);
       bottomBar.appendChild(card);
-      this.dinoCards.push({ card, title, role, item, fill, abilityText });
+      this.dinoCards.push({
+        card,
+        title,
+        role,
+        hatRingSvg,
+        hatRingProgress,
+        item,
+        fill,
+        abilityText,
+      });
     }
 
     this.playLayer.append(
@@ -555,6 +833,8 @@ export class HudOverlay {
       this.floatingLayer,
       this.arrowsLayer,
       topbar,
+      this.minimapBox,
+      this.realmCard,
       this.alertEl,
       bottomBar,
     );
@@ -643,7 +923,7 @@ export class HudOverlay {
     replayBtn.textContent = 'JUGAR DE NUEVO';
     replayBtn.onclick = () => {
       audioSystem.playUiClick();
-      this.callbacks.onStartGame(this.endMode);
+      this.callbacks.onStartGame(this.endMode, this.endPlayStyle);
     };
 
     const menuBtn = document.createElement('button');

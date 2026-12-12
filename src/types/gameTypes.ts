@@ -40,6 +40,17 @@ export type DinobotState =
   | 'HOLDING_PLATE';
 
 export type GameMode = '1P' | '2P';
+export type PlayStyle = 'MISSION' | 'FREE_ROAM';
+export type CameraPreset = 'ADVENTURE' | 'CLOSE' | 'TACTICAL';
+
+export interface MiniMapSnapshot {
+  realm: string;
+  dinos: { x: number; z: number; id: 1 | 2; hasHat: boolean }[];
+  portals: { x: number; z: number; color: string; conquered: boolean }[];
+  relics: { x: number; z: number }[];
+  fires: { x: number; z: number }[];
+  realmObjectives: { title: string; steps: { label: string; done: boolean }[] } | null;
+}
 
 export interface AssemblySlots {
   hasTortilla: boolean;
@@ -75,6 +86,13 @@ export interface OffscreenAlert {
 
 export interface HudSnapshot {
   mode: GameMode;
+  playStyle: PlayStyle;
+  activeRealm: string;
+  cameraMode: CameraPreset;
+  relicsCollected: number;
+  relicsTotal: number;
+  worldsConquered: number;
+  worldsTotal: number;
   laserCharge: number;
   timeRemaining: number;
   tacosDelivered: number;
@@ -87,6 +105,7 @@ export interface HudSnapshot {
   muted: boolean;
   dinos: [DinoHudSnapshot, DinoHudSnapshot];
   alerts: OffscreenAlert[];
+  minimapData: MiniMapSnapshot;
   cameraView: {
     x: number;
     y: number;
@@ -113,6 +132,7 @@ export interface GameEndPayload {
   timeRemaining: number;
   tacosDelivered: number;
   mode: GameMode;
+  playStyle?: PlayStyle;
   laserCharge: number;
 }
 
