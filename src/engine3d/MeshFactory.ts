@@ -594,13 +594,23 @@ export class MeshFactory {
       [0.38, 0.58, -0.15, 0.48],
       [0.12, 0.62, 0.38, 0.46],
     ];
-    for (const [bx, by, bz, r] of offsets) {
-      const bush = new THREE.Mesh(new THREE.SphereGeometry(r, 12, 10), leafMat);
-      bush.position.set(bx, by, bz);
-      bush.castShadow = true;
-      bush.receiveShadow = true;
-      root.add(bush);
-    }
+    const dummy = new THREE.Object3D();
+    const foliageInst = new THREE.InstancedMesh(
+      new THREE.SphereGeometry(1, 12, 10),
+      leafMat,
+      offsets.length,
+    );
+    foliageInst.castShadow = true;
+    foliageInst.receiveShadow = true;
+    offsets.forEach(([bx, by, bz, r], idx) => {
+      dummy.position.set(bx, by, bz);
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.setScalar(r);
+      dummy.updateMatrix();
+      foliageInst.setMatrixAt(idx, dummy.matrix);
+    });
+    foliageInst.instanceMatrix.needsUpdate = true;
+    root.add(foliageInst);
 
     const fruitsGroup = new THREE.Group();
     const chiliMat = new THREE.MeshStandardMaterial({
@@ -616,12 +626,20 @@ export class MeshFactory {
       [-0.2, 0.7, -0.45],
       [0.35, 0.7, -0.42],
     ];
-    for (const [fx, fy, fz] of fruitPos) {
-      const c = new THREE.Mesh(new THREE.CapsuleGeometry(0.09, 0.2, 4, 8), chiliMat);
-      c.position.set(fx, fy, fz);
-      c.rotation.z = 0.4;
-      fruitsGroup.add(c);
-    }
+    const fruitsInst = new THREE.InstancedMesh(
+      new THREE.CapsuleGeometry(0.09, 0.2, 4, 8),
+      chiliMat,
+      fruitPos.length,
+    );
+    fruitPos.forEach(([fx, fy, fz], idx) => {
+      dummy.position.set(fx, fy, fz);
+      dummy.rotation.set(0, 0, 0.4);
+      dummy.scale.setScalar(1);
+      dummy.updateMatrix();
+      fruitsInst.setMatrixAt(idx, dummy.matrix);
+    });
+    fruitsInst.instanceMatrix.needsUpdate = true;
+    fruitsGroup.add(fruitsInst);
     root.add(fruitsGroup);
     return { root, fruitsGroup };
   }
@@ -754,18 +772,29 @@ export class MeshFactory {
     roof.castShadow = true;
     barsGroup.add(roof);
 
+    const barPositions: [number, number, number][] = [];
     for (let i = -2; i <= 2; i++) {
       const p = i * 0.42;
-      const barFront = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 1.85, 8), ironMat);
-      barFront.position.set(p, 1.0, 0.96);
-      const barBack = barFront.clone();
-      barBack.position.z = -0.96;
-      const barL = barFront.clone();
-      barL.position.set(-0.96, 1.0, p);
-      const barR = barFront.clone();
-      barR.position.set(0.96, 1.0, p);
-      barsGroup.add(barFront, barBack, barL, barR);
+      barPositions.push([p, 1.0, 0.96]);
+      barPositions.push([p, 1.0, -0.96]);
+      barPositions.push([-0.96, 1.0, p]);
+      barPositions.push([0.96, 1.0, p]);
     }
+    const barsInst = new THREE.InstancedMesh(
+      new THREE.CylinderGeometry(0.05, 0.05, 1.85, 8),
+      ironMat,
+      barPositions.length,
+    );
+    const dummy = new THREE.Object3D();
+    barPositions.forEach(([bx, by, bz], idx) => {
+      dummy.position.set(bx, by, bz);
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.setScalar(1);
+      dummy.updateMatrix();
+      barsInst.setMatrixAt(idx, dummy.matrix);
+    });
+    barsInst.instanceMatrix.needsUpdate = true;
+    barsGroup.add(barsInst);
     root.add(barsGroup);
     return { root, barsGroup };
   }

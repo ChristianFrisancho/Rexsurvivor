@@ -48,6 +48,7 @@ declare global {
       dino2: { x: number; z: number; class: string; hasHat: boolean };
       boulder: { x: number; z: number };
     };
+    __REX_SET_PAUSED__?: (paused: boolean) => void;
   }
 }
 
@@ -96,6 +97,16 @@ export class GameApp3D {
   private readonly projVec = new THREE.Vector3();
 
   private readonly isSoftwareRenderer: boolean;
+  private isRebuilding = false;
+  private paused = false;
+  private lastHudSyncMs = 0;
+  private lastTelemetryMs = 0;
+  private lastTelemetryState: AppState | '' = '';
+  private lastLaserSent = -1;
+  private lastTacosSent = -1;
+  private readonly setPausedHook = (paused: boolean): void => {
+    this.paused = paused;
+  };
 
   private constructor(container: HTMLElement) {
     this.container = container;
@@ -117,7 +128,7 @@ export class GameApp3D {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.15;
+    this.renderer.toneMappingExposure = 1.18;
     container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
@@ -134,8 +145,8 @@ export class GameApp3D {
     this.particles = new ParticlePool(this.scene, 480);
 
     this.hud = new HudOverlay(container, {
-      onStartGame: (mode) => void this.startMatch(mode),
-      onReturnMenu: () => void this.enterMenu(),
+      onStartGame: (mode) => this.startMatch(mode),
+      onReturnMenu: () => this.enterMenu(),
       onToggleMute: () => {
         audioSystem.toggleMute();
       },
@@ -154,26 +165,46 @@ export class GameApp3D {
   }
 
   private async rebuildWorld(mode: GameMode): Promise<void> {
+    this.isRebuilding = true;
+    try {
+      const nextPhysics = await PhysicsWorld.create();
+      this.swapWorld(mode, nextPhysics);
+    } finally {
+      this.isRebuilding = false;
+    }
+  }
+
+  private rebuildWorldSync(mode: GameMode): void {
+    this.isRebuilding = true;
+    try {
+      const nextPhysics = PhysicsWorld.createSync();
+      this.swapWorld(mode, nextPhysics);
+    } finally {
+      this.isRebuilding = false;
+    }
+  }
+
+  private swapWorld(mode: GameMode, nextPhysics: PhysicsWorld): void {
     this.disposeSessionEntities();
     this.mode = mode;
     this.timeRemaining = GAME_CONFIG.timers.meteorSeconds;
     this.shakeIntensity = 0;
     this.channelMap.clear();
 
-    // Clear scene children while keeping ParticlePool mesh
     const keepMesh = this.particles.mesh;
     while (this.scene.children.length > 0) {
       this.scene.remove(this.scene.children[0]);
     }
     this.scene.add(keepMesh);
 
-    this.physics = await PhysicsWorld.create();
+    this.physics = nextPhysics;
     this.worldEnv = WorldBuilder.build(
       this.scene,
       this.renderer,
       this.assets,
       this.physics,
       this.isSoftwareRenderer ? 512 : 2048,
+      !this.isSoftwareRenderer,
     );
 
     this.hazards = new HazardsManager3D(
@@ -262,15 +293,15 @@ export class GameApp3D {
     this.laserBeamMesh = undefined;
   }
 
-  private async startMatch(mode: GameMode): Promise<void> {
-    await this.rebuildWorld(mode);
+  private startMatch(mode: GameMode): void {
+    this.rebuildWorldSync(mode);
     this.appState = 'PLAYING';
     this.hud.showPlaying();
-    this.camera.position.set(0, 16.5, 14.5);
+    this.camera.position.set(0, 16.0, 14.2);
   }
 
-  private async enterMenu(): Promise<void> {
-    await this.rebuildWorld('1P');
+  private enterMenu(): void {
+    this.rebuildWorldSync('1P');
     this.appState = 'MENU';
     this.hud.showMenu();
   }
@@ -316,7 +347,18 @@ export class GameApp3D {
 
   private loop = (nowMs: number): void => {
     this.rafId = window.requestAnimationFrame(this.loop);
-    const rawDt = Math.min((nowMs - this.lastTimeMs) / 1000, 0.05);
+    if (this.isRebuilding) {
+      return;
+    }
+    if (this.paused) {
+      this.lastTimeMs = nowMs;
+      return;
+    }
+    const elapsedMs = nowMs - this.lastTimeMs;
+    if (this.isSoftwareRenderer && elapsedMs < 32) {
+      return;
+    }
+    const rawDt = Math.min(elapsedMs / 1000, 0.05);
     this.lastTimeMs = nowMs;
     const dt = Math.max(0.001, rawDt);
     this.totalTimeSec += dt;
@@ -337,11 +379,11 @@ export class GameApp3D {
     if (this.appState === 'MENU') {
       const orbitAngle = this.totalTimeSec * 0.18;
       this.camera.position.set(
-        Math.sin(orbitAngle) * 18,
-        13.5,
-        Math.cos(orbitAngle) * 18,
+        Math.sin(orbitAngle) * 14.5,
+        9.5,
+        Math.cos(orbitAngle) * 14.5,
       );
-      this.camera.lookAt(0, 1.0, 0);
+      this.camera.lookAt(0, 1.3, 0);
       this.dino1.animate(dt, this.totalTimeSec, true);
       this.dino2.animate(dt, this.totalTimeSec, false);
       this.kitchen.update(dt, this.totalTimeSec, []);
@@ -935,7 +977,18 @@ export class GameApp3D {
       alerts,
       cameraView: { x: 0, y: 0, width: w, height: h },
     };
-    this.hud.updateHud(snapshot, this.smoothedFps);
+    const nowMs = performance.now();
+    const roundedLaser = Math.round(snapshot.laserCharge);
+    if (
+      roundedLaser !== this.lastLaserSent ||
+      snapshot.tacosDelivered !== this.lastTacosSent ||
+      nowMs - this.lastHudSyncMs >= 100
+    ) {
+      this.lastHudSyncMs = nowMs;
+      this.lastLaserSent = roundedLaser;
+      this.lastTacosSent = snapshot.tacosDelivered;
+      this.hud.updateHud(snapshot, this.smoothedFps);
+    }
 
     // Projected world tags for stations, exterior POIs, fires, and dinos
     const dinoTags: ProjectedLabel[] = [this.dino1, this.dino2].map((d) => {
@@ -1006,6 +1059,16 @@ export class GameApp3D {
       },
     };
     window.__REX_DEBUG__ = dbg;
+    window.__REX_SET_PAUSED__ = this.setPausedHook;
+    const nowMs = performance.now();
+    if (
+      this.appState === this.lastTelemetryState &&
+      nowMs - this.lastTelemetryMs < 250
+    ) {
+      return;
+    }
+    this.lastTelemetryMs = nowMs;
+    this.lastTelemetryState = this.appState;
     this.hud.updateTelemetry({
       fps: dbg.fps,
       'draw-calls': dbg.drawCalls,

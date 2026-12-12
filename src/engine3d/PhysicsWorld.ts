@@ -40,6 +40,10 @@ export class PhysicsWorld {
     return new PhysicsWorld();
   }
 
+  static createSync(): PhysicsWorld {
+    return new PhysicsWorld();
+  }
+
   private buildWorldBoundaries(): void {
     const hw = WORLD_WIDTH_METERS / 2; // 40m
     const hd = WORLD_DEPTH_METERS / 2; // 30m

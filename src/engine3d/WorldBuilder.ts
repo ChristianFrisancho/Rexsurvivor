@@ -13,7 +13,7 @@ import type { PhysicsWorld } from './PhysicsWorld';
 export interface WorldEnvironmentHandles {
   coreLight: THREE.PointLight;
   dirLight: THREE.DirectionalLight;
-  pmremTarget: THREE.WebGLRenderTarget;
+  pmremTarget: THREE.WebGLRenderTarget | null;
   updateLightsTarget: (x: number, z: number) => void;
   dispose: () => void;
 }
@@ -25,22 +25,31 @@ export class WorldBuilder {
     assets: AssetRegistry,
     physics: PhysicsWorld,
     shadowMapSize = 1024,
+    useEnvironmentIbl = true,
   ): WorldEnvironmentHandles {
     scene.background = new THREE.Color(0x130e22);
     scene.fog = new THREE.FogExp2(0x161224, 0.009);
 
-    // PMREM IBL studio environment for realistic metallic/glossy highlights
-    const pmremGenerator = new THREE.PMREMGenerator(renderer);
-    const pmremTarget = pmremGenerator.fromScene(new RoomEnvironment(), 0.04);
-    scene.environment = pmremTarget.texture;
-    scene.environmentIntensity = 0.62;
-    pmremGenerator.dispose();
+    let pmremTarget: THREE.WebGLRenderTarget | null = null;
+    if (useEnvironmentIbl) {
+      const pmremGenerator = new THREE.PMREMGenerator(renderer);
+      pmremTarget = pmremGenerator.fromScene(new RoomEnvironment(), 0.04);
+      scene.environment = pmremTarget.texture;
+      scene.environmentIntensity = 0.82;
+      pmremGenerator.dispose();
+    } else {
+      scene.environment = null;
+    }
 
     // Lighting
-    const hemi = new THREE.HemisphereLight(0xfff4e0, 0x26293d, 0.85);
+    const hemi = new THREE.HemisphereLight(
+      0xfff4e0,
+      0x2f3450,
+      useEnvironmentIbl ? 1.15 : 1.55,
+    );
     scene.add(hemi);
 
-    const dirLight = new THREE.DirectionalLight(0xfff1d6, 1.9);
+    const dirLight = new THREE.DirectionalLight(0xfff1d6, 2.25);
     dirLight.position.set(16, 26, 16);
     dirLight.castShadow = true;
     dirLight.shadow.mapSize.set(shadowMapSize, shadowMapSize);
@@ -135,7 +144,7 @@ export class WorldBuilder {
       pmremTarget,
       updateLightsTarget,
       dispose: () => {
-        pmremTarget.dispose();
+        pmremTarget?.dispose();
       },
     };
   }
@@ -212,11 +221,51 @@ export class WorldBuilder {
       [12, -3.5],
       [12, 3.5],
     ];
-    for (const [gx, gz] of gateOffsets) {
-      const orb = new THREE.Mesh(new THREE.SphereGeometry(0.24, 10, 8), torchMat);
-      orb.position.set(gx, 2.0, gz);
-      scene.add(orb);
-    }
+    const instTorches = new THREE.InstancedMesh(
+      new THREE.SphereGeometry(0.24, 10, 8),
+      torchMat,
+      gateOffsets.length,
+    );
+    gateOffsets.forEach(([gx, gz], idx) => {
+      dummy.position.set(gx, 2.0, gz);
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.setScalar(1);
+      dummy.updateMatrix();
+      instTorches.setMatrixAt(idx, dummy.matrix);
+    });
+    instTorches.instanceMatrix.needsUpdate = true;
+    scene.add(instTorches);
+
+    const lintelMat = assets.getPbrMaterial('gate_lintel', {
+      key: 'stone_wall',
+      color: 0x78716c,
+      roughness: 0.85,
+      hasAlbedo: true,
+      hasNormal: true,
+      hasRoughness: true,
+    });
+    const lintelDefs: [number, number, number][] = [
+      [0, -10, 0],
+      [0, 10, 0],
+      [-12, 0, Math.PI / 2],
+      [12, 0, Math.PI / 2],
+    ];
+    const instLintels = new THREE.InstancedMesh(
+      new THREE.BoxGeometry(7.8, 0.42, 0.95),
+      lintelMat,
+      lintelDefs.length,
+    );
+    instLintels.castShadow = true;
+    instLintels.receiveShadow = true;
+    lintelDefs.forEach(([lx, lz, rotY], idx) => {
+      dummy.position.set(lx, 2.48, lz);
+      dummy.rotation.set(0, rotY, 0);
+      dummy.scale.setScalar(1);
+      dummy.updateMatrix();
+      instLintels.setMatrixAt(idx, dummy.matrix);
+    });
+    instLintels.instanceMatrix.needsUpdate = true;
+    scene.add(instLintels);
   }
 
   private static buildScenicPerimeter(
