@@ -84,6 +84,8 @@ export class KitchenManager3D {
 
   laserCharge = 0;
   tacosDelivered = 0;
+  cookSpeedMultiplier = 1.0;
+  private steamTimer = 0;
 
   constructor(
     scene: THREE.Scene,
@@ -286,11 +288,26 @@ export class KitchenManager3D {
       s.ringHighlight.visible = targetedIds.has(s.id);
     }
 
-    // Tick comales
+    // Tick comales + emit live grill steam / sparks
+    this.steamTimer -= deltaSec;
+    const emitSteam = this.steamTimer <= 0;
+    if (emitSteam) {
+      this.steamTimer = 0.24;
+    }
+
     for (const s of this.stations) {
       if (s.type === 'COMAL' && s.grill.phase !== 'EMPTY') {
-        const res = advanceGrillState(s.grill, deltaSec);
+        const res = advanceGrillState(s.grill, deltaSec * this.cookSpeedMultiplier);
         s.grill = res.nextState;
+        if (emitSteam) {
+          if (s.grill.phase === 'COOKING') {
+            this.particles.emitBurst(s.wx, 1.25, s.wz, 0xf8fafc, 1, 1.2, 1.8, 0.55, 0.75);
+          } else if (s.grill.phase === 'COOKED') {
+            this.particles.emitBurst(s.wx, 1.28, s.wz, 0xfef08a, 1, 1.6, 2.2, 0.5, 0.85);
+          } else if (s.grill.phase === 'BURNED') {
+            this.particles.emitBurst(s.wx, 1.28, s.wz, 0x334155, 2, 1.8, 2.6, 0.65, 1.0);
+          }
+        }
         if (res.justCooked) {
           audioSystem.playSizzle();
           this.particles.emitBurst(s.wx, 1.3, s.wz, 0x4ade80, 10, 2.5);
@@ -413,6 +430,7 @@ export class KitchenManager3D {
             s.chopElapsed = 0;
             s.chopDuration = dur;
             dino.setCarriedItem(null);
+            dino.triggerChopAnim();
             audioSystem.playChop();
             this.syncStationPreview(s);
             return true;
@@ -431,6 +449,7 @@ export class KitchenManager3D {
           if (dur) {
             s.chopDuration = dur;
             s.chopElapsed += 0.4;
+            dino.triggerChopAnim();
             audioSystem.playChop();
             this.particles.emitBurst(s.wx, 1.2, s.wz, 0xfef08a, 5, 2.5);
             if (s.chopElapsed >= s.chopDuration) {

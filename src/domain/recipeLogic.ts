@@ -240,6 +240,9 @@ export function getLaserChargeForItem(item: CarriedItem | null): number {
     case 'TACO_SPICY':
       return GAME_CONFIG.laser.tacoSpicyCharge;
     case 'GOLDEN_CHILI':
+    case 'MAGMA_CHILI':
+    case 'SUN_TACO_RELIC':
+    case 'CRYO_CRYSTAL':
       return GAME_CONFIG.laser.goldenChiliCharge;
     default:
       return 0;

@@ -20,6 +20,14 @@ export function getItemSpanishLabel(item: CarriedItem | null): string {
       return 'Taco Súper Picante';
     case 'GOLDEN_CHILI':
       return 'Chile Dorado';
+    case 'MAGMA_CHILI':
+      return 'Chile de Magma';
+    case 'SUN_TACO_RELIC':
+      return 'Taco Dorado Ancestral';
+    case 'CRYO_CRYSTAL':
+      return 'Cristal Criogénico';
+    case 'MAGMA_EMBER':
+      return 'Brasa de Magma';
     case 'EXTINGUISHER':
       return 'Extintor';
   }

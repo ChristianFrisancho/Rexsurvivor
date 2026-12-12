@@ -7,6 +7,10 @@ export type IngredientType =
   | 'TACO_CLASSIC'
   | 'TACO_SPICY'
   | 'GOLDEN_CHILI'
+  | 'MAGMA_CHILI'
+  | 'SUN_TACO_RELIC'
+  | 'CRYO_CRYSTAL'
+  | 'MAGMA_EMBER'
   | 'EXTINGUISHER';
 
 export type ItemState = 'RAW' | 'CHOPPED' | 'COOKED' | 'BURNED' | 'READY';
