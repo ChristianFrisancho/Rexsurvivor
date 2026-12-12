@@ -42,13 +42,22 @@ export function computeNavigationTarget(from: Point2D, to: Point2D): Point2D {
   const gates = GAME_CONFIG.world.gates;
 
   if (fromIn && !toIn) {
-    // Pick gate closest to destination
     const gateList = [gates.west, gates.east, gates.north, gates.south];
-    return pickClosestPoint(to, gateList);
+    const exitGate = pickClosestPoint(to, gateList);
+    // Before heading out the West/East gate, align with y = 750 corridor on the safe side of Laser Core
+    if (
+      (exitGate === gates.west && from.x > 960) ||
+      (exitGate === gates.east && from.x < 1040)
+    ) {
+      const ringY = from.y <= 750 ? 660 : 840;
+      if (Math.abs(from.y - ringY) > 25 && Math.abs(from.x - 1000) < 75) {
+        return { x: from.x, y: ringY };
+      }
+    }
+    return exitGate;
   }
 
   if (!fromIn && toIn) {
-    // Pick gate closest to Dinobot current exterior position
     const gateList = [gates.west, gates.east, gates.north, gates.south];
     const entryGate = pickClosestPoint(from, gateList);
     const distToGate = Math.hypot(entryGate.x - from.x, entryGate.y - from.y);
@@ -57,17 +66,17 @@ export function computeNavigationTarget(from: Point2D, to: Point2D): Point2D {
     }
   }
 
-  // Inside kitchen: steer around central Laser Core if crossing straight through (1000, 750)
+  // Inside kitchen: steer around central Laser Core (1000, 750) via wide aisle ring
   if (fromIn && toIn) {
     const core = GAME_CONFIG.world.laserCorePos;
     const distFromCore = Math.hypot(from.x - core.x, from.y - core.y);
-    const crossesCoreLine =
-      Math.min(from.x, to.x) < core.x + 48 &&
-      Math.max(from.x, to.x) > core.x - 48 &&
-      Math.min(from.y, to.y) < core.y + 48 &&
-      Math.max(from.y, to.y) > core.y - 48;
-    if (crossesCoreLine && distFromCore < 150) {
-      const bypassY = from.y <= core.y ? core.y - 82 : core.y + 82;
+    const crossesCoreBox =
+      Math.min(from.x, to.x) < core.x + 56 &&
+      Math.max(from.x, to.x) > core.x - 56 &&
+      Math.min(from.y, to.y) < core.y + 56 &&
+      Math.max(from.y, to.y) > core.y - 56;
+    if (crossesCoreBox && distFromCore < 170) {
+      const bypassY = from.y <= core.y ? core.y - 88 : core.y + 88;
       if (Math.abs(from.y - bypassY) > 18) {
         return { x: from.x, y: bypassY };
       }
@@ -119,7 +128,6 @@ export function decideDinobotAction(
         destination: null,
       };
     }
-    // Carrying non-forageable item (e.g., player handed off mid-task): hold steady
     return {
       state: 'IDLE',
       targetKind: null,
@@ -162,7 +170,11 @@ export function decideDinobotAction(
   };
 
   let chosen = pickNode(primaryKind);
-  if (!chosen && ((secondaryKind === 'CHILI' && chiliNeeded) || (secondaryKind === 'MEAT' && meatNeeded))) {
+  if (
+    !chosen &&
+    ((secondaryKind === 'CHILI' && chiliNeeded) ||
+      (secondaryKind === 'MEAT' && meatNeeded))
+  ) {
     chosen = pickNode(secondaryKind);
   }
 

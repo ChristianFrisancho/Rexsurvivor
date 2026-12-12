@@ -2,6 +2,10 @@ import {
   sortLeaderboardTopN,
   validateScoreSubmission,
 } from '../domain/leaderboardValidation';
+import {
+  LeaderboardApiResponseSchema,
+  RecipeApiResponseSchema,
+} from '../domain/schemas';
 import type {
   LeaderboardResponse,
   ScoreEntry,
@@ -81,11 +85,12 @@ function readLocalEntries(storage?: Storage): ScoreEntry[] {
       target.setItem(STORAGE_KEY, JSON.stringify(SEED_ENTRIES));
       return [...SEED_ENTRIES];
     }
-    const parsed = JSON.parse(raw) as ScoreEntry[];
-    if (!Array.isArray(parsed) || parsed.length === 0) {
+    const parsed = JSON.parse(raw);
+    const valid = LeaderboardApiResponseSchema.shape.entries.safeParse(parsed);
+    if (!valid.success || valid.data.length === 0) {
       return [...SEED_ENTRIES];
     }
-    return parsed;
+    return valid.data;
   } catch {
     return [...SEED_ENTRIES];
   }
@@ -98,7 +103,7 @@ function writeLocalEntries(entries: ScoreEntry[], storage?: Storage): void {
   try {
     target.setItem(STORAGE_KEY, JSON.stringify(entries));
   } catch {
-    // Ignore storage quota errors in restricted sandboxes
+    // Ignore storage quota errors
   }
 }
 
@@ -129,10 +134,11 @@ export async function fetchLeaderboard(
     try {
       const res = await fetchWithTimeout(`${apiUrl}/leaderboard`);
       if (res.ok) {
-        const data = (await res.json()) as { entries?: ScoreEntry[] };
-        if (Array.isArray(data.entries)) {
+        const json = await res.json();
+        const parsed = LeaderboardApiResponseSchema.safeParse(json);
+        if (parsed.success) {
           return {
-            entries: sortLeaderboardTopN(data.entries, 5),
+            entries: sortLeaderboardTopN(parsed.data.entries, 5),
             source: 'aws',
           };
         }
@@ -163,7 +169,6 @@ export async function submitScore(
     createdAt: new Date().toISOString(),
   };
 
-  // Always update local cache too
   const updatedLocal = sortLeaderboardTopN(
     [...readLocalEntries(options?.storage), newEntry],
     20,
@@ -200,9 +205,10 @@ export async function fetchPrehistoricRecipeName(
     try {
       const res = await fetchWithTimeout(`${apiUrl}/recipe`, undefined, 3000);
       if (res.ok) {
-        const data = (await res.json()) as { recipeName?: string };
-        if (typeof data.recipeName === 'string' && data.recipeName.trim()) {
-          return data.recipeName.trim();
+        const json = await res.json();
+        const parsed = RecipeApiResponseSchema.safeParse(json);
+        if (parsed.success) {
+          return parsed.data.recipeName;
         }
       }
     } catch {

@@ -1,21 +1,26 @@
 {
   "name": "rexsurvivor",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "private": true,
   "type": "module",
-  "description": "RexSurvivor - Prehistoric top-down co-op taco kitchen survival game built with Phaser 3, TypeScript, and AWS-ready serverless architecture.",
+  "description": "RexSurvivor 3D - Prehistoric 3D co-op taco kitchen survival game built with Three.js r187, Rapier3D physics, TypeScript, Zod, and AWS serverless leaderboard.",
   "scripts": {
     "dev": "vite --port 5173",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --port 4173",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "generate-assets": "python3 scripts/generate_assets.py"
   },
   "dependencies": {
-    "phaser": "^3.90.0"
+    "@dimforge/rapier3d-compat": "^0.21.0",
+    "simplex-noise": "^4.0.3",
+    "three": "^0.187.0",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
+    "@types/three": "^0.187.0",
     "typescript": "^5.9.3",
     "vite": "^6.4.6",
     "vitest": "^3.2.7"
