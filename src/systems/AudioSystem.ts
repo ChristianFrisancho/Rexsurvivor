@@ -1,6 +1,24 @@
-class ProceduralAudioSystem {
+type SoundKey =
+  | 'hat_throw'
+  | 'chop'
+  | 'sizzle'
+  | 'taco_deliver'
+  | 'pterodactyl_alert'
+  | 'laser_blast'
+  | 'dash'
+  | 'charge'
+  | 'flame'
+  | 'extinguish'
+  | 'mutate'
+  | 'puzzle_unlock'
+  | 'explosion'
+  | 'ui_click';
+
+class HybridAudioSystem {
   private ctx: AudioContext | null = null;
   private muted = false;
+  private readonly buffers = new Map<SoundKey, AudioBuffer>();
+  private preloadStarted = false;
 
   unlock(): void {
     if (typeof window === 'undefined') {
@@ -18,6 +36,43 @@ class ProceduralAudioSystem {
     if (this.ctx && this.ctx.state === 'suspended') {
       void this.ctx.resume().catch(() => {});
     }
+    if (this.ctx && !this.preloadStarted) {
+      this.preloadStarted = true;
+      void this.preloadAll(this.ctx);
+    }
+  }
+
+  private async preloadAll(ctx: AudioContext): Promise<void> {
+    const keys: SoundKey[] = [
+      'hat_throw',
+      'chop',
+      'sizzle',
+      'taco_deliver',
+      'pterodactyl_alert',
+      'laser_blast',
+      'dash',
+      'charge',
+      'flame',
+      'extinguish',
+      'mutate',
+      'puzzle_unlock',
+      'explosion',
+      'ui_click',
+    ];
+
+    await Promise.all(
+      keys.map(async (key) => {
+        try {
+          const res = await fetch(`/audio/${key}.wav`);
+          if (!res.ok) return;
+          const arr = await res.arrayBuffer();
+          const decoded = await ctx.decodeAudioData(arr);
+          this.buffers.set(key, decoded);
+        } catch {
+          // Keep procedural Web Audio fallback silently
+        }
+      }),
+    );
   }
 
   isMuted(): boolean {
@@ -33,268 +88,111 @@ class ProceduralAudioSystem {
     this.muted = value;
   }
 
-  private getReadyContext(): AudioContext | null {
-    if (this.muted) {
-      return null;
-    }
+  private playBufferOrFallback(key: SoundKey, fallback: (ctx: AudioContext) => void): void {
+    if (this.muted) return;
     this.unlock();
-    return this.ctx;
-  }
-
-  playHatThrow(): void {
-    const ctx = this.getReadyContext();
+    const ctx = this.ctx;
     if (!ctx) return;
 
+    const buf = this.buffers.get(key);
+    if (buf) {
+      const src = ctx.createBufferSource();
+      const gain = ctx.createGain();
+      gain.gain.value = 0.42;
+      src.buffer = buf;
+      src.connect(gain);
+      gain.connect(ctx.destination);
+      src.start();
+      return;
+    }
+
+    fallback(ctx);
+  }
+
+  private synthSweep(ctx: AudioContext, f0: number, f1: number, dur: number, vol = 0.16): void {
     const now = ctx.currentTime;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = 'sine';
-    osc.frequency.setValueAtTime(280, now);
-    osc.frequency.exponentialRampToValueAtTime(840, now + 0.22);
-
-    gain.gain.setValueAtTime(0.16, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
-
+    osc.frequency.setValueAtTime(f0, now);
+    osc.frequency.exponentialRampToValueAtTime(Math.max(20, f1), now + dur);
+    gain.gain.setValueAtTime(vol, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
     osc.connect(gain);
     gain.connect(ctx.destination);
     osc.start(now);
-    osc.stop(now + 0.25);
+    osc.stop(now + dur + 0.02);
+  }
+
+  playHatThrow(): void {
+    this.playBufferOrFallback('hat_throw', (c) => this.synthSweep(c, 280, 840, 0.24));
   }
 
   playChop(): void {
-    const ctx = this.getReadyContext();
-    if (!ctx) return;
-
-    const now = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(240, now);
-    osc.frequency.exponentialRampToValueAtTime(85, now + 0.06);
-
-    gain.gain.setValueAtTime(0.22, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.07);
-
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.08);
+    this.playBufferOrFallback('chop', (c) => this.synthSweep(c, 240, 85, 0.07, 0.2));
   }
 
   playSizzle(): void {
-    const ctx = this.getReadyContext();
-    if (!ctx) return;
-
-    const now = ctx.currentTime;
-    const length = Math.floor(ctx.sampleRate * 0.22);
-    const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
-    const data = buffer.getChannelData(0);
-    for (let i = 0; i < length; i++) {
-      data[i] = Math.random() * 2 - 1;
-    }
-
-    const noise = ctx.createBufferSource();
-    noise.buffer = buffer;
-
-    const filter = ctx.createBiquadFilter();
-    filter.type = 'bandpass';
-    filter.frequency.setValueAtTime(2600, now);
-    filter.Q.setValueAtTime(1.8, now);
-
-    const gain = ctx.createGain();
-    gain.gain.setValueAtTime(0.12, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
-
-    noise.connect(filter);
-    filter.connect(gain);
-    gain.connect(ctx.destination);
-    noise.start(now);
-    noise.stop(now + 0.22);
+    this.playBufferOrFallback('sizzle', (c) => this.synthSweep(c, 1200, 700, 0.15, 0.08));
   }
 
   playTacoDeliver(): void {
-    const ctx = this.getReadyContext();
-    if (!ctx) return;
-
-    const notes = [523.25, 659.25, 783.99]; // C5, E5, G5 major chord
-    const now = ctx.currentTime;
-    notes.forEach((freq, idx) => {
-      const start = now + idx * 0.07;
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(freq, start);
-
-      gain.gain.setValueAtTime(0.16, start);
-      gain.gain.exponentialRampToValueAtTime(0.001, start + 0.22);
-
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(start);
-      osc.stop(start + 0.24);
+    this.playBufferOrFallback('taco_deliver', (c) => {
+      [523.25, 659.25, 783.99].forEach((f, idx) => {
+        const start = c.currentTime + idx * 0.07;
+        const osc = c.createOscillator();
+        const gain = c.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(f, start);
+        gain.gain.setValueAtTime(0.15, start);
+        gain.gain.exponentialRampToValueAtTime(0.001, start + 0.2);
+        osc.connect(gain);
+        gain.connect(c.destination);
+        osc.start(start);
+        osc.stop(start + 0.22);
+      });
     });
   }
 
   playPterodactylAlert(): void {
-    const ctx = this.getReadyContext();
-    if (!ctx) return;
-
-    const now = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = 'sawtooth';
-    osc.frequency.setValueAtTime(1320, now);
-    osc.frequency.exponentialRampToValueAtTime(560, now + 0.38);
-
-    gain.gain.setValueAtTime(0.14, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.4);
-
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.42);
+    this.playBufferOrFallback('pterodactyl_alert', (c) => this.synthSweep(c, 1320, 560, 0.38));
   }
 
   playLaserBlast(): void {
-    const ctx = this.getReadyContext();
-    if (!ctx) return;
-
-    const now = ctx.currentTime;
-    // Deep bass power sweep
-    const bass = ctx.createOscillator();
-    const bassGain = ctx.createGain();
-    bass.type = 'sawtooth';
-    bass.frequency.setValueAtTime(160, now);
-    bass.frequency.exponentialRampToValueAtTime(48, now + 0.55);
-    bassGain.gain.setValueAtTime(0.24, now);
-    bassGain.gain.exponentialRampToValueAtTime(0.001, now + 0.6);
-    bass.connect(bassGain);
-    bassGain.connect(ctx.destination);
-    bass.start(now);
-    bass.stop(now + 0.62);
-
-    // High shimmer finish
-    const shimmer = ctx.createOscillator();
-    const shimmerGain = ctx.createGain();
-    shimmer.type = 'sine';
-    shimmer.frequency.setValueAtTime(640, now + 0.2);
-    shimmer.frequency.exponentialRampToValueAtTime(1760, now + 0.72);
-    shimmerGain.gain.setValueAtTime(0.14, now + 0.2);
-    shimmerGain.gain.exponentialRampToValueAtTime(0.001, now + 0.78);
-    shimmer.connect(shimmerGain);
-    shimmerGain.connect(ctx.destination);
-    shimmer.start(now + 0.2);
-    shimmer.stop(now + 0.8);
+    this.playBufferOrFallback('laser_blast', (c) => this.synthSweep(c, 180, 1400, 0.65, 0.22));
   }
 
   playDash(): void {
-    const ctx = this.getReadyContext();
-    if (!ctx) return;
-    const now = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(420, now);
-    osc.frequency.exponentialRampToValueAtTime(920, now + 0.14);
-    gain.gain.setValueAtTime(0.12, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.16);
+    this.playBufferOrFallback('dash', (c) => this.synthSweep(c, 420, 920, 0.14, 0.12));
   }
 
   playCharge(): void {
-    const ctx = this.getReadyContext();
-    if (!ctx) return;
-    const now = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = 'square';
-    osc.frequency.setValueAtTime(150, now);
-    osc.frequency.exponentialRampToValueAtTime(70, now + 0.2);
-    gain.gain.setValueAtTime(0.15, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.23);
+    this.playBufferOrFallback('charge', (c) => this.synthSweep(c, 150, 70, 0.22, 0.15));
   }
 
   playFlame(): void {
-    this.playSizzle();
+    this.playBufferOrFallback('flame', (c) => this.synthSweep(c, 320, 140, 0.24, 0.12));
   }
 
   playExtinguish(): void {
-    const ctx = this.getReadyContext();
-    if (!ctx) return;
-    const now = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(520, now);
-    osc.frequency.exponentialRampToValueAtTime(880, now + 0.16);
-    gain.gain.setValueAtTime(0.12, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.2);
+    this.playBufferOrFallback('extinguish', (c) => this.synthSweep(c, 520, 880, 0.16, 0.12));
   }
 
   playMutate(): void {
-    const ctx = this.getReadyContext();
-    if (!ctx) return;
-    const now = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(330, now);
-    osc.frequency.exponentialRampToValueAtTime(990, now + 0.3);
-    gain.gain.setValueAtTime(0.16, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.32);
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.34);
+    this.playBufferOrFallback('mutate', (c) => this.synthSweep(c, 330, 990, 0.3, 0.15));
   }
 
   playPuzzleUnlock(): void {
-    this.playTacoDeliver();
+    this.playBufferOrFallback('puzzle_unlock', (c) => this.synthSweep(c, 523, 1046, 0.26, 0.15));
   }
 
   playDefeatExplosion(): void {
-    const ctx = this.getReadyContext();
-    if (!ctx) return;
-    const now = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = 'sawtooth';
-    osc.frequency.setValueAtTime(120, now);
-    osc.frequency.exponentialRampToValueAtTime(32, now + 0.7);
-    gain.gain.setValueAtTime(0.26, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.75);
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.78);
+    this.playBufferOrFallback('explosion', (c) => this.synthSweep(c, 120, 32, 0.7, 0.25));
   }
 
   playUiClick(): void {
-    const ctx = this.getReadyContext();
-    if (!ctx) return;
-    const now = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(620, now);
-    gain.gain.setValueAtTime(0.1, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.07);
+    this.playBufferOrFallback('ui_click', (c) => this.synthSweep(c, 640, 880, 0.06, 0.1));
   }
 }
 
-export const audioSystem = new ProceduralAudioSystem();
+export const audioSystem = new HybridAudioSystem();

@@ -1,0 +1,263 @@
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { GAME_CONFIG } from '../config/gameConfig';
+import {
+  logicalSizeToMeters,
+  logicalToWorld,
+  WORLD_DEPTH_METERS,
+  WORLD_WIDTH_METERS,
+} from '../domain/worldCoordinates';
+import type { AssetRegistry } from './AssetRegistry';
+import type { PhysicsWorld } from './PhysicsWorld';
+
+export interface WorldEnvironmentHandles {
+  coreLight: THREE.PointLight;
+  dirLight: THREE.DirectionalLight;
+  pmremTarget: THREE.WebGLRenderTarget;
+  updateLightsTarget: (x: number, z: number) => void;
+  dispose: () => void;
+}
+
+export class WorldBuilder {
+  static build(
+    scene: THREE.Scene,
+    renderer: THREE.WebGLRenderer,
+    assets: AssetRegistry,
+    physics: PhysicsWorld,
+  ): WorldEnvironmentHandles {
+    scene.background = new THREE.Color(0x130e22);
+    scene.fog = new THREE.FogExp2(0x161224, 0.009);
+
+    // PMREM IBL studio environment for realistic metallic/glossy highlights
+    const pmremGenerator = new THREE.PMREMGenerator(renderer);
+    const pmremTarget = pmremGenerator.fromScene(new RoomEnvironment(), 0.04);
+    scene.environment = pmremTarget.texture;
+    scene.environmentIntensity = 0.62;
+    pmremGenerator.dispose();
+
+    // Lighting
+    const hemi = new THREE.HemisphereLight(0xfff4e0, 0x26293d, 0.85);
+    scene.add(hemi);
+
+    const dirLight = new THREE.DirectionalLight(0xfff1d6, 1.9);
+    dirLight.position.set(16, 28, 18);
+    dirLight.castShadow = true;
+    dirLight.shadow.mapSize.set(2048, 2048);
+    dirLight.shadow.camera.near = 2;
+    dirLight.shadow.camera.far = 90;
+    dirLight.shadow.camera.left = -28;
+    dirLight.shadow.camera.right = 28;
+    dirLight.shadow.camera.top = 28;
+    dirLight.shadow.camera.bottom = -28;
+    dirLight.shadow.bias = -0.0005;
+    dirLight.shadow.normalBias = 0.03;
+    scene.add(dirLight);
+    scene.add(dirLight.target);
+
+    const coreLight = new THREE.PointLight(0x38bdf8, 3.2, 20, 1.4);
+    coreLight.position.set(0, 2.8, 0);
+    scene.add(coreLight);
+
+    // Non-overlapping 4-quadrant floor tiles at y = 0 (ZERO Z-fighting!)
+    // Center kitchen: logical x 700..1300 (-12..12m), y 500..1000 (-10..10m)
+    const addFloor = (
+      cx: number,
+      cz: number,
+      w: number,
+      d: number,
+      texKey: string,
+      fallbackColor: number,
+      repX: number,
+      repY: number,
+    ) => {
+      const mat = assets.getPbrMaterial(`floor_${texKey}`, {
+        key: texKey,
+        color: fallbackColor,
+        hasAlbedo: true,
+        hasNormal: true,
+        hasRoughness: true,
+        repeatX: repX,
+        repeatY: repY,
+      });
+      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, d), mat);
+      mesh.rotation.x = -Math.PI / 2;
+      mesh.position.set(cx, 0, cz);
+      mesh.receiveShadow = true;
+      scene.add(mesh);
+    };
+
+    // Kitchen center: 24m x 20m
+    addFloor(0, 0, 24, 20, 'kitchen_tile', 0xe6be83, 8, 7);
+    // West Volcanic Garden: x -40..-12 (width 28m), z -30..30 (depth 60m)
+    addFloor(-26, 0, 28, WORLD_DEPTH_METERS, 'volcanic', 0x4b2e2b, 10, 20);
+    // East Ruins: x 12..40 (width 28m), z -30..30 (depth 60m)
+    addFloor(26, 0, 28, WORLD_DEPTH_METERS, 'ruins', 0x5c6473, 10, 20);
+    // North Danger Zone: x -12..12 (width 24m), z -30..-10 (depth 20m)
+    addFloor(0, -20, 24, 20, 'forest', 0x2b3a2e, 8, 7);
+    // South Danger Zone: x -12..12 (width 24m), z 10..30 (depth 20m)
+    addFloor(0, 20, 24, 20, 'forest', 0x2b3a2e, 8, 7);
+
+    // Stone walkways extending from the 4 wide kitchen gates
+    const pathMat = assets.getPbrMaterial('walkway_ruins', {
+      key: 'ruins',
+      color: 0x64748b,
+      hasAlbedo: true,
+      hasNormal: true,
+      hasRoughness: true,
+      repeatX: 4,
+      repeatY: 1,
+    });
+    const addPath = (cx: number, cz: number, w: number, d: number) => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, 0.03, d), pathMat);
+      m.position.set(cx, 0.015, cz);
+      m.receiveShadow = true;
+      scene.add(m);
+    };
+    addPath(-23, 0, 22, 3.6);
+    addPath(23, 0, 22, 3.6);
+    addPath(0, -19.5, 4.2, 19);
+    addPath(0, 19.5, 4.2, 19);
+
+    // InstancedMesh kitchen stone walls with 4 wide open gates + exact Rapier colliders
+    WorldBuilder.buildKitchenWalls(scene, assets, physics);
+    WorldBuilder.buildScenicPerimeter(scene, assets);
+
+    const updateLightsTarget = (tx: number, tz: number) => {
+      dirLight.position.set(tx + 16, 28, tz + 18);
+      dirLight.target.position.set(tx, 0, tz);
+      dirLight.target.updateMatrixWorld();
+    };
+
+    return {
+      coreLight,
+      dirLight,
+      pmremTarget,
+      updateLightsTarget,
+      dispose: () => {
+        pmremTarget.dispose();
+      },
+    };
+  }
+
+  private static buildKitchenWalls(
+    scene: THREE.Scene,
+    assets: AssetRegistry,
+    physics: PhysicsWorld,
+  ): void {
+    const { kitchenBounds, tileSize } = GAME_CONFIG.world;
+    const minX = kitchenBounds.minX;
+    const maxX = kitchenBounds.maxX;
+    const minY = kitchenBounds.minY;
+    const maxY = kitchenBounds.maxY;
+    const midX = (minX + maxX) / 2;
+    const midY = (minY + maxY) / 2;
+    const doorHalf = 84;
+
+    const wallCoords: { x: number; z: number }[] = [];
+    for (let lx = minX; lx <= maxX; lx += tileSize) {
+      if (Math.abs(lx - midX) > doorHalf) {
+        wallCoords.push(logicalToWorld(lx, minY));
+        wallCoords.push(logicalToWorld(lx, maxY));
+      }
+    }
+    for (let ly = minY + tileSize; ly <= maxY - tileSize; ly += tileSize) {
+      if (Math.abs(ly - midY) > doorHalf) {
+        wallCoords.push(logicalToWorld(minX, ly));
+        wallCoords.push(logicalToWorld(maxX, ly));
+      }
+    }
+
+    const blockSize = logicalSizeToMeters(tileSize); // 1.92m
+    const wallHeight = 1.65;
+    const wallMat = assets.getPbrMaterial('kitchen_wall', {
+      key: 'stone_wall',
+      color: 0x6b7280,
+      hasAlbedo: true,
+      hasNormal: true,
+      hasRoughness: true,
+    });
+    const instancedWalls = new THREE.InstancedMesh(
+      new THREE.BoxGeometry(blockSize, wallHeight, blockSize),
+      wallMat,
+      wallCoords.length,
+    );
+    instancedWalls.castShadow = true;
+    instancedWalls.receiveShadow = true;
+
+    const dummy = new THREE.Object3D();
+    wallCoords.forEach((wc, idx) => {
+      dummy.position.set(wc.x, wallHeight / 2, wc.z);
+      dummy.updateMatrix();
+      instancedWalls.setMatrixAt(idx, dummy.matrix);
+      physics.addStaticBox(wc.x, wc.z, blockSize / 2, blockSize / 2, wallHeight + 0.6);
+    });
+    instancedWalls.instanceMatrix.needsUpdate = true;
+    scene.add(instancedWalls);
+
+    // Warm torch lanterns flanking the 4 gates
+    const torchMat = new THREE.MeshStandardMaterial({
+      color: 0xf97316,
+      emissive: 0xea580c,
+      emissiveIntensity: 1.8,
+      roughness: 0.3,
+    });
+    const gateOffsets = [
+      [-3.5, -10],
+      [3.5, -10],
+      [-3.5, 10],
+      [3.5, 10],
+      [-12, -3.5],
+      [-12, 3.5],
+      [12, -3.5],
+      [12, 3.5],
+    ];
+    for (const [gx, gz] of gateOffsets) {
+      const orb = new THREE.Mesh(new THREE.SphereGeometry(0.24, 10, 8), torchMat);
+      orb.position.set(gx, 2.0, gz);
+      scene.add(orb);
+    }
+  }
+
+  private static buildScenicPerimeter(
+    scene: THREE.Scene,
+    assets: AssetRegistry,
+  ): void {
+    const hw = WORLD_WIDTH_METERS / 2 - 2;
+    const hd = WORLD_DEPTH_METERS / 2 - 2;
+    const rockMat = assets.getPbrMaterial('scenic_rock', {
+      key: 'volcanic',
+      color: 0x57534e,
+      hasAlbedo: true,
+      hasNormal: true,
+      hasRoughness: true,
+    });
+
+    const perimeterCoords: [number, number, number][] = [];
+    for (let i = 0; i < 24; i++) {
+      const angle = (i / 24) * Math.PI * 2;
+      const rx = Math.cos(angle) * (hw - 1.5);
+      const rz = Math.sin(angle) * (hd - 1.5);
+      const scale = 1.1 + (i % 4) * 0.45;
+      perimeterCoords.push([rx, rz, scale]);
+    }
+
+    const instRocks = new THREE.InstancedMesh(
+      new THREE.DodecahedronGeometry(1.1, 0),
+      rockMat,
+      perimeterCoords.length,
+    );
+    instRocks.castShadow = true;
+    instRocks.receiveShadow = true;
+
+    const dummy = new THREE.Object3D();
+    perimeterCoords.forEach(([x, z, s], idx) => {
+      dummy.position.set(x, s * 0.55, z);
+      dummy.rotation.set(idx * 0.5, idx * 1.1, 0);
+      dummy.scale.setScalar(s);
+      dummy.updateMatrix();
+      instRocks.setMatrixAt(idx, dummy.matrix);
+    });
+    instRocks.instanceMatrix.needsUpdate = true;
+    scene.add(instRocks);
+  }
+}
