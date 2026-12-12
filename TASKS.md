@@ -29,10 +29,10 @@
 - [x] Verify Phase 3 tests and build (`npm test && npm run build`)
 
 ## Phase 4: Unique Abilities, Fires, Extinguisher & Pterodactyls
-- [ ] Implement Velociraptor Dash, Triceratops `2.2x` chop + Charge, and Pyroraptor Flame Cone
-- [ ] Implement `src/systems/FireSystem.ts` (`8s` fire spread, path blocking, foam extinguisher, danger-zone wildfires)
-- [ ] Implement `src/entities/Pterodactyl.ts` (>30% laser threshold, `28s` raids, loot theft, ability repel)
-- [ ] Verify Phase 4 tests and build (`npm test && npm run build`)
+- [x] Implement Velociraptor Dash, Triceratops `2.2x` chop + Charge, and Pyroraptor Flame Cone
+- [x] Implement `src/systems/FireSystem.ts` (`8s` fire spread, path blocking, foam extinguisher, danger-zone wildfires)
+- [x] Implement `src/entities/Pterodactyl.ts` (>30% laser threshold, `28s` raids, loot theft, ability repel)
+- [x] Verify Phase 4 tests and build (`npm test && npm run build`)
 
 ## Phase 5: Procedural Audio, MenuScene, 2P Local Co-op & AWS Client
 - [ ] Implement `src/systems/AudioSystem.ts` using Web Audio API
