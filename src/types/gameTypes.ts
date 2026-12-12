@@ -42,6 +42,23 @@ export type DinobotState =
 export type GameMode = '1P' | '2P';
 export type PlayStyle = 'MISSION' | 'FREE_ROAM';
 export type CameraPreset = 'ADVENTURE' | 'CLOSE' | 'TACTICAL';
+export type DifficultyLevel = 'NORMAL' | 'VOLCANIC' | 'EXTINCTION';
+export type MasteryRank = 'S' | 'A' | 'B' | 'C';
+
+export interface CompassTargetSnapshot {
+  arrow: string;
+  distanceMeters: number;
+  label: string;
+  color: string;
+}
+
+export interface SpecialOrderHudSnapshot {
+  label: string;
+  requiredType: 'TACO_CLASSIC' | 'TACO_SPICY';
+  timeRemaining: number;
+  totalDuration: number;
+  bonusCharge: number;
+}
 
 export interface MiniMapSnapshot {
   realm: string;
@@ -87,6 +104,7 @@ export interface OffscreenAlert {
 export interface HudSnapshot {
   mode: GameMode;
   playStyle: PlayStyle;
+  difficulty: DifficultyLevel;
   activeRealm: string;
   cameraMode: CameraPreset;
   relicsCollected: number;
@@ -96,6 +114,11 @@ export interface HudSnapshot {
   laserCharge: number;
   timeRemaining: number;
   tacosDelivered: number;
+  comboStreak: number;
+  comboTimerRatio: number;
+  specialOrder: SpecialOrderHudSnapshot | null;
+  compass: CompassTargetSnapshot | null;
+  gamepadConnected: boolean;
   meatStock: number;
   meatMax: number;
   chiliStock: number;
@@ -133,6 +156,12 @@ export interface GameEndPayload {
   tacosDelivered: number;
   mode: GameMode;
   playStyle?: PlayStyle;
+  difficulty?: DifficultyLevel;
+  rank?: MasteryRank;
+  medals?: string[];
+  maxComboStreak?: number;
+  worldsConquered?: number;
+  relicsCollected?: number;
   laserCharge: number;
 }
 

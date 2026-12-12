@@ -91,6 +91,7 @@ export class SkyDomeBuilder {
     uSunDir: { value: THREE.Vector3 };
     uTime: { value: number };
     uAurora: { value: number };
+    uUrgency: { value: number };
   };
 
   constructor(scene: THREE.Scene) {
@@ -102,6 +103,7 @@ export class SkyDomeBuilder {
       uSunDir: { value: new THREE.Vector3(...PALETTES.OVERWORLD.sunDir).normalize() },
       uTime: { value: 0 },
       uAurora: { value: 0 },
+      uUrgency: { value: 0 },
     };
 
     const mat = new THREE.ShaderMaterial({
@@ -124,6 +126,7 @@ export class SkyDomeBuilder {
         uniform vec3 uSunDir;
         uniform float uTime;
         uniform float uAurora;
+        uniform float uUrgency;
         varying vec3 vWorldDir;
 
         float hash(vec2 p) {
@@ -172,6 +175,14 @@ export class SkyDomeBuilder {
             sky += vec3(0.18, 0.92, 0.78) * ribbon * 0.32;
           }
 
+          // Dynamic meteor urgency crimson atmosphere
+          if (uUrgency > 0.001) {
+            vec3 stormZenith = vec3(0.32, 0.04, 0.05);
+            vec3 stormHorizon = vec3(0.95, 0.24, 0.06);
+            vec3 stormTint = mix(stormHorizon, stormZenith, smoothstep(0.0, 0.65, h));
+            sky = mix(sky, stormTint, clamp(uUrgency * 0.72, 0.0, 0.72));
+          }
+
           gl_FragColor = vec4(sky, 1.0);
         }
       `,
@@ -195,6 +206,7 @@ export class SkyDomeBuilder {
     this.uniforms.uSunColor.value.setHex(p.sunColor);
     this.uniforms.uSunDir.value.set(...p.sunDir).normalize();
     this.uniforms.uAurora.value = p.auroraMode;
+    this.uniforms.uUrgency.value = 0;
 
     scene.background = new THREE.Color(p.horizon);
     scene.fog = new THREE.FogExp2(p.fogColor, p.fogDensity);
@@ -203,6 +215,27 @@ export class SkyDomeBuilder {
     hemiLight.intensity = p.hemiIntensity;
     dirLight.color.setHex(p.dirColor);
     dirLight.intensity = p.dirIntensity;
+  }
+
+  setMeteorUrgency(
+    urgency: number,
+    scene: THREE.Scene,
+    _hemiLight: THREE.HemisphereLight,
+    dirLight: THREE.DirectionalLight,
+  ): void {
+    const u = Math.max(0, Math.min(1, urgency));
+    this.uniforms.uUrgency.value = u;
+    const p = PALETTES.OVERWORLD;
+    const baseFog = new THREE.Color(p.fogColor);
+    const stormFog = new THREE.Color(0x6b1d14);
+    const blendedFog = baseFog.lerp(stormFog, u * 0.75);
+    if (scene.fog instanceof THREE.FogExp2) {
+      scene.fog.color.copy(blendedFog);
+      scene.fog.density = p.fogDensity + u * 0.0022;
+    }
+    const baseDir = new THREE.Color(p.dirColor);
+    const stormDir = new THREE.Color(0xff9b6a);
+    dirLight.color.copy(baseDir.lerp(stormDir, u * 0.7));
   }
 
   update(timeSec: number, camX: number, camZ: number): void {

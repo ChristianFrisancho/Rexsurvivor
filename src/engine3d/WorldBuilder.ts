@@ -15,6 +15,7 @@ export interface WorldEnvironmentHandles {
   pmremTarget: THREE.WebGLRenderTarget | null;
   updateLightsTarget: (x: number, z: number) => void;
   setRealmAtmosphere: (realm: RealmId) => void;
+  setMeteorUrgency: (urgency01: number) => void;
   updateAtmosphere: (timeSec: number, camX: number, camZ: number) => void;
   dispose: () => void;
 }
@@ -91,6 +92,10 @@ export class WorldBuilder {
       skyDome.setRealmAtmosphere(realm, scene, hemiLight, dirLight);
     };
 
+    const setMeteorUrgency = (urgency01: number) => {
+      skyDome.setMeteorUrgency(urgency01, scene, hemiLight, dirLight);
+    };
+
     const updateAtmosphere = (timeSec: number, camX: number, camZ: number) => {
       skyDome.update(timeSec, camX, camZ);
     };
@@ -104,6 +109,7 @@ export class WorldBuilder {
       pmremTarget,
       updateLightsTarget,
       setRealmAtmosphere,
+      setMeteorUrgency,
       updateAtmosphere,
       dispose: () => {
         skyDome.dispose();

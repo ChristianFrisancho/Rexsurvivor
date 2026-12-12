@@ -2,6 +2,74 @@ import { AUDIO_BASE64 } from '../generated/audioData';
 
 type SoundKey = keyof typeof AUDIO_BASE64;
 
+export type MusicMood =
+  | 'MENU'
+  | 'OVERWORLD'
+  | 'URGENT'
+  | 'MAGMA_SANCTUARY'
+  | 'SUN_TEMPLE'
+  | 'CRYSTAL_CAVERN';
+
+interface MoodPattern {
+  stepSec: number;
+  melody: number[];
+  bass: number[];
+  leadWave: OscillatorType;
+  leadGain: number;
+  bassGain: number;
+}
+
+const MOOD_PATTERNS: Record<MusicMood, MoodPattern> = {
+  MENU: {
+    stepSec: 0.29,
+    melody: [523.25, 0, 659.25, 783.99, 880, 0, 783.99, 659.25, 587.33, 0, 659.25, 783.99, 659.25, 587.33, 523.25, 0],
+    bass: [130.81, 0, 196.0, 0, 146.83, 0, 196.0, 0, 110.0, 0, 164.81, 0, 174.61, 0, 196.0, 0],
+    leadWave: 'triangle',
+    leadGain: 0.14,
+    bassGain: 0.13,
+  },
+  OVERWORLD: {
+    stepSec: 0.23,
+    melody: [659.25, 783.99, 880.0, 783.99, 659.25, 587.33, 523.25, 587.33, 659.25, 783.99, 1046.5, 880.0, 783.99, 659.25, 587.33, 392.0],
+    bass: [130.81, 130.81, 196.0, 196.0, 110.0, 110.0, 164.81, 164.81, 174.61, 174.61, 130.81, 130.81, 196.0, 196.0, 146.83, 196.0],
+    leadWave: 'triangle',
+    leadGain: 0.14,
+    bassGain: 0.14,
+  },
+  URGENT: {
+    stepSec: 0.165,
+    melody: [440.0, 523.25, 659.25, 880.0, 783.99, 659.25, 698.46, 659.25, 587.33, 698.46, 880.0, 783.99, 659.25, 587.33, 523.25, 493.88],
+    bass: [110.0, 220.0, 110.0, 220.0, 98.0, 196.0, 98.0, 196.0, 87.31, 174.61, 87.31, 174.61, 82.41, 164.81, 196.0, 164.81],
+    leadWave: 'sawtooth',
+    leadGain: 0.065,
+    bassGain: 0.16,
+  },
+  MAGMA_SANCTUARY: {
+    stepSec: 0.27,
+    melody: [293.66, 0, 440.0, 349.23, 293.66, 0, 466.16, 440.0, 329.63, 0, 440.0, 392.0, 349.23, 329.63, 293.66, 0],
+    bass: [73.42, 0, 110.0, 73.42, 73.42, 0, 116.54, 110.0, 82.41, 0, 110.0, 98.0, 87.31, 0, 73.42, 0],
+    leadWave: 'sawtooth',
+    leadGain: 0.055,
+    bassGain: 0.18,
+  },
+  SUN_TEMPLE: {
+    stepSec: 0.26,
+    melody: [587.33, 739.99, 880.0, 1174.66, 880.0, 739.99, 783.99, 659.25, 587.33, 659.25, 880.0, 1046.5, 987.77, 880.0, 739.99, 659.25],
+    bass: [146.83, 0, 220.0, 0, 123.47, 0, 196.0, 0, 146.83, 0, 220.0, 0, 164.81, 0, 220.0, 0],
+    leadWave: 'sine',
+    leadGain: 0.16,
+    bassGain: 0.12,
+  },
+  CRYSTAL_CAVERN: {
+    stepSec: 0.31,
+    melody: [659.25, 0, 987.77, 783.99, 1174.66, 0, 987.77, 739.99, 659.25, 0, 1046.5, 880.0, 987.77, 0, 783.99, 659.25],
+    bass: [164.81, 0, 0, 246.94, 146.83, 0, 0, 220.0, 130.81, 0, 0, 196.0, 146.83, 0, 220.0, 0],
+    leadWave: 'sine',
+    leadGain: 0.15,
+    bassGain: 0.1,
+  },
+};
+
 function base64ToArrayBuffer(b64: string): ArrayBuffer {
   const bin = atob(b64);
   const bytes = new Uint8Array(bin.length);
@@ -13,7 +81,16 @@ function base64ToArrayBuffer(b64: string): ArrayBuffer {
 
 class HybridAudioSystem {
   private ctx: AudioContext | null = null;
+  private sfxGain: GainNode | null = null;
+  private musicGain: GainNode | null = null;
   private muted = false;
+  private sfxVolume = 0.85;
+  private musicVolume = 0.34;
+  private musicMood: MusicMood = 'MENU';
+  private musicPaused = false;
+  private musicStep = 0;
+  private musicNextNoteTime = 0;
+  private musicTimerId: number | null = null;
   private readonly buffers = new Map<SoundKey, AudioBuffer>();
   private preloadStarted = false;
 
@@ -28,6 +105,14 @@ class HybridAudioSystem {
           .webkitAudioContext;
       if (AudioCtx) {
         this.ctx = new AudioCtx();
+        this.sfxGain = this.ctx.createGain();
+        this.sfxGain.gain.value = this.muted ? 0 : this.sfxVolume;
+        this.sfxGain.connect(this.ctx.destination);
+
+        this.musicGain = this.ctx.createGain();
+        this.musicGain.gain.value =
+          this.muted || this.musicPaused ? 0 : this.musicVolume;
+        this.musicGain.connect(this.ctx.destination);
       }
     }
     if (this.ctx && this.ctx.state === 'suspended') {
@@ -36,6 +121,78 @@ class HybridAudioSystem {
     if (this.ctx && !this.preloadStarted) {
       this.preloadStarted = true;
       void this.decodeEmbeddedAll(this.ctx);
+    }
+    this.ensureMusicLoop();
+  }
+
+  private ensureMusicLoop(): void {
+    if (typeof window === 'undefined' || this.musicTimerId !== null) return;
+    this.musicTimerId = window.setInterval(() => {
+      this.tickMusicScheduler();
+    }, 110);
+  }
+
+  private tickMusicScheduler(): void {
+    const ctx = this.ctx;
+    const bus = this.musicGain;
+    if (
+      !ctx ||
+      !bus ||
+      ctx.state !== 'running' ||
+      this.muted ||
+      this.musicPaused ||
+      this.musicVolume <= 0.005
+    ) {
+      return;
+    }
+
+    const pattern = MOOD_PATTERNS[this.musicMood];
+    if (this.musicNextNoteTime < ctx.currentTime) {
+      this.musicNextNoteTime = ctx.currentTime + 0.04;
+    }
+
+    while (this.musicNextNoteTime < ctx.currentTime + 0.22) {
+      const idx = this.musicStep % pattern.melody.length;
+      const melFreq = pattern.melody[idx];
+      const bassFreq = pattern.bass[idx];
+      const noteTime = this.musicNextNoteTime;
+
+      if (melFreq > 0) {
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = pattern.leadWave;
+        osc.frequency.setValueAtTime(melFreq, noteTime);
+        g.gain.setValueAtTime(0.001, noteTime);
+        g.gain.linearRampToValueAtTime(pattern.leadGain, noteTime + 0.018);
+        g.gain.exponentialRampToValueAtTime(
+          0.001,
+          noteTime + pattern.stepSec * 0.85,
+        );
+        osc.connect(g);
+        g.connect(bus);
+        osc.start(noteTime);
+        osc.stop(noteTime + pattern.stepSec * 0.9);
+      }
+
+      if (bassFreq > 0) {
+        const bOsc = ctx.createOscillator();
+        const bg = ctx.createGain();
+        bOsc.type = 'sine';
+        bOsc.frequency.setValueAtTime(bassFreq, noteTime);
+        bg.gain.setValueAtTime(0.001, noteTime);
+        bg.gain.linearRampToValueAtTime(pattern.bassGain, noteTime + 0.015);
+        bg.gain.exponentialRampToValueAtTime(
+          0.001,
+          noteTime + pattern.stepSec * 0.9,
+        );
+        bOsc.connect(bg);
+        bg.connect(bus);
+        bOsc.start(noteTime);
+        bOsc.stop(noteTime + pattern.stepSec * 0.95);
+      }
+
+      this.musicNextNoteTime += pattern.stepSec;
+      this.musicStep += 1;
     }
   }
 
@@ -53,17 +210,58 @@ class HybridAudioSystem {
     );
   }
 
+  private syncBusGains(): void {
+    if (this.sfxGain) {
+      this.sfxGain.gain.value = this.muted ? 0 : this.sfxVolume;
+    }
+    if (this.musicGain) {
+      this.musicGain.gain.value =
+        this.muted || this.musicPaused ? 0 : this.musicVolume;
+    }
+  }
+
   isMuted(): boolean {
     return this.muted;
   }
 
   toggleMute(): boolean {
     this.muted = !this.muted;
+    this.syncBusGains();
     return this.muted;
   }
 
   setMuted(value: boolean): void {
     this.muted = value;
+    this.syncBusGains();
+  }
+
+  getSfxVolume(): number {
+    return this.sfxVolume;
+  }
+
+  setSfxVolume(vol: number): void {
+    this.sfxVolume = Math.max(0, Math.min(1, vol));
+    this.syncBusGains();
+  }
+
+  getMusicVolume(): number {
+    return this.musicVolume;
+  }
+
+  setMusicVolume(vol: number): void {
+    this.musicVolume = Math.max(0, Math.min(1, vol));
+    this.syncBusGains();
+  }
+
+  setMusicContext(mood: MusicMood): void {
+    if (this.musicMood === mood) return;
+    this.musicMood = mood;
+    this.musicStep = 0;
+  }
+
+  setMusicPaused(paused: boolean): void {
+    this.musicPaused = paused;
+    this.syncBusGains();
   }
 
   private playBufferOrFallback(
@@ -71,7 +269,7 @@ class HybridAudioSystem {
     fallback: (ctx: AudioContext) => void,
     playbackRate = 1.0,
   ): void {
-    if (this.muted) return;
+    if (this.muted || this.sfxVolume <= 0.005) return;
     this.unlock();
     const ctx = this.ctx;
     if (!ctx) return;
@@ -80,11 +278,11 @@ class HybridAudioSystem {
     if (buf) {
       const src = ctx.createBufferSource();
       const gain = ctx.createGain();
-      gain.gain.value = 0.42;
+      gain.gain.value = 0.48;
       src.buffer = buf;
       src.playbackRate.value = playbackRate;
       src.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(this.sfxGain ?? ctx.destination);
       src.start();
       return;
     }
@@ -102,7 +300,7 @@ class HybridAudioSystem {
     gain.gain.setValueAtTime(vol, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(this.sfxGain ?? ctx.destination);
     osc.start(now);
     osc.stop(now + dur + 0.02);
   }
@@ -158,7 +356,7 @@ class HybridAudioSystem {
         gain.gain.setValueAtTime(0.15, start);
         gain.gain.exponentialRampToValueAtTime(0.001, start + 0.2);
         osc.connect(gain);
-        gain.connect(c.destination);
+        gain.connect(this.sfxGain ?? c.destination);
         osc.start(start);
         osc.stop(start + 0.22);
       });

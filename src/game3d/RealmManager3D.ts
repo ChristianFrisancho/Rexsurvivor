@@ -39,6 +39,7 @@ export interface RealmCallbacks {
   onRescueMiniDino: () => void;
   onGrantSunBlessing: () => void;
   onCrystalExtinguishAllFires: () => void;
+  onRealmConquered?: (realm: Exclude<RealmId, 'OVERWORLD'>) => void;
 }
 
 interface OverworldPortal {
@@ -165,6 +166,28 @@ export class RealmManager3D {
       SUN_TEMPLE: this.sunState.conquered,
       CRYSTAL_CAVERN: this.crystalState.conquered,
     };
+  }
+
+  getConqueredRealms(): Exclude<RealmId, 'OVERWORLD'>[] {
+    const list: Exclude<RealmId, 'OVERWORLD'>[] = [];
+    if (this.magmaState.conquered) list.push('MAGMA_SANCTUARY');
+    if (this.sunState.conquered) list.push('SUN_TEMPLE');
+    if (this.crystalState.conquered) list.push('CRYSTAL_CAVERN');
+    return list;
+  }
+
+  restoreConqueredRealms(realms: Exclude<RealmId, 'OVERWORLD'>[]): void {
+    const set = new Set(realms);
+    if (set.has('MAGMA_SANCTUARY')) this.magmaState.conquered = true;
+    if (set.has('SUN_TEMPLE')) this.sunState.conquered = true;
+    if (set.has('CRYSTAL_CAVERN')) this.crystalState.conquered = true;
+    for (const p of this.portals) {
+      if (set.has(p.realm)) {
+        const mat = p.crownGem.material as THREE.MeshStandardMaterial;
+        mat.color.setHex(0x4ade80);
+        mat.emissive.setHex(0x16a34a);
+      }
+    }
   }
 
   getSpawnPointForRealm(realm: Exclude<RealmId, 'OVERWORLD'>): { x: number; z: number } {
@@ -968,6 +991,8 @@ export class RealmManager3D {
           MAGMA_CENTER.x,
           -15.5,
         );
+        this.markPortalConquered('MAGMA_SANCTUARY');
+        this.callbacks.onRealmConquered?.('MAGMA_SANCTUARY');
       }
       return;
     }
@@ -1030,6 +1055,8 @@ export class RealmManager3D {
           SUN_CENTER.x,
           -11.5,
         );
+        this.markPortalConquered('SUN_TEMPLE');
+        this.callbacks.onRealmConquered?.('SUN_TEMPLE');
       }
       return;
     }
@@ -1055,6 +1082,16 @@ export class RealmManager3D {
     }
   }
 
+  private markPortalConquered(realm: Exclude<RealmId, 'OVERWORLD'>): void {
+    for (const p of this.portals) {
+      if (p.realm === realm) {
+        const mat = p.crownGem.material as THREE.MeshStandardMaterial;
+        mat.color.setHex(0x4ade80);
+        mat.emissive.setHex(0x16a34a);
+      }
+    }
+  }
+
   private onConquerCrystalCavern(dino: DinoController3D): void {
     audioSystem.playPuzzleUnlock();
     this.callbacks.onScreenShake(0.35);
@@ -1067,6 +1104,8 @@ export class RealmManager3D {
       CRYSTAL_CENTER.x,
       -15.5,
     );
+    this.markPortalConquered('CRYSTAL_CAVERN');
+    this.callbacks.onRealmConquered?.('CRYSTAL_CAVERN');
   }
 
   getRealmObjectives(): { title: string; steps: { label: string; done: boolean }[] } | null {

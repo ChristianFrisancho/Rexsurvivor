@@ -21,6 +21,7 @@ import { audioSystem } from '../systems/AudioSystem';
 import type {
   AssemblySlots,
   CarriedItem,
+  IngredientType,
   Point2D,
   StationType,
 } from '../types/gameTypes';
@@ -42,6 +43,11 @@ export interface Kitchen3DCallbacks {
   onScreenShake: (intensity?: number) => void;
   onBurnFire: (wx: number, wz: number) => void;
   onLaserReachedMax: () => void;
+  onTacoDelivered?: (
+    itemType: IngredientType,
+    wx: number,
+    wz: number,
+  ) => { bonusCharge: number; label?: string; color?: string } | null;
 }
 
 interface Station3D {
@@ -547,6 +553,19 @@ export class KitchenManager3D {
         this.laserCharge = Math.min(100, this.laserCharge + gain);
         if (type === 'TACO_CLASSIC' || type === 'TACO_SPICY') {
           this.tacosDelivered += 1;
+        }
+        const extra = this.callbacks.onTacoDelivered?.(type, s.wx, s.wz);
+        if (extra && extra.bonusCharge > 0) {
+          this.laserCharge = Math.min(100, this.laserCharge + extra.bonusCharge);
+          if (extra.label) {
+            this.callbacks.onFloatingText(
+              s.wx,
+              3.75,
+              s.wz,
+              extra.label,
+              extra.color ?? '#facc15',
+            );
+          }
         }
         audioSystem.playTacoDeliver();
         this.particles.emitBurst(s.wx, 1.8, s.wz, 0x38bdf8, 28, 6.5);

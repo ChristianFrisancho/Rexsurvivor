@@ -14,6 +14,7 @@ import {
 import { audioSystem } from '../systems/AudioSystem';
 import type {
   CameraPreset,
+  DifficultyLevel,
   DinoHudSnapshot,
   GameEndPayload,
   GameMode,
@@ -25,10 +26,17 @@ import type {
 } from '../types/gameTypes';
 
 export interface HudCallbacks {
-  onStartGame: (mode: GameMode, playStyle: PlayStyle) => void;
+  onStartGame: (mode: GameMode, playStyle: PlayStyle, difficulty: DifficultyLevel) => void;
   onReturnMenu: () => void;
   onToggleMute: () => void;
   onCycleCamera: () => void;
+  onTogglePause: () => void;
+  onRestartMatch: () => void;
+  onWarpHome: () => void;
+  onResetOpenWorldSave: () => void;
+  onSetSfxVolume: (vol: number) => void;
+  onSetMusicVolume: (vol: number) => void;
+  onToggleBloom: (enabled: boolean) => void;
 }
 
 interface PooledTagEl {
@@ -52,10 +60,13 @@ export class HudOverlay {
 
   private menuLayer!: HTMLDivElement;
   private playLayer!: HTMLDivElement;
+  private pauseLayer!: HTMLDivElement;
   private endLayer!: HTMLDivElement;
 
   // Menu
   private recipeEl!: HTMLDivElement;
+  private selectedDifficulty: DifficultyLevel = 'NORMAL';
+  private readonly diffBtns = new Map<DifficultyLevel, HTMLButtonElement>();
 
   // Playing HUD elements
   private worldLayer!: HTMLDivElement;
@@ -65,19 +76,35 @@ export class HudOverlay {
   private progressText!: HTMLSpanElement;
   private camBtn!: HTMLButtonElement;
   private muteBtn!: HTMLButtonElement;
+  private pauseBtn!: HTMLButtonElement;
   private laserWrap!: HTMLDivElement;
   private laserFill!: HTMLDivElement;
   private laserText!: HTMLDivElement;
   private timerEl!: HTMLDivElement;
+  private orderBar!: HTMLDivElement;
+  private orderLabelEl!: HTMLSpanElement;
+  private orderFillEl!: HTMLDivElement;
+  private comboBadgeEl!: HTMLSpanElement;
   private minimapBox!: HTMLDivElement;
   private minimapCanvas!: HTMLCanvasElement;
   private minimapCtx!: CanvasRenderingContext2D | null;
+  private compassEl!: HTMLDivElement;
   private realmCard!: HTMLDivElement;
   private realmTitleEl!: HTMLDivElement;
   private realmStepsEl!: HTMLDivElement;
   private alertEl!: HTMLDivElement;
   private alertTimeout?: number;
   private lastLaser = 0;
+
+  // Pause modal controls
+  private pauseWarpBtn!: HTMLButtonElement;
+  private pauseResetSaveBtn!: HTMLButtonElement;
+  private sfxSlider!: HTMLInputElement;
+  private sfxValLabel!: HTMLSpanElement;
+  private musicSlider!: HTMLInputElement;
+  private musicValLabel!: HTMLSpanElement;
+  private bloomRow!: HTMLLabelElement;
+  private bloomCheckbox!: HTMLInputElement;
 
   private dinoCards: {
     card: HTMLDivElement;
@@ -94,6 +121,7 @@ export class HudOverlay {
 
   // End screen
   private endTitle!: HTMLDivElement;
+  private endRankRow!: HTMLDivElement;
   private endStats!: HTMLDivElement;
   private endSource!: HTMLSpanElement;
   private endRows!: HTMLDivElement;
@@ -103,6 +131,7 @@ export class HudOverlay {
   private formError!: HTMLDivElement;
   private endMode: GameMode = '1P';
   private endPlayStyle: PlayStyle = 'MISSION';
+  private endDifficulty: DifficultyLevel = 'NORMAL';
   private lastEndPayload: GameEndPayload | null = null;
 
   constructor(container: HTMLElement, callbacks: HudCallbacks) {
@@ -118,6 +147,7 @@ export class HudOverlay {
 
     this.buildMenuLayer();
     this.buildPlayLayer();
+    this.buildPauseLayer();
     this.buildEndLayer();
     this.showMenu();
   }
@@ -137,6 +167,7 @@ export class HudOverlay {
   showMenu(): void {
     this.menuLayer.style.display = 'flex';
     this.playLayer.style.display = 'none';
+    this.pauseLayer.style.display = 'none';
     this.endLayer.style.display = 'none';
     this.clearProjectedTags();
 
@@ -148,16 +179,44 @@ export class HudOverlay {
   showPlaying(): void {
     this.menuLayer.style.display = 'none';
     this.playLayer.style.display = 'block';
+    this.pauseLayer.style.display = 'none';
     this.endLayer.style.display = 'none';
     this.lastLaser = 0;
+  }
+
+  showPause(opts: {
+    playStyle: PlayStyle;
+    sfxVol: number;
+    musicVol: number;
+    bloomSupported: boolean;
+    bloomEnabled: boolean;
+  }): void {
+    this.pauseLayer.style.display = 'flex';
+    this.pauseWarpBtn.style.display = 'inline-block';
+    this.pauseResetSaveBtn.style.display =
+      opts.playStyle === 'FREE_ROAM' ? 'inline-block' : 'none';
+    const sfxPct = Math.round(opts.sfxVol * 100);
+    const musPct = Math.round(opts.musicVol * 100);
+    this.sfxSlider.value = String(sfxPct);
+    this.sfxValLabel.textContent = `${sfxPct}%`;
+    this.musicSlider.value = String(musPct);
+    this.musicValLabel.textContent = `${musPct}%`;
+    this.bloomRow.style.display = opts.bloomSupported ? 'flex' : 'none';
+    this.bloomCheckbox.checked = opts.bloomEnabled;
+  }
+
+  hidePause(): void {
+    this.pauseLayer.style.display = 'none';
   }
 
   showEnd(payload: GameEndPayload): void {
     this.lastEndPayload = payload;
     this.endMode = payload.mode;
     this.endPlayStyle = payload.playStyle ?? 'MISSION';
+    this.endDifficulty = payload.difficulty ?? 'NORMAL';
     this.menuLayer.style.display = 'none';
     this.playLayer.style.display = 'none';
+    this.pauseLayer.style.display = 'none';
     this.endLayer.style.display = 'flex';
     this.clearProjectedTags();
 
@@ -165,6 +224,20 @@ export class HudOverlay {
       ? '¡METEORITO DESTRUIDO!'
       : '¡IMPACTO DEL METEORITO!';
     this.endTitle.style.color = payload.victory ? '#4ade80' : '#ef4444';
+
+    this.endRankRow.innerHTML = '';
+    if (payload.rank) {
+      const badge = document.createElement('span');
+      badge.className = 'rex-rank-badge';
+      badge.textContent = `RANGO ${payload.rank}`;
+      this.endRankRow.appendChild(badge);
+    }
+    for (const m of payload.medals ?? []) {
+      const chip = document.createElement('span');
+      chip.className = 'rex-medal-chip';
+      chip.textContent = m;
+      this.endRankRow.appendChild(chip);
+    }
 
     const mins = Math.floor(Math.max(0, Math.ceil(payload.timeRemaining)) / 60);
     const secs = Math.max(0, Math.ceil(payload.timeRemaining)) % 60;
@@ -176,7 +249,15 @@ export class HudOverlay {
         : payload.mode === '1P'
           ? '1 Jugador + Dinobot'
           : '2 Jugadores Local';
-    this.endStats.textContent = `Modo: ${modeDesc} · Tiempo Restante: ${formatted} · Tacos: ${payload.tacosDelivered} · Láser: ${Math.round(payload.laserCharge)}%`;
+    const diffLabel =
+      this.endDifficulty === 'EXTINCTION'
+        ? 'Extinción'
+        : this.endDifficulty === 'VOLCANIC'
+          ? 'Volcánico'
+          : 'Normal';
+    const comboStr =
+      (payload.maxComboStreak ?? 0) >= 2 ? ` · Racha Máx: x${payload.maxComboStreak}` : '';
+    this.endStats.textContent = `Modo: ${modeDesc} (${diffLabel}) · Tiempo: ${formatted} · Tacos: ${payload.tacosDelivered}${comboStr} · Láser: ${Math.round(payload.laserCharge)}%`;
 
     this.endFormWrap.style.display =
       payload.victory && this.endPlayStyle !== 'FREE_ROAM' ? 'flex' : 'none';
@@ -240,11 +321,43 @@ export class HudOverlay {
       snapshot.miniDinoRemaining > 0
         ? ` · Mini-Dino ${Math.ceil(snapshot.miniDinoRemaining)}s`
         : '';
-    this.stockText.textContent = `Tortillas ∞ · Carne ${snapshot.meatStock}/${snapshot.meatMax} · Chiles ${snapshot.chiliStock}/${snapshot.chiliMax} | Tacos: ${snapshot.tacosDelivered} · Fuegos: ${snapshot.activeFires}${mini} · ${Math.round(fps)} FPS`;
+    const padTag = snapshot.gamepadConnected ? ' · 🎮' : '';
+    this.stockText.textContent = `Tortillas ∞ · Carne ${snapshot.meatStock}/${snapshot.meatMax} · Chiles ${snapshot.chiliStock}/${snapshot.chiliMax} | Tacos: ${snapshot.tacosDelivered} · Fuegos: ${snapshot.activeFires}${mini}${padTag} · ${Math.round(fps)} FPS`;
     this.muteBtn.textContent = snapshot.muted ? '🔇' : '🔊';
 
     this.progressText.textContent = `🌍 ${snapshot.worldsConquered}/${snapshot.worldsTotal} · 🦴 ${snapshot.relicsCollected}/${snapshot.relicsTotal}`;
     this.camBtn.textContent = `🎥 ${this.getCameraSpanishName(snapshot.cameraMode)} [C]`;
+
+    // Special Order + Combo Bar
+    if (snapshot.specialOrder || snapshot.comboStreak >= 2) {
+      this.orderBar.style.display = 'flex';
+      if (snapshot.specialOrder) {
+        const ord = snapshot.specialOrder;
+        this.orderLabelEl.textContent = `🎯 ${ord.label} (+${ord.bonusCharge}%)`;
+        const pctOrd = Math.round(
+          (Math.max(0, ord.timeRemaining) / Math.max(1, ord.totalDuration)) * 100,
+        );
+        this.orderFillEl.style.width = `${pctOrd}%`;
+      }
+      if (snapshot.comboStreak >= 2) {
+        this.comboBadgeEl.style.display = 'inline-block';
+        this.comboBadgeEl.textContent = `🔥 RACHA x${snapshot.comboStreak}`;
+      } else {
+        this.comboBadgeEl.style.display = 'none';
+      }
+    } else {
+      this.orderBar.style.display = 'none';
+    }
+
+    // Exploration Compass
+    if (snapshot.activeRealm === 'OVERWORLD' && snapshot.compass) {
+      const c = snapshot.compass;
+      this.compassEl.style.display = 'block';
+      this.compassEl.textContent = `${c.arrow} ${c.distanceMeters}m · ${c.label}`;
+      this.compassEl.style.color = c.color;
+    } else {
+      this.compassEl.style.display = 'none';
+    }
 
     this.updateDinoCard(0, snapshot.dinos[0], snapshot.mode);
     this.updateDinoCard(1, snapshot.dinos[1], snapshot.mode);
@@ -642,6 +755,30 @@ export class HudOverlay {
     this.recipeEl.className = 'rex-recipe-banner';
     this.recipeEl.textContent = '🌮 Especial Jurásico de Hoy: Cargando...';
 
+    // Difficulty Strip
+    const diffStrip = document.createElement('div');
+    diffStrip.className = 'rex-diff-strip';
+    const diffOpts: { level: DifficultyLevel; label: string }[] = [
+      { level: 'NORMAL', label: '🌿 Normal · 4:00' },
+      { level: 'VOLCANIC', label: '🔥 Volcánico · 3:15' },
+      { level: 'EXTINCTION', label: '☄️ Extinción · 2:30' },
+    ];
+    for (const opt of diffOpts) {
+      const db = document.createElement('button');
+      db.className = `rex-diff-btn ${opt.level === this.selectedDifficulty ? 'active' : ''}`;
+      db.textContent = opt.label;
+      db.onclick = () => {
+        audioSystem.unlock();
+        audioSystem.playUiClick();
+        this.selectedDifficulty = opt.level;
+        for (const [lvl, btnEl] of this.diffBtns.entries()) {
+          btnEl.classList.toggle('active', lvl === opt.level);
+        }
+      };
+      this.diffBtns.set(opt.level, db);
+      diffStrip.appendChild(db);
+    }
+
     const btns = document.createElement('div');
     btns.className = 'rex-btn-stack';
 
@@ -651,7 +788,7 @@ export class HudOverlay {
     btn1p.onclick = () => {
       audioSystem.unlock();
       audioSystem.playUiClick();
-      this.callbacks.onStartGame('1P', 'MISSION');
+      this.callbacks.onStartGame('1P', 'MISSION', this.selectedDifficulty);
     };
 
     const btn2p = document.createElement('button');
@@ -660,16 +797,16 @@ export class HudOverlay {
     btn2p.onclick = () => {
       audioSystem.unlock();
       audioSystem.playUiClick();
-      this.callbacks.onStartGame('2P', 'MISSION');
+      this.callbacks.onStartGame('2P', 'MISSION', this.selectedDifficulty);
     };
 
     const btnFreeRoam = document.createElement('button');
     btnFreeRoam.className = 'rex-btn rex-btn-freeroam';
-    btnFreeRoam.textContent = '🌍 Mundo Abierto — Exploración Libre (Sin Límite)';
+    btnFreeRoam.textContent = '🌍 Mundo Abierto — Exploración Libre (Guardado Auto)';
     btnFreeRoam.onclick = () => {
       audioSystem.unlock();
       audioSystem.playUiClick();
-      this.callbacks.onStartGame('1P', 'FREE_ROAM');
+      this.callbacks.onStartGame('1P', 'FREE_ROAM', this.selectedDifficulty);
     };
 
     btns.append(btn1p, btn2p, btnFreeRoam);
@@ -681,12 +818,12 @@ export class HudOverlay {
     ctrlTitle.textContent = 'GUÍA RÁPIDA DE CONTROLES';
     const ctrlLines = document.createElement('div');
     ctrlLines.innerHTML =
-      '<div><strong>1P:</strong> Mover [WASD / Flechas] · Interactuar / Picar / Portales [E / Espacio] · Sombrero (Pata→Cabeza) [Q / Shift] · Habilidad [F]</div>' +
-      '<div><strong>2P:</strong> Jugador 1 [WASD + E + Q/F] &nbsp;|&nbsp; Jugador 2 [Flechas + Enter + Shift]</div>' +
-      '<div><strong>Cámara 3D:</strong> Cambiar ángulo [C] &nbsp;·&nbsp; Zoom [Rueda] &nbsp;·&nbsp; <strong>Audio:</strong> Silenciar [M]</div>';
+      '<div><strong>1P / Mando:</strong> Mover [WASD / Flechas] · Acción [E / Espacio / A] · Sombrero [Q / Shift / Y] · Habilidad [F / B]</div>' +
+      '<div><strong>2P:</strong> J1 [WASD + E + Q/F] &nbsp;|&nbsp; J2 [Flechas + Enter + Shift] &nbsp;·&nbsp; Compatible con 2 Mandos USB/BT</div>' +
+      '<div><strong>Utilidades:</strong> Cámara [C] · Zoom [Rueda] · Taquería [H] · Audio [M] · Pausa [Esc]</div>';
     ctrlBox.append(ctrlTitle, ctrlLines);
 
-    card.append(title, sub, this.recipeEl, btns, ctrlBox);
+    card.append(title, sub, this.recipeEl, diffStrip, btns, ctrlBox);
     this.menuLayer.appendChild(card);
     this.root.appendChild(this.menuLayer);
   }
@@ -711,8 +848,16 @@ export class HudOverlay {
     this.muteBtn = document.createElement('button');
     this.muteBtn.className = 'rex-mute-btn';
     this.muteBtn.textContent = '🔊';
+    this.muteBtn.title = 'Silenciar [M]';
     this.muteBtn.onclick = () => this.callbacks.onToggleMute();
-    stockPill.append(this.stockText, this.muteBtn);
+
+    this.pauseBtn = document.createElement('button');
+    this.pauseBtn.className = 'rex-mute-btn';
+    this.pauseBtn.textContent = '⏸';
+    this.pauseBtn.title = 'Pausa [Esc]';
+    this.pauseBtn.onclick = () => this.callbacks.onTogglePause();
+
+    stockPill.append(this.stockText, this.muteBtn, this.pauseBtn);
 
     this.laserWrap = document.createElement('div');
     this.laserWrap.className = 'rex-laser-wrap';
@@ -742,15 +887,36 @@ export class HudOverlay {
 
     topbar.append(stockPill, this.laserWrap, progressCamPill, this.timerEl);
 
-    // Top-right Radar Mini-Map & Dimensional Realm Objectives panel
+    // Special Order + Combo Pill centered below laser bar
+    this.orderBar = document.createElement('div');
+    this.orderBar.className = 'rex-order-bar';
+    this.orderBar.style.display = 'none';
+    this.orderLabelEl = document.createElement('span');
+    const orderTrack = document.createElement('div');
+    orderTrack.className = 'rex-order-track';
+    this.orderFillEl = document.createElement('div');
+    this.orderFillEl.className = 'rex-order-fill';
+    orderTrack.appendChild(this.orderFillEl);
+    this.comboBadgeEl = document.createElement('span');
+    this.comboBadgeEl.className = 'rex-combo-badge';
+    this.comboBadgeEl.style.display = 'none';
+    this.orderBar.append(this.orderLabelEl, orderTrack, this.comboBadgeEl);
+
+    // Top-right Radar Mini-Map, Compass & Dimensional Realm Objectives panel
     this.minimapBox = document.createElement('div');
     this.minimapBox.className = 'rex-minimap-box';
     this.minimapCanvas = document.createElement('canvas');
     this.minimapCanvas.className = 'rex-minimap-canvas';
+    this.minimapCanvas.title = '🏠 Clic o [H]: Volver a La Taquería';
     this.minimapCanvas.width = 138;
     this.minimapCanvas.height = 108;
+    this.minimapCanvas.onclick = () => this.callbacks.onWarpHome();
     this.minimapCtx = this.minimapCanvas.getContext('2d');
     this.minimapBox.appendChild(this.minimapCanvas);
+
+    this.compassEl = document.createElement('div');
+    this.compassEl.className = 'rex-compass-pill';
+    this.compassEl.style.display = 'none';
 
     this.realmCard = document.createElement('div');
     this.realmCard.className = 'rex-realm-card';
@@ -833,12 +999,134 @@ export class HudOverlay {
       this.floatingLayer,
       this.arrowsLayer,
       topbar,
+      this.orderBar,
       this.minimapBox,
+      this.compassEl,
       this.realmCard,
       this.alertEl,
       bottomBar,
     );
     this.root.appendChild(this.playLayer);
+  }
+
+  private buildPauseLayer(): void {
+    this.pauseLayer = document.createElement('div');
+    this.pauseLayer.className = 'rex-modal-backdrop';
+    this.pauseLayer.style.display = 'none';
+
+    const card = document.createElement('div');
+    card.className = 'rex-pause-card';
+
+    const title = document.createElement('div');
+    title.className = 'rex-pause-title';
+    title.textContent = 'PAUSA';
+
+    const btns = document.createElement('div');
+    btns.className = 'rex-btn-stack';
+
+    const resumeBtn = document.createElement('button');
+    resumeBtn.className = 'rex-btn rex-btn-1p';
+    resumeBtn.textContent = '▶ Reanudar [Esc]';
+    resumeBtn.onclick = () => {
+      audioSystem.playUiClick();
+      this.callbacks.onTogglePause();
+    };
+
+    this.pauseWarpBtn = document.createElement('button');
+    this.pauseWarpBtn.className = 'rex-btn rex-btn-2p';
+    this.pauseWarpBtn.textContent = '🏠 Volver a La Taquería [H]';
+    this.pauseWarpBtn.onclick = () => {
+      audioSystem.playUiClick();
+      this.callbacks.onTogglePause();
+      this.callbacks.onWarpHome();
+    };
+
+    const restartBtn = document.createElement('button');
+    restartBtn.className = 'rex-btn rex-btn-freeroam';
+    restartBtn.textContent = '🔄 Reiniciar Partida';
+    restartBtn.onclick = () => {
+      audioSystem.playUiClick();
+      this.callbacks.onRestartMatch();
+    };
+
+    const menuBtn = document.createElement('button');
+    menuBtn.className = 'rex-btn rex-btn-secondary';
+    menuBtn.style.width = '100%';
+    menuBtn.textContent = '📋 Volver al Menú Principal';
+    menuBtn.onclick = () => {
+      audioSystem.playUiClick();
+      this.callbacks.onReturnMenu();
+    };
+
+    this.pauseResetSaveBtn = document.createElement('button');
+    this.pauseResetSaveBtn.className = 'rex-btn rex-btn-secondary';
+    this.pauseResetSaveBtn.style.width = '100%';
+    this.pauseResetSaveBtn.style.borderColor = '#ef4444';
+    this.pauseResetSaveBtn.textContent = '🗑️ Reiniciar Progreso Mundo Abierto';
+    this.pauseResetSaveBtn.onclick = () => {
+      audioSystem.playUiClick();
+      this.callbacks.onResetOpenWorldSave();
+    };
+
+    btns.append(
+      resumeBtn,
+      this.pauseWarpBtn,
+      restartBtn,
+      menuBtn,
+      this.pauseResetSaveBtn,
+    );
+
+    const sliderBox = document.createElement('div');
+    sliderBox.className = 'rex-slider-box';
+
+    const sfxRow = document.createElement('label');
+    sfxRow.className = 'rex-slider-row';
+    const sfxName = document.createElement('span');
+    sfxName.textContent = '🔊 Efectos (SFX)';
+    this.sfxSlider = document.createElement('input');
+    this.sfxSlider.type = 'range';
+    this.sfxSlider.min = '0';
+    this.sfxSlider.max = '100';
+    this.sfxValLabel = document.createElement('span');
+    this.sfxSlider.oninput = () => {
+      const val = Number(this.sfxSlider.value) / 100;
+      this.sfxValLabel.textContent = `${this.sfxSlider.value}%`;
+      this.callbacks.onSetSfxVolume(val);
+    };
+    sfxRow.append(sfxName, this.sfxSlider, this.sfxValLabel);
+
+    const musicRow = document.createElement('label');
+    musicRow.className = 'rex-slider-row';
+    const musicName = document.createElement('span');
+    musicName.textContent = '🎵 Música Dinámica';
+    this.musicSlider = document.createElement('input');
+    this.musicSlider.type = 'range';
+    this.musicSlider.min = '0';
+    this.musicSlider.max = '100';
+    this.musicValLabel = document.createElement('span');
+    this.musicSlider.oninput = () => {
+      const val = Number(this.musicSlider.value) / 100;
+      this.musicValLabel.textContent = `${this.musicSlider.value}%`;
+      this.callbacks.onSetMusicVolume(val);
+    };
+    musicRow.append(musicName, this.musicSlider, this.musicValLabel);
+
+    this.bloomRow = document.createElement('label');
+    this.bloomRow.className = 'rex-slider-row';
+    const bloomName = document.createElement('span');
+    bloomName.textContent = '✨ Brillo 3D (Bloom Hardware)';
+    this.bloomCheckbox = document.createElement('input');
+    this.bloomCheckbox.type = 'checkbox';
+    this.bloomCheckbox.onchange = () => {
+      this.callbacks.onToggleBloom(this.bloomCheckbox.checked);
+    };
+    this.bloomRow.append(bloomName, this.bloomCheckbox);
+
+    sliderBox.append(sfxRow, musicRow, this.bloomRow);
+
+    card.append(title, btns, sliderBox);
+    this.pauseLayer.appendChild(card);
+    this.root.appendChild(this.pauseLayer);
   }
 
   private buildEndLayer(): void {
@@ -850,6 +1138,9 @@ export class HudOverlay {
 
     this.endTitle = document.createElement('div');
     this.endTitle.className = 'rex-end-title';
+
+    this.endRankRow = document.createElement('div');
+    this.endRankRow.className = 'rex-rank-row';
 
     this.endStats = document.createElement('div');
     this.endStats.className = 'rex-end-stats';
@@ -923,7 +1214,7 @@ export class HudOverlay {
     replayBtn.textContent = 'JUGAR DE NUEVO';
     replayBtn.onclick = () => {
       audioSystem.playUiClick();
-      this.callbacks.onStartGame(this.endMode, this.endPlayStyle);
+      this.callbacks.onStartGame(this.endMode, this.endPlayStyle, this.endDifficulty);
     };
 
     const menuBtn = document.createElement('button');
@@ -937,6 +1228,7 @@ export class HudOverlay {
     actions.append(replayBtn, menuBtn);
     card.append(
       this.endTitle,
+      this.endRankRow,
       this.endStats,
       lbBox,
       this.endFormWrap,

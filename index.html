@@ -11,6 +11,23 @@
     />
   </head>
   <body>
+    <div
+      id="rex-loader"
+      style="position:fixed;inset:0;z-index:9999;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:radial-gradient(circle at top,#1e293b,#020617);color:#f8fafc;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;transition:opacity 300ms ease;"
+    >
+      <div style="font-size:44px;font-weight:900;letter-spacing:2px;color:#facc15;text-shadow:0 4px 18px rgba(250,204,21,0.35);">
+        REXSURVIVOR 3D
+      </div>
+      <div id="rex-loader-status" style="font-size:14px;color:#cbd5e1;font-weight:600;">
+        Inicializando motor 3D y física Rapier WASM...
+      </div>
+      <div style="width:min(360px,80vw);height:12px;border-radius:999px;background:#0f172a;border:1px solid #334155;overflow:hidden;">
+        <div
+          id="rex-loader-fill"
+          style="width:15%;height:100%;background:linear-gradient(90deg,#0284c7,#38bdf8,#facc15);transition:width 220ms ease;"
+        ></div>
+      </div>
+    </div>
     <div id="game-container"></div>
     <script type="module" src="/src/main.ts"></script>
   </body>

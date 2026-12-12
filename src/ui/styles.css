@@ -636,3 +636,182 @@ body {
   gap: 14px;
   flex-wrap: wrap;
 }
+
+/* Difficulty Strip */
+.rex-diff-strip {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-bottom: 11px;
+}
+
+.rex-diff-btn {
+  pointer-events: auto;
+  cursor: pointer;
+  padding: 6px 8px;
+  border-radius: 10px;
+  border: 1.5px solid #475569;
+  background: rgba(15, 23, 42, 0.92);
+  color: #cbd5e1;
+  font-size: 11.5px;
+  font-weight: 700;
+  transition: transform 120ms ease, border-color 120ms ease, background 120ms ease;
+}
+
+.rex-diff-btn:hover {
+  transform: translateY(-1px);
+  border-color: #94a3b8;
+}
+
+.rex-diff-btn.active {
+  border-color: #facc15;
+  background: rgba(250, 204, 21, 0.16);
+  color: #fef08a;
+  box-shadow: 0 0 14px rgba(250, 204, 21, 0.25);
+}
+
+/* Special Order + Combo Bar */
+.rex-order-bar {
+  position: absolute;
+  top: 52px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.88);
+  border: 1.5px solid rgba(250, 204, 21, 0.55);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.48);
+  font-size: 12px;
+  font-weight: 700;
+  color: #fef3c7;
+  white-space: nowrap;
+}
+
+.rex-order-track {
+  width: 68px;
+  height: 7px;
+  border-radius: 999px;
+  background: #1e293b;
+  overflow: hidden;
+}
+
+.rex-order-fill {
+  height: 100%;
+  width: 100%;
+  background: linear-gradient(90deg, #f97316, #facc15);
+  transition: width 100ms linear;
+}
+
+.rex-combo-badge {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #ea580c, #facc15);
+  color: #0f172a;
+  font-size: 11.5px;
+  font-weight: 900;
+}
+
+/* Compass Pill below Radar Mini-Map */
+.rex-compass-pill {
+  position: absolute;
+  top: 192px;
+  right: 14px;
+  width: 152px;
+  padding: 5px 8px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.9);
+  border: 1px solid rgba(148, 163, 184, 0.4);
+  font-size: 11px;
+  font-weight: 700;
+  color: #f8fafc;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45);
+}
+
+.rex-minimap-canvas {
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+/* Pause Modal */
+.rex-pause-card {
+  width: min(460px, 90vw);
+  background: rgba(15, 23, 42, 0.95);
+  border: 2px solid #38bdf8;
+  border-radius: 18px;
+  padding: 22px 26px;
+  text-align: center;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.85);
+}
+
+.rex-pause-title {
+  font-size: 32px;
+  font-weight: 900;
+  letter-spacing: 2px;
+  color: #facc15;
+  margin-bottom: 14px;
+}
+
+.rex-slider-box {
+  background: rgba(2, 6, 23, 0.72);
+  border: 1px solid #334155;
+  border-radius: 12px;
+  padding: 12px 14px;
+  margin: 12px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  text-align: left;
+  font-size: 12.5px;
+}
+
+.rex-slider-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.rex-slider-row input[type='range'] {
+  flex: 1;
+  accent-color: #38bdf8;
+  cursor: pointer;
+}
+
+/* End Screen Rank & Medals */
+.rex-rank-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
+.rex-rank-badge {
+  padding: 4px 14px;
+  border-radius: 999px;
+  font-size: 16px;
+  font-weight: 900;
+  letter-spacing: 1px;
+  border: 2px solid #facc15;
+  background: rgba(250, 204, 21, 0.16);
+  color: #fef08a;
+}
+
+.rex-medal-chip {
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  background: rgba(30, 41, 59, 0.92);
+  border: 1px solid #38bdf8;
+  color: #e0f2fe;
+}
+

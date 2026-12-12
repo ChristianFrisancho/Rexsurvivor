@@ -73,6 +73,8 @@ export class HazardsManager3D {
   private freeRoamMode = false;
   private wildfireTimer = 28;
   private wildfireNorthNext = true;
+  private cadenceScale = 1.0;
+  private spreadScale = 1.0;
 
   private readonly fireOuterMat = new THREE.MeshBasicMaterial({
     color: 0xf97316,
@@ -106,6 +108,11 @@ export class HazardsManager3D {
     if (freeRoam) {
       this.wildfireTimer = 90;
     }
+  }
+
+  setDifficultyScale(cadenceScale: number, spreadScale: number): void {
+    this.cadenceScale = Math.max(0.4, Math.min(2.0, cadenceScale));
+    this.spreadScale = Math.max(0.4, Math.min(2.0, spreadScale));
   }
 
   getActiveFireCount(): number {
@@ -330,7 +337,10 @@ export class HazardsManager3D {
         this.particles.emitBurst(f.wx, 0.9, f.wz, 0xfacc15, 2, 1.8, 3.6, 0.48, 0.85);
       }
 
-      if (!this.freeRoamMode && f.spreadTimer >= GAME_CONFIG.timers.fireSpreadSeconds) {
+      if (
+        !this.freeRoamMode &&
+        f.spreadTimer >= GAME_CONFIG.timers.fireSpreadSeconds * this.spreadScale
+      ) {
         f.spreadTimer = 0;
         const a = Math.random() * Math.PI * 2;
         this.spawnFire(f.wx + Math.cos(a) * 2.8, f.wz + Math.sin(a) * 2.8, f.isWildfire);
@@ -354,7 +364,7 @@ export class HazardsManager3D {
     if (this.wildfireTimer <= 0) {
       this.wildfireTimer = this.freeRoamMode
         ? 90
-        : GAME_CONFIG.timers.wildfireIntervalSeconds;
+        : GAME_CONFIG.timers.wildfireIntervalSeconds * this.cadenceScale;
       const fx = (Math.random() - 0.5) * 8.0;
       const fz = this.wildfireNorthNext ? -18.5 : 18.5;
       this.wildfireNorthNext = !this.wildfireNorthNext;
@@ -368,11 +378,12 @@ export class HazardsManager3D {
     if (kitchen.laserCharge > GAME_CONFIG.laser.pterodactylThreshold) {
       if (!this.pteroArmed) {
         this.pteroArmed = true;
-        this.pteroTimer = 4;
+        this.pteroTimer = 4 * this.cadenceScale;
       } else {
         this.pteroTimer -= deltaSec;
         if (this.pteroTimer <= 0) {
-          this.pteroTimer = GAME_CONFIG.timers.pterodactylIntervalSeconds;
+          this.pteroTimer =
+            GAME_CONFIG.timers.pterodactylIntervalSeconds * this.cadenceScale;
           this.spawnPterodactyl(kitchen);
         }
       }

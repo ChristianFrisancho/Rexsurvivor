@@ -352,6 +352,42 @@ export class ExteriorManager3D {
     this.spawnMiniDino(0, 3.6);
   }
 
+  setOnProgressChanged(cb: () => void): void {
+    this.onProgressChanged = cb;
+  }
+
+  private onProgressChanged?: () => void;
+
+  getCollectedRelicIds(): string[] {
+    return this.relics.filter((r) => r.collected).map((r) => r.id);
+  }
+
+  getBrokenBoulderIds(): string[] {
+    return this.breakables.filter((b) => b.broken).map((b) => b.id);
+  }
+
+  restoreProgress(collectedRelicIds: string[], brokenBoulderIds: string[]): void {
+    const relicSet = new Set(collectedRelicIds);
+    let count = 0;
+    for (const r of this.relics) {
+      if (relicSet.has(r.id)) {
+        r.collected = true;
+        r.mesh.visible = false;
+        count += 1;
+      }
+    }
+    this.relicsCollected = count;
+
+    const boulderSet = new Set(brokenBoulderIds);
+    for (const b of this.breakables) {
+      if (boulderSet.has(b.id) && !b.broken) {
+        b.broken = true;
+        b.mesh.visible = false;
+        this.physics.removeStaticCollider(b.id);
+      }
+    }
+  }
+
   update(
     deltaSec: number,
     timeSec: number,
@@ -391,6 +427,7 @@ export class ExteriorManager3D {
             this.particles.emitBurst(r.wx, 1.2, r.wz, 0xfacc15, 22, 5.5);
             onFloatingText(r.wx, 2.4, r.wz, '+RELIQUIA +8% LÁSER', '#facc15');
             kitchen.addBonusLaserCharge(8);
+            this.onProgressChanged?.();
             break;
           }
         }
@@ -408,6 +445,7 @@ export class ExteriorManager3D {
             this.particles.emitBurst(b.wx, 1.2, b.wz, 0xf97316, 26, 7.0);
             onFloatingText(b.wx, 2.5, b.wz, '¡ROCA DESTROZADA!', '#fb923c');
             kitchen.spawnGroundItem(b.wx, b.wz, { type: 'GOLDEN_CHILI', state: 'READY' });
+            this.onProgressChanged?.();
             break;
           }
         }

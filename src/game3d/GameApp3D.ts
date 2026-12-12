@@ -1,9 +1,26 @@
 import * as THREE from 'three';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { GAME_CONFIG, getDinoSpanishLabel } from '../config/gameConfig';
 import {
   computeNavigationTarget,
   decideDinobotAction,
 } from '../domain/dinobotBrain';
+import {
+  COMBO_WINDOW_SECONDS,
+  computeMatchSummary,
+  computeNearestObjectiveCompass,
+  createInitialComboState,
+  createSpecialOrder,
+  evaluateTacoDeliveryBonus,
+  getDifficultyConfig,
+  tickComboState,
+  tickSpecialOrder,
+  type ComboState,
+  type SpecialOrderState,
+} from '../domain/gameplayModifiers';
 import { getNextDinoClass } from '../domain/puzzleLogic';
 import {
   logicalToWorld,
@@ -19,10 +36,16 @@ import {
   WorldBuilder,
   type WorldEnvironmentHandles,
 } from '../engine3d/WorldBuilder';
+import {
+  clearOpenWorldSave,
+  loadOpenWorldSave,
+  saveOpenWorldSave,
+} from '../services/openWorldSave';
 import { audioSystem } from '../systems/AudioSystem';
 import { HudOverlay } from '../ui/HudOverlay';
 import type {
   CameraPreset,
+  DifficultyLevel,
   DinoHudSnapshot,
   GameEndPayload,
   GameMode,
@@ -31,6 +54,7 @@ import type {
 } from '../types/gameTypes';
 import { ChefHat3D, DinoController3D } from './DinoController3D';
 import { ExteriorManager3D } from './ExteriorManager3D';
+import { GamepadInput } from './GamepadInput';
 import { HazardsManager3D } from './HazardsManager3D';
 import { KitchenManager3D, type ProjectedLabel } from './KitchenManager3D';
 import { RealmManager3D } from './RealmManager3D';
@@ -84,12 +108,16 @@ function detectSoftwareWebGL(): boolean {
 export class GameApp3D {
   private readonly container: HTMLElement;
   private readonly renderer: THREE.WebGLRenderer;
+  private composer: EffectComposer | null = null;
+  private bloomEnabled = false;
   private readonly scene: THREE.Scene;
   private readonly camera: THREE.PerspectiveCamera;
   private readonly assets: AssetRegistry;
   private readonly factory: MeshFactory;
   private readonly particles: ParticlePool;
   private readonly hud: HudOverlay;
+  private readonly gamepad = new GamepadInput();
+  private gamepadConnected = false;
 
   private physics!: PhysicsWorld;
   private worldEnv!: WorldEnvironmentHandles;
@@ -109,6 +137,8 @@ export class GameApp3D {
   private appState: AppState = 'MENU';
   private mode: GameMode = '1P';
   private playStyle: PlayStyle = 'MISSION';
+  private difficulty: DifficultyLevel = 'NORMAL';
+  private initialTimerSeconds: number = GAME_CONFIG.timers.meteorSeconds;
   private cameraMode: CameraPreset = 'ADVENTURE';
   private manualZoomOffset = 0;
 
@@ -116,6 +146,10 @@ export class GameApp3D {
   private shakeIntensity = 0;
   private cutsceneVictory = false;
   private cutsceneTimer = 0;
+  private comboState: ComboState = createInitialComboState();
+  private specialOrder: SpecialOrderState = createSpecialOrder(0);
+  private volcanoEruptTimer = 4.0;
+  private meteorTrailTimer = 0.4;
 
   private readonly keysDown = new Set<string>();
   private readonly keysJustPressed = new Set<string>();
@@ -133,6 +167,7 @@ export class GameApp3D {
   private readonly isSoftwareRenderer: boolean;
   private isRebuilding = false;
   private paused = false;
+  private userPaused = false;
   private lastHudSyncMs = 0;
   private lastTelemetryMs = 0;
   private lastTelemetryState: AppState | '' = '';
@@ -153,11 +188,13 @@ export class GameApp3D {
       powerPreference: 'high-performance',
     });
 
+    const w = container.clientWidth || 1280;
+    const h = container.clientHeight || 720;
     const maxDpr = this.isSoftwareRenderer
       ? 0.72
       : Math.min(window.devicePixelRatio || 1, 1.75);
     this.renderer.setPixelRatio(maxDpr);
-    this.renderer.setSize(container.clientWidth || 1280, container.clientHeight || 720);
+    this.renderer.setSize(w, h);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = this.isSoftwareRenderer
       ? THREE.BasicShadowMap
@@ -171,12 +208,23 @@ export class GameApp3D {
     container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
-    this.camera = new THREE.PerspectiveCamera(
-      48,
-      (container.clientWidth || 1280) / (container.clientHeight || 720),
-      0.5,
-      360,
-    );
+    this.camera = new THREE.PerspectiveCamera(48, w / h, 0.5, 360);
+
+    if (!this.isSoftwareRenderer) {
+      try {
+        const composer = new EffectComposer(this.renderer);
+        composer.addPass(new RenderPass(this.scene, this.camera));
+        composer.addPass(
+          new UnrealBloomPass(new THREE.Vector2(w, h), 0.34, 0.45, 0.86),
+        );
+        composer.addPass(new OutputPass());
+        this.composer = composer;
+        this.bloomEnabled = true;
+      } catch {
+        this.composer = null;
+        this.bloomEnabled = false;
+      }
+    }
 
     const maxAniso = this.renderer.capabilities.getMaxAnisotropy();
     this.assets = new AssetRegistry(Math.min(8, maxAniso));
@@ -184,20 +232,36 @@ export class GameApp3D {
     this.particles = new ParticlePool(this.scene, 480);
 
     this.hud = new HudOverlay(container, {
-      onStartGame: (mode, style) => this.startMatch(mode, style),
+      onStartGame: (mode, style, diff) => this.startMatch(mode, style, diff),
       onReturnMenu: () => this.enterMenu(),
       onToggleMute: () => {
         audioSystem.toggleMute();
       },
       onCycleCamera: () => this.cycleCameraPreset(),
+      onTogglePause: () => this.toggleUserPause(),
+      onRestartMatch: () => this.startMatch(this.mode, this.playStyle, this.difficulty),
+      onWarpHome: () => this.warpHomeToKitchen(),
+      onResetOpenWorldSave: () => this.resetOpenWorldProgress(),
+      onSetSfxVolume: (v) => audioSystem.setSfxVolume(v),
+      onSetMusicVolume: (v) => audioSystem.setMusicVolume(v),
+      onToggleBloom: (enabled) => {
+        this.bloomEnabled = enabled && this.composer !== null;
+      },
     });
 
     this.bindInputEvents();
   }
 
-  static async create(container: HTMLElement): Promise<GameApp3D> {
+  static async create(
+    container: HTMLElement,
+    onProgress?: (pct: number, text: string) => void,
+  ): Promise<GameApp3D> {
+    onProgress?.(25, 'Inicializando motor Rapier3D WASM...');
     const app = new GameApp3D(container);
+    onProgress?.(60, 'Generando mundo 3D y texturas PBR...');
     await app.rebuildWorld('1P', 'MISSION');
+    onProgress?.(92, 'Preparando La Taquería...');
+    audioSystem.setMusicContext('MENU');
     app.appState = 'MENU';
     app.hud.showMenu();
     app.loop(performance.now());
@@ -294,6 +358,32 @@ export class GameApp3D {
         onLaserReachedMax: () => {
           this.finishMatch(true);
         },
+        onTacoDelivered: (itemType) => {
+          if (this.playStyle === 'FREE_ROAM') {
+            this.persistOpenWorldProgress();
+          }
+          if (itemType !== 'TACO_CLASSIC' && itemType !== 'TACO_SPICY') {
+            return null;
+          }
+          const res = evaluateTacoDeliveryBonus(
+            this.comboState,
+            this.specialOrder,
+            itemType,
+          );
+          this.comboState = res.nextCombo;
+          this.specialOrder = res.nextOrder;
+          if (res.totalBonusCharge <= 0) return null;
+          const parts: string[] = [];
+          if (res.orderFulfilled) parts.push(`¡PEDIDO +${res.orderBonusCharge}%!`);
+          if (res.comboBonusCharge > 0) {
+            parts.push(`RACHA x${res.nextCombo.streak} +${res.comboBonusCharge}%`);
+          }
+          return {
+            bonusCharge: res.totalBonusCharge,
+            label: parts.join(' · '),
+            color: '#facc15',
+          };
+        },
       },
       this.worldEnv.overworldGroup,
     );
@@ -305,6 +395,7 @@ export class GameApp3D {
       this.particles,
       this.worldEnv.overworldGroup,
     );
+    this.exterior.setOnProgressChanged(() => this.persistOpenWorldProgress());
 
     this.realmManager = new RealmManager3D(
       this.scene,
@@ -339,6 +430,9 @@ export class GameApp3D {
         },
         onCrystalExtinguishAllFires: () => {
           this.hazards.clearAllFires();
+        },
+        onRealmConquered: () => {
+          this.persistOpenWorldProgress();
         },
       },
     );
@@ -458,8 +552,81 @@ export class GameApp3D {
     }
   }
 
-  private startMatch(mode: GameMode, playStyle: PlayStyle = 'MISSION'): void {
+  private persistOpenWorldProgress(): void {
+    if (this.playStyle !== 'FREE_ROAM') return;
+    saveOpenWorldSave({
+      collectedRelicIds: this.exterior.getCollectedRelicIds(),
+      brokenBoulderIds: this.exterior.getBrokenBoulderIds(),
+      conqueredRealms: this.realmManager.getConqueredRealms(),
+      totalTacosCooked: this.kitchen.tacosDelivered,
+    });
+  }
+
+  private resetOpenWorldProgress(): void {
+    clearOpenWorldSave();
+    this.startMatch(this.mode, 'FREE_ROAM', this.difficulty);
+    this.hud.showAlertBanner('PROGRESO DE MUNDO ABIERTO REINICIADO', '#fef08a');
+  }
+
+  private toggleUserPause(): void {
+    if (this.appState !== 'PLAYING') return;
+    this.userPaused = !this.userPaused;
+    audioSystem.setMusicPaused(this.userPaused);
+    if (this.userPaused) {
+      this.hud.showPause({
+        playStyle: this.playStyle,
+        sfxVol: audioSystem.getSfxVolume(),
+        musicVol: audioSystem.getMusicVolume(),
+        bloomSupported: this.composer !== null,
+        bloomEnabled: this.bloomEnabled,
+      });
+    } else {
+      this.hud.hidePause();
+    }
+  }
+
+  private warpHomeToKitchen(): void {
+    if (this.appState !== 'PLAYING') return;
+    if (this.realmManager.activeRealm !== 'OVERWORLD') {
+      this.warpToOverworld(0, 4.2);
+    } else {
+      this.hud.triggerWarpFlash('rgba(74, 222, 128, 0.72)');
+      this.physics.teleportDino(1, -1.4, 4.2);
+      this.physics.teleportDino(2, 1.4, 4.2);
+      this.dino1.setWorldPosition(-1.4, 4.2);
+      this.dino2.setWorldPosition(1.4, 4.2);
+    }
+    audioSystem.playPortalWarp();
+    this.spawnWorldFloatingText(0, 2.8, 4.2, '🏠 DE VUELTA A LA TAQUERÍA', '#86efac');
+  }
+
+  private startMatch(
+    mode: GameMode,
+    playStyle: PlayStyle = 'MISSION',
+    difficulty: DifficultyLevel = 'NORMAL',
+  ): void {
+    this.difficulty = difficulty;
+    const diffCfg = getDifficultyConfig(difficulty);
+    this.initialTimerSeconds = diffCfg.timerSeconds;
+    this.userPaused = false;
+    this.comboState = createInitialComboState();
+    this.specialOrder = createSpecialOrder(0);
+    this.volcanoEruptTimer = 4.0;
+    this.meteorTrailTimer = 0.4;
+
     this.rebuildWorldSync(mode, playStyle);
+    this.timeRemaining = diffCfg.timerSeconds;
+    this.hazards.setDifficultyScale(diffCfg.hazardCadenceScale, diffCfg.fireSpreadScale);
+
+    if (playStyle === 'FREE_ROAM') {
+      const save = loadOpenWorldSave();
+      this.exterior.restoreProgress(save.collectedRelicIds, save.brokenBoulderIds);
+      this.realmManager.restoreConqueredRealms(save.conqueredRealms);
+    }
+
+    audioSystem.setMusicPaused(false);
+    audioSystem.setMusicContext('OVERWORLD');
+
     this.appState = 'PLAYING';
     this.hud.showPlaying();
     this.camTarget.set(0, 1.65, 0);
@@ -471,6 +638,9 @@ export class GameApp3D {
   }
 
   private enterMenu(): void {
+    this.userPaused = false;
+    audioSystem.setMusicPaused(false);
+    audioSystem.setMusicContext('MENU');
     this.rebuildWorldSync('1P', 'MISSION');
     this.appState = 'MENU';
     this.hud.showMenu();
@@ -481,6 +651,11 @@ export class GameApp3D {
     if (this.realmManager.activeRealm !== 'OVERWORLD') {
       this.warpToOverworld(0, 3.6);
     }
+    this.userPaused = false;
+    this.hud.hidePause();
+    audioSystem.setMusicPaused(false);
+    audioSystem.setMusicContext('MENU');
+
     this.appState = 'END';
     this.cutsceneVictory = victory;
     this.cutsceneTimer = 0;
@@ -508,15 +683,41 @@ export class GameApp3D {
       this.shakeIntensity = 0.7;
     }
 
+    const summary = computeMatchSummary({
+      victory,
+      difficulty: this.difficulty,
+      timeRemaining: this.timeRemaining,
+      initialTimerSeconds: this.initialTimerSeconds,
+      tacosDelivered: this.kitchen.tacosDelivered,
+      maxComboStreak: this.comboState.maxStreak,
+      activeFiresAtEnd: this.hazards.getActiveFireCount(),
+      relicsCollected: this.exterior.relicsCollected,
+      worldsConquered: this.realmManager.getConqueredCount(),
+    });
+
     const payload: GameEndPayload = {
       victory,
       timeRemaining: this.timeRemaining,
       tacosDelivered: this.kitchen.tacosDelivered,
       mode: this.mode,
       playStyle: this.playStyle,
+      difficulty: this.difficulty,
+      rank: summary.rank,
+      medals: summary.medals,
+      maxComboStreak: this.comboState.maxStreak,
+      worldsConquered: this.realmManager.getConqueredCount(),
+      relicsCollected: this.exterior.relicsCollected,
       laserCharge: this.kitchen.laserCharge,
     };
     this.hud.showEnd(payload);
+  }
+
+  private renderScene(): void {
+    if (this.composer && this.bloomEnabled) {
+      this.composer.render();
+    } else {
+      this.renderer.render(this.scene, this.camera);
+    }
   }
 
   private loop = (nowMs: number): void => {
@@ -524,10 +725,29 @@ export class GameApp3D {
     if (this.isRebuilding) {
       return;
     }
-    if (this.paused) {
+    const pads = this.gamepad.poll();
+    this.gamepadConnected = pads[0].connected || pads[1].connected;
+
+    if (
+      this.appState === 'PLAYING' &&
+      !this.paused &&
+      !this.hud.isTypingInInput() &&
+      (this.consumeJustPressed('Escape') ||
+        this.consumeJustPressed('KeyP') ||
+        pads[0].justPause)
+    ) {
+      this.toggleUserPause();
+    }
+
+    if (this.paused || this.userPaused) {
       this.lastTimeMs = nowMs;
+      if (this.userPaused) {
+        this.renderScene();
+      }
+      this.keysJustPressed.clear();
       return;
     }
+
     const safeElapsedMs = Math.max(1, nowMs - this.lastTimeMs);
     this.lastTimeMs = nowMs;
 
@@ -542,12 +762,15 @@ export class GameApp3D {
       this.renderer.shadowMap.needsUpdate = true;
     }
 
-    this.updateFrame(dt);
-    this.renderer.render(this.scene, this.camera);
+    this.updateFrame(dt, pads);
+    this.renderScene();
     this.keysJustPressed.clear();
   };
 
-  private updateFrame(dt: number): void {
+  private updateFrame(
+    dt: number,
+    pads: [ReturnType<GamepadInput['poll']>[0], ReturnType<GamepadInput['poll']>[1]],
+  ): void {
     this.particles.update(dt);
     this.meteorMesh.rotation.y += dt * 0.45;
     this.meteorMesh.rotation.x += dt * 0.2;
@@ -617,19 +840,64 @@ export class GameApp3D {
       }
     }
 
-    // Lower meteor subtly in northern sky as countdown progresses
+    const isOverworld = this.realmManager.activeRealm === 'OVERWORLD';
+    if (isOverworld) {
+      this.comboState = tickComboState(this.comboState, dt);
+      this.specialOrder = tickSpecialOrder(this.specialOrder, dt);
+    }
+
+    // Dynamic meteor descent, urgency sky crimson shift, and horizon volcano eruptions
     const progress =
       this.playStyle === 'MISSION'
-        ? 1 - this.timeRemaining / GAME_CONFIG.timers.meteorSeconds
+        ? 1 - this.timeRemaining / Math.max(1, this.initialTimerSeconds)
         : 0.15;
     this.meteorMesh.position.set(
       Math.sin(this.totalTimeSec * 0.25) * 4,
       34 - progress * 14,
       -26 + progress * 8,
     );
+    this.meteorMesh.scale.setScalar(1.0 + progress * 0.65);
 
-    const isOverworld = this.realmManager.activeRealm === 'OVERWORLD';
-    this.handlePlayingInputs(dt);
+    if (isOverworld) {
+      const urgency =
+        this.playStyle === 'MISSION'
+          ? THREE.MathUtils.clamp((90 - this.timeRemaining) / 75, 0, 1)
+          : 0;
+      this.worldEnv.setMeteorUrgency(urgency);
+
+      this.meteorTrailTimer -= dt;
+      if (this.meteorTrailTimer <= 0 && urgency > 0.2) {
+        this.meteorTrailTimer = 0.24;
+        this.particles.emitBurst(
+          this.meteorMesh.position.x,
+          this.meteorMesh.position.y,
+          this.meteorMesh.position.z,
+          0xf97316,
+          4,
+          3.2,
+          2.0,
+          0.9,
+          1.4,
+        );
+      }
+
+      this.volcanoEruptTimer -= dt;
+      if (this.volcanoEruptTimer <= 0) {
+        this.volcanoEruptTimer = 5.5;
+        this.particles.emitBurst(-95, 36, -74, 0xf97316, 16, 12.0, 18.0, 2.2, 2.8);
+      }
+
+      audioSystem.setMusicContext(
+        this.playStyle === 'MISSION' &&
+          this.timeRemaining <= GAME_CONFIG.timers.meteorUrgentThresholdSeconds
+          ? 'URGENT'
+          : 'OVERWORLD',
+      );
+    } else if (this.realmManager.activeRealm !== 'OVERWORLD') {
+      audioSystem.setMusicContext(this.realmManager.activeRealm);
+    }
+
+    this.handlePlayingInputs(dt, pads);
     if (this.mode === '1P' && isOverworld) {
       this.updateDinobot(dt);
     }
@@ -670,7 +938,8 @@ export class GameApp3D {
       this.mode === '1P' ? hatCdRatio : 0,
     );
 
-    this.worldEnv.coreLight.intensity = 2.8 + (this.kitchen.laserCharge / 100) * 5.0;
+    this.worldEnv.coreLight.intensity =
+      2.8 + (this.kitchen.laserCharge / 100) * 5.0 + Math.sin(this.totalTimeSec * 11) * 0.25;
 
     this.updatePlayingCamera(dt);
     this.applyCameraShake(dt);
@@ -684,76 +953,97 @@ export class GameApp3D {
     this.updateDebugState();
   }
 
-  private handlePlayingInputs(dt: number): void {
+  private handlePlayingInputs(
+    dt: number,
+    pads: [ReturnType<GamepadInput['poll']>[0], ReturnType<GamepadInput['poll']>[1]],
+  ): void {
     if (this.hud.isTypingInInput()) return;
 
     if (this.consumeJustPressed('KeyM')) {
       audioSystem.toggleMute();
     }
-    if (this.consumeJustPressed('KeyC')) {
+    if (this.consumeJustPressed('KeyC') || pads[0].justCamera) {
       this.cycleCameraPreset();
+    }
+    if (this.consumeJustPressed('KeyH')) {
+      this.warpHomeToKitchen();
     }
 
     const axis = (posKey: string, negKey: string): number =>
       (this.keysDown.has(posKey) ? 1 : 0) - (this.keysDown.has(negKey) ? 1 : 0);
 
     if (this.mode === '1P') {
-      const vx =
+      const kx =
         (this.keysDown.has('KeyD') || this.keysDown.has('ArrowRight') ? 1 : 0) -
         (this.keysDown.has('KeyA') || this.keysDown.has('ArrowLeft') ? 1 : 0);
-      const vz =
+      const kz =
         (this.keysDown.has('KeyS') || this.keysDown.has('ArrowDown') ? 1 : 0) -
         (this.keysDown.has('KeyW') || this.keysDown.has('ArrowUp') ? 1 : 0);
 
+      const vx = THREE.MathUtils.clamp(kx + pads[0].moveX, -1, 1);
+      const vz = THREE.MathUtils.clamp(kz + pads[0].moveZ, -1, 1);
       this.activeDino.applyMove(vx, vz, dt);
 
       const justInteract =
-        this.consumeJustPressed('KeyE') || this.consumeJustPressed('Space');
-      const holdInteract = this.keysDown.has('KeyE') || this.keysDown.has('Space');
+        this.consumeJustPressed('KeyE') ||
+        this.consumeJustPressed('Space') ||
+        pads[0].justInteract;
+      const holdInteract =
+        this.keysDown.has('KeyE') ||
+        this.keysDown.has('Space') ||
+        pads[0].holdInteract;
       this.handleDinoInteract(this.activeDino, justInteract, holdInteract, dt);
 
-      if (this.consumeJustPressed('KeyF')) {
+      if (this.consumeJustPressed('KeyF') || pads[0].justAbility) {
         this.activateAbility(this.activeDino);
       }
 
       if (
         this.consumeJustPressed('KeyQ') ||
         this.consumeJustPressed('ShiftLeft') ||
-        this.consumeJustPressed('ShiftRight')
+        this.consumeJustPressed('ShiftRight') ||
+        pads[0].justHat
       ) {
         this.throwHat();
       }
       return;
     }
 
-    // 2P Local mode
-    const p1x = axis('KeyD', 'KeyA');
-    const p1z = axis('KeyS', 'KeyW');
-    const p2x = axis('ArrowRight', 'ArrowLeft');
-    const p2z = axis('ArrowDown', 'ArrowUp');
+    // 2P Local mode (supports mixed keyboard + 2 gamepads)
+    const p1x = THREE.MathUtils.clamp(axis('KeyD', 'KeyA') + pads[0].moveX, -1, 1);
+    const p1z = THREE.MathUtils.clamp(axis('KeyS', 'KeyW') + pads[0].moveZ, -1, 1);
+    const p2x = THREE.MathUtils.clamp(axis('ArrowRight', 'ArrowLeft') + pads[1].moveX, -1, 1);
+    const p2z = THREE.MathUtils.clamp(axis('ArrowDown', 'ArrowUp') + pads[1].moveZ, -1, 1);
 
     this.dino1.applyMove(p1x, p1z, dt);
     this.dino2.applyMove(p2x, p2z, dt);
 
     this.handleDinoInteract(
       this.dino1,
-      this.consumeJustPressed('KeyE'),
-      this.keysDown.has('KeyE'),
+      this.consumeJustPressed('KeyE') || pads[0].justInteract,
+      this.keysDown.has('KeyE') || pads[0].holdInteract,
       dt,
     );
     this.handleDinoInteract(
       this.dino2,
-      this.consumeJustPressed('Enter'),
-      this.keysDown.has('Enter'),
+      this.consumeJustPressed('Enter') || pads[1].justInteract,
+      this.keysDown.has('Enter') || pads[1].holdInteract,
       dt,
     );
 
-    if (this.consumeJustPressed('KeyQ') || this.consumeJustPressed('KeyF')) {
+    if (
+      this.consumeJustPressed('KeyQ') ||
+      this.consumeJustPressed('KeyF') ||
+      pads[0].justAbility ||
+      pads[0].justHat
+    ) {
       this.activateAbility(this.dino1);
     }
     if (
       this.consumeJustPressed('ShiftLeft') ||
-      this.consumeJustPressed('ShiftRight')
+      this.consumeJustPressed('ShiftRight') ||
+      pads[1].justAbility ||
+      pads[1].justHat
     ) {
       this.activateAbility(this.dino2);
     }
@@ -1222,9 +1512,46 @@ export class GameApp3D {
 
     const alerts = isOverworld ? this.hazards.getAlerts() : [];
     const conqueredMap = this.realmManager.getConqueredMap();
+    const compassTargets = isOverworld
+      ? [
+          ...this.realmManager.portals
+            .filter((p) => !conqueredMap[p.realm])
+            .map((p) => ({
+              x: p.wx,
+              z: p.wz,
+              label:
+                p.realm === 'MAGMA_SANCTUARY'
+                  ? 'Portal Magma'
+                  : p.realm === 'SUN_TEMPLE'
+                    ? 'Portal Sol'
+                    : 'Portal Cristales',
+              color:
+                p.realm === 'MAGMA_SANCTUARY'
+                  ? '#fdba74'
+                  : p.realm === 'SUN_TEMPLE'
+                    ? '#fef08a'
+                    : '#67e8f9',
+            })),
+          ...this.exterior.relics
+            .filter((r) => !r.collected)
+            .map((r) => ({
+              x: r.wx,
+              z: r.wz,
+              label: 'Reliquia',
+              color: '#facc15',
+            })),
+        ]
+      : [];
+    const compass = computeNearestObjectiveCompass(
+      this.activeDino.x,
+      this.activeDino.z,
+      compassTargets,
+    );
+
     const snapshot: HudSnapshot = {
       mode: this.mode,
       playStyle: this.playStyle,
+      difficulty: this.difficulty,
       activeRealm: this.realmManager.activeRealm,
       cameraMode: this.cameraMode,
       relicsCollected: this.exterior.relicsCollected,
@@ -1234,6 +1561,22 @@ export class GameApp3D {
       laserCharge: this.kitchen.laserCharge,
       timeRemaining: this.timeRemaining,
       tacosDelivered: this.kitchen.tacosDelivered,
+      comboStreak: this.comboState.streak,
+      comboTimerRatio:
+        this.comboState.streak > 0
+          ? this.comboState.timerRemaining / COMBO_WINDOW_SECONDS
+          : 0,
+      specialOrder: isOverworld
+        ? {
+            label: this.specialOrder.label,
+            requiredType: this.specialOrder.requiredType,
+            timeRemaining: this.specialOrder.timeRemaining,
+            totalDuration: this.specialOrder.totalDuration,
+            bonusCharge: this.specialOrder.bonusCharge,
+          }
+        : null,
+      compass,
+      gamepadConnected: this.gamepadConnected,
       meatStock: this.kitchen.getMeatStock(),
       meatMax: GAME_CONFIG.stocks.meatMax,
       chiliStock: this.kitchen.getChiliStock(),
@@ -1459,6 +1802,7 @@ export class GameApp3D {
       this.camera.aspect = w / h;
       this.camera.updateProjectionMatrix();
       this.renderer.setSize(w, h);
+      this.composer?.setSize(w, h);
     });
 
     window.addEventListener(
@@ -1487,6 +1831,7 @@ export class GameApp3D {
     this.disposeSessionEntities();
     this.particles.dispose();
     this.assets.dispose();
+    this.composer?.dispose();
     this.renderer.dispose();
   }
 }
