@@ -119,6 +119,41 @@ export class HazardsManager3D {
     return this.fires.length;
   }
 
+  hasActivePterodactyl(): boolean {
+    return this.pterodactyls.some((p) => p.state !== 'FLEEING');
+  }
+
+  getThreatenedTargetIds(): Set<string> {
+    const ids = new Set<string>();
+    for (const p of this.pterodactyls) {
+      if ((p.state === 'APPROACHING' || p.state === 'SWOOPING') && p.target) {
+        ids.add(p.target.id);
+      }
+    }
+    return ids;
+  }
+
+  getThreatProjectedLabels(): ProjectedLabel[] {
+    const out: ProjectedLabel[] = [];
+    const seen = new Set<string>();
+    for (const p of this.pterodactyls) {
+      if ((p.state === 'APPROACHING' || p.state === 'SWOOPING') && p.target) {
+        if (seen.has(p.target.id)) continue;
+        seen.add(p.target.id);
+        out.push({
+          id: `threat_${p.target.id}`,
+          wx: p.target.wx,
+          wy: 2.55,
+          wz: p.target.wz,
+          text: '⚠️ ¡OBJETIVO!',
+          color: '#fecaca',
+          isThreatened: true,
+        });
+      }
+    }
+    return out;
+  }
+
   getFirePositions(): { x: number; z: number }[] {
     return this.fires.map((f) => ({ x: f.wx, z: f.wz }));
   }
@@ -297,6 +332,7 @@ export class HazardsManager3D {
       }
 
       this.particles.emitBurst(p.wx, p.wy, p.wz, 0xfacc15, 16, 6.0);
+      audioSystem.playDinoVocalization('PTERODACTYL', p.id, true);
       this.callbacks.onScreenShake(0.24);
       const edge = this.pickEscapeEdge(p.wx, p.wz);
       p.escapeX = edge.x;
@@ -384,7 +420,7 @@ export class HazardsManager3D {
         if (this.pteroTimer <= 0) {
           this.pteroTimer =
             GAME_CONFIG.timers.pterodactylIntervalSeconds * this.cadenceScale;
-          this.spawnPterodactyl(kitchen);
+          this.spawnPterodactylRaid(kitchen);
         }
       }
     }
@@ -419,6 +455,7 @@ export class HazardsManager3D {
           if (dist <= 1.4) {
             p.state = 'SWOOPING';
             p.swoopTimer = 0.35;
+            audioSystem.playDinoVocalization('PTERODACTYL', p.id);
           } else {
             this.movePteroToward(p, p.target.wx, p.target.wz, normalSpeed, deltaSec);
           }
@@ -476,6 +513,15 @@ export class HazardsManager3D {
     }
   }
 
+  private spawnPterodactylRaid(kitchen: KitchenManager3D): void {
+    for (let i = 0; i < GAME_CONFIG.hazards.pterodactylsPerRaid; i++) {
+      this.spawnPterodactyl(kitchen);
+    }
+
+    audioSystem.playPterodactylAlert();
+    this.callbacks.onAlertBanner('¡AVISTAMIENTO DE PTERODÁCTILO!', '#f3e8ff');
+  }
+
   private spawnPterodactyl(kitchen: KitchenManager3D): void {
     const edge = Math.floor(Math.random() * 4);
     const sx = edge === 0 ? -55 : edge === 1 ? 55 : (Math.random() - 0.5) * 70;
@@ -502,9 +548,6 @@ export class HazardsManager3D {
       escapeZ: escape.z,
       flapPhase: 0,
     });
-
-    audioSystem.playPterodactylAlert();
-    this.callbacks.onAlertBanner('¡AVISTAMIENTO DE PTERODÁCTILO!', '#f3e8ff');
   }
 
   private pickEscapeEdge(wx: number, wz: number): { x: number; z: number } {

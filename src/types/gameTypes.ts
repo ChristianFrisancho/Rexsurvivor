@@ -117,6 +117,7 @@ export interface HudSnapshot {
   comboStreak: number;
   comboTimerRatio: number;
   specialOrder: SpecialOrderHudSnapshot | null;
+  nearestAssembly: AssemblySlots | null;
   compass: CompassTargetSnapshot | null;
   gamepadConnected: boolean;
   meatStock: number;

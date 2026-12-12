@@ -1,3 +1,11 @@
+import { GAME_CONFIG } from '../config/gameConfig';
+import {
+  canPlayDinoVocalization,
+  computeDinoVocalizationPitch,
+  createVocalCooldownTracker,
+  recordDinoVocalization,
+  type DinoVocalSpecies,
+} from '../domain/atmosphereAndAudioLogic';
 import { AUDIO_BASE64 } from '../generated/audioData';
 
 type SoundKey = keyof typeof AUDIO_BASE64;
@@ -6,6 +14,8 @@ export type MusicMood =
   | 'MENU'
   | 'OVERWORLD'
   | 'URGENT'
+  | 'DANGER'
+  | 'EXTINCTION'
   | 'MAGMA_SANCTUARY'
   | 'SUN_TEMPLE'
   | 'CRYSTAL_CAVERN';
@@ -17,6 +27,9 @@ interface MoodPattern {
   leadWave: OscillatorType;
   leadGain: number;
   bassGain: number;
+  staccato?: number;
+  marimba?: boolean;
+  echoScreech?: boolean;
 }
 
 const MOOD_PATTERNS: Record<MusicMood, MoodPattern> = {
@@ -29,12 +42,13 @@ const MOOD_PATTERNS: Record<MusicMood, MoodPattern> = {
     bassGain: 0.13,
   },
   OVERWORLD: {
-    stepSec: 0.23,
+    stepSec: 0.26, // ~115 BPM upbeat prehistoric marimba + percussive bass
     melody: [659.25, 783.99, 880.0, 783.99, 659.25, 587.33, 523.25, 587.33, 659.25, 783.99, 1046.5, 880.0, 783.99, 659.25, 587.33, 392.0],
-    bass: [130.81, 130.81, 196.0, 196.0, 110.0, 110.0, 164.81, 164.81, 174.61, 174.61, 130.81, 130.81, 196.0, 196.0, 146.83, 196.0],
+    bass: [130.81, 0, 196.0, 130.81, 110.0, 0, 164.81, 110.0, 174.61, 0, 130.81, 174.61, 196.0, 146.83, 196.0, 0],
     leadWave: 'triangle',
-    leadGain: 0.14,
-    bassGain: 0.14,
+    leadGain: 0.15,
+    bassGain: 0.15,
+    marimba: true,
   },
   URGENT: {
     stepSec: 0.165,
@@ -43,6 +57,24 @@ const MOOD_PATTERNS: Record<MusicMood, MoodPattern> = {
     leadWave: 'sawtooth',
     leadGain: 0.065,
     bassGain: 0.16,
+  },
+  DANGER: {
+    stepSec: GAME_CONFIG.atmosphere.pterodactylDanger.musicStepSec, // ~155 BPM tense minor staccato ostinato
+    melody: [440.0, 523.25, 622.25, 523.25, 440.0, 659.25, 622.25, 523.25, 415.3, 523.25, 622.25, 698.46, 659.25, 587.33, 523.25, 415.3],
+    bass: [110.0, 220.0, 110.0, 220.0, 116.54, 233.08, 110.0, 220.0, 103.83, 207.65, 103.83, 207.65, 98.0, 196.0, 110.0, 164.81],
+    leadWave: 'sawtooth',
+    leadGain: 0.075,
+    bassGain: 0.17,
+    staccato: 0.48,
+    echoScreech: true,
+  },
+  EXTINCTION: {
+    stepSec: GAME_CONFIG.extinction.musicStepSec,
+    melody: [587.33, 880.0, 622.25, 932.33, 587.33, 880.0, 698.46, 1046.5, 587.33, 880.0, 622.25, 932.33, 880.0, 783.99, 698.46, 622.25],
+    bass: [73.42, 146.83, 73.42, 146.83, 77.78, 155.56, 73.42, 146.83, 65.41, 130.81, 73.42, 146.83, 87.31, 174.61, 82.41, 164.81],
+    leadWave: 'sawtooth',
+    leadGain: 0.08,
+    bassGain: 0.19,
   },
   MAGMA_SANCTUARY: {
     stepSec: 0.27,
@@ -93,6 +125,10 @@ class HybridAudioSystem {
   private musicTimerId: number | null = null;
   private readonly buffers = new Map<SoundKey, AudioBuffer>();
   private preloadStarted = false;
+  private vocalCooldowns = createVocalCooldownTracker();
+  private noiseBuffer: AudioBuffer | null = null;
+  private extinctionAlarmTimerId: number | null = null;
+  private extinctionActiveNodes: { stop: (when?: number) => void }[] = [];
 
   unlock(): void {
     if (typeof window === 'undefined') {
@@ -160,35 +196,66 @@ class HybridAudioSystem {
       if (melFreq > 0) {
         const osc = ctx.createOscillator();
         const g = ctx.createGain();
+        const noteDur = pattern.stepSec * (pattern.staccato ?? (pattern.marimba ? 0.58 : 0.85));
         osc.type = pattern.leadWave;
         osc.frequency.setValueAtTime(melFreq, noteTime);
         g.gain.setValueAtTime(0.001, noteTime);
-        g.gain.linearRampToValueAtTime(pattern.leadGain, noteTime + 0.018);
-        g.gain.exponentialRampToValueAtTime(
-          0.001,
-          noteTime + pattern.stepSec * 0.85,
-        );
+        g.gain.linearRampToValueAtTime(pattern.leadGain, noteTime + 0.012);
+        g.gain.exponentialRampToValueAtTime(0.001, noteTime + noteDur);
         osc.connect(g);
         g.connect(bus);
         osc.start(noteTime);
-        osc.stop(noteTime + pattern.stepSec * 0.9);
+        osc.stop(noteTime + noteDur + 0.02);
+
+        if (pattern.marimba) {
+          const over = ctx.createOscillator();
+          const og = ctx.createGain();
+          over.type = 'sine';
+          over.frequency.setValueAtTime(melFreq * 2, noteTime);
+          og.gain.setValueAtTime(0.001, noteTime);
+          og.gain.linearRampToValueAtTime(pattern.leadGain * 0.28, noteTime + 0.006);
+          og.gain.exponentialRampToValueAtTime(0.001, noteTime + noteDur * 0.45);
+          over.connect(og);
+          og.connect(bus);
+          over.start(noteTime);
+          over.stop(noteTime + noteDur * 0.5);
+        }
       }
 
       if (bassFreq > 0) {
         const bOsc = ctx.createOscillator();
         const bg = ctx.createGain();
+        const bassDur = pattern.stepSec * (pattern.staccato ? 0.52 : 0.78);
         bOsc.type = 'sine';
-        bOsc.frequency.setValueAtTime(bassFreq, noteTime);
+        bOsc.frequency.setValueAtTime(bassFreq * 1.18, noteTime);
+        bOsc.frequency.exponentialRampToValueAtTime(bassFreq, noteTime + 0.028);
         bg.gain.setValueAtTime(0.001, noteTime);
-        bg.gain.linearRampToValueAtTime(pattern.bassGain, noteTime + 0.015);
-        bg.gain.exponentialRampToValueAtTime(
-          0.001,
-          noteTime + pattern.stepSec * 0.9,
-        );
+        bg.gain.linearRampToValueAtTime(pattern.bassGain, noteTime + 0.012);
+        bg.gain.exponentialRampToValueAtTime(0.001, noteTime + bassDur);
         bOsc.connect(bg);
         bg.connect(bus);
         bOsc.start(noteTime);
-        bOsc.stop(noteTime + pattern.stepSec * 0.95);
+        bOsc.stop(noteTime + bassDur + 0.02);
+      }
+
+      if (pattern.echoScreech && idx === 15) {
+        const echoOsc = ctx.createOscillator();
+        const echoFilter = ctx.createBiquadFilter();
+        const echoGain = ctx.createGain();
+        echoOsc.type = 'sawtooth';
+        echoOsc.frequency.setValueAtTime(1620, noteTime);
+        echoOsc.frequency.exponentialRampToValueAtTime(840, noteTime + 0.24);
+        echoFilter.type = 'bandpass';
+        echoFilter.frequency.setValueAtTime(1400, noteTime);
+        echoFilter.Q.setValueAtTime(2.4, noteTime);
+        echoGain.gain.setValueAtTime(0.001, noteTime);
+        echoGain.gain.linearRampToValueAtTime(0.042, noteTime + 0.03);
+        echoGain.gain.exponentialRampToValueAtTime(0.001, noteTime + 0.26);
+        echoOsc.connect(echoFilter);
+        echoFilter.connect(echoGain);
+        echoGain.connect(bus);
+        echoOsc.start(noteTime);
+        echoOsc.stop(noteTime + 0.28);
       }
 
       this.musicNextNoteTime += pattern.stepSec;
@@ -256,7 +323,7 @@ class HybridAudioSystem {
   setMusicContext(mood: MusicMood): void {
     if (this.musicMood === mood) return;
     this.musicMood = mood;
-    this.musicStep = 0;
+    this.musicStep = this.musicStep % 16;
   }
 
   setMusicPaused(paused: boolean): void {
@@ -401,6 +468,329 @@ class HybridAudioSystem {
 
   playUiClick(): void {
     this.playBufferOrFallback('ui_click', (c) => this.synthSweep(c, 640, 880, 0.06, 0.1));
+  }
+
+  resetVocalizationCooldowns(): void {
+    this.vocalCooldowns = createVocalCooldownTracker();
+  }
+
+  /**
+   * Synthesizes a procedural species-distinct dinosaur vocalization using Web Audio API.
+   */
+  playDinoVocalization(
+    species: DinoVocalSpecies,
+    dinoKey: string = species,
+    bypassCooldown = false,
+  ): boolean {
+    if (this.muted || this.sfxVolume <= 0.005 || typeof window === 'undefined') {
+      return false;
+    }
+    const nowMs = performance.now();
+    if (!canPlayDinoVocalization(this.vocalCooldowns, dinoKey, nowMs, bypassCooldown)) {
+      return false;
+    }
+
+    this.unlock();
+    const ctx = this.ctx;
+    if (!ctx) return false;
+
+    recordDinoVocalization(this.vocalCooldowns, dinoKey, nowMs);
+    const pitch = computeDinoVocalizationPitch(species, Math.random());
+    const outBus = this.sfxGain ?? ctx.destination;
+
+    switch (species) {
+      case 'VELOCIRAPTOR':
+        this.synthVelociraptorCall(ctx, outBus, pitch);
+        break;
+      case 'TRICERATOPS':
+        this.synthTriceratopsBellow(ctx, outBus, pitch);
+        break;
+      case 'PYRORAPTOR':
+        this.synthPyroraptorGrowl(ctx, outBus, pitch);
+        break;
+      case 'PTERODACTYL':
+        this.synthPterodactylScreech(ctx, outBus, pitch);
+        break;
+      case 'MINI_DINO':
+        this.synthMiniDinoChirp(ctx, outBus, pitch);
+        break;
+    }
+    return true;
+  }
+
+  /**
+   * Starts the synchronized 1Hz apocalyptic planetary siren + sub-bass countdown hit.
+   */
+  startExtinctionAlarm(): void {
+    if (typeof window === 'undefined' || this.extinctionAlarmTimerId !== null) {
+      return;
+    }
+    this.playExtinctionAlarm();
+    const intervalMs = Math.round(GAME_CONFIG.extinction.alarmIntervalSeconds * 1000);
+    this.extinctionAlarmTimerId = window.setInterval(() => {
+      this.playExtinctionAlarm();
+    }, intervalMs);
+  }
+
+  /**
+   * Immediately halts the extinction alarm interval and active siren oscillators.
+   */
+  stopExtinctionAlarm(): void {
+    if (typeof window !== 'undefined' && this.extinctionAlarmTimerId !== null) {
+      window.clearInterval(this.extinctionAlarmTimerId);
+      this.extinctionAlarmTimerId = null;
+    }
+    for (const node of this.extinctionActiveNodes) {
+      try {
+        node.stop();
+      } catch {
+        // Already stopped
+      }
+    }
+    this.extinctionActiveNodes = [];
+  }
+
+  /**
+   * Synthesizes a cyclic detuned dual-sawtooth siren sweep + sub-bass impact pulse.
+   */
+  playExtinctionAlarm(): void {
+    if (
+      this.muted ||
+      this.musicPaused ||
+      this.sfxVolume <= 0.005 ||
+      typeof window === 'undefined'
+    ) {
+      return;
+    }
+    this.unlock();
+    const ctx = this.ctx;
+    if (!ctx) return;
+
+    const bus = this.sfxGain ?? ctx.destination;
+    const now = ctx.currentTime;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(1750, now);
+    filter.Q.setValueAtTime(2.5, now);
+    filter.connect(bus);
+
+    // Detuned dual sawtooth planetary klaxon sweep (high -> low -> high)
+    const detunes = [-14, 14];
+    const dur = 0.86;
+    const sirenGain = ctx.createGain();
+    sirenGain.gain.setValueAtTime(0.001, now);
+    sirenGain.gain.linearRampToValueAtTime(0.09, now + 0.04);
+    sirenGain.gain.linearRampToValueAtTime(0.075, now + 0.45);
+    sirenGain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    sirenGain.connect(filter);
+
+    const activeBatch: { stop: (when?: number) => void }[] = [];
+    for (const detuneCents of detunes) {
+      const osc = ctx.createOscillator();
+      osc.type = 'sawtooth';
+      osc.detune.setValueAtTime(detuneCents, now);
+      osc.frequency.setValueAtTime(880, now);
+      osc.frequency.exponentialRampToValueAtTime(440, now + 0.44);
+      osc.frequency.exponentialRampToValueAtTime(840, now + dur);
+      osc.connect(sirenGain);
+      osc.start(now);
+      osc.stop(now + dur + 0.02);
+      activeBatch.push(osc);
+    }
+
+    // Deep sub-bass impact hit synced to each second of the countdown
+    const subOsc = ctx.createOscillator();
+    const subGain = ctx.createGain();
+    subOsc.type = 'triangle';
+    subOsc.frequency.setValueAtTime(76, now);
+    subOsc.frequency.exponentialRampToValueAtTime(30, now + 0.34);
+    subGain.gain.setValueAtTime(0.001, now);
+    subGain.gain.linearRampToValueAtTime(0.24, now + 0.015);
+    subGain.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
+    subOsc.connect(subGain);
+    subGain.connect(bus);
+    subOsc.start(now);
+    subOsc.stop(now + 0.38);
+    activeBatch.push(subOsc);
+
+    this.extinctionActiveNodes = activeBatch;
+  }
+
+  private getOrCreateNoiseBuffer(ctx: AudioContext): AudioBuffer {
+    if (this.noiseBuffer && this.noiseBuffer.sampleRate === ctx.sampleRate) {
+      return this.noiseBuffer;
+    }
+    const len = Math.floor(ctx.sampleRate * 0.45);
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      data[i] = Math.random() * 2 - 1;
+    }
+    this.noiseBuffer = buf;
+    return buf;
+  }
+
+  private synthVelociraptorCall(ctx: AudioContext, bus: AudioNode, pitch: number): void {
+    const now = ctx.currentTime;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(1350 * pitch, now);
+    filter.Q.setValueAtTime(2.6, now);
+    filter.connect(bus);
+
+    const chirps: [number, number, number, number][] = [
+      [0, 560 * pitch, 980 * pitch, 0.085],
+      [0.1, 680 * pitch, 420 * pitch, 0.11],
+    ];
+    for (const [offset, f0, f1, dur] of chirps) {
+      const t = now + offset;
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(f0, t);
+      osc.frequency.exponentialRampToValueAtTime(Math.max(80, f1), t + dur);
+      g.gain.setValueAtTime(0.001, t);
+      g.gain.linearRampToValueAtTime(0.13, t + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+      osc.connect(g);
+      g.connect(filter);
+      osc.start(t);
+      osc.stop(t + dur + 0.02);
+    }
+  }
+
+  private synthTriceratopsBellow(ctx: AudioContext, bus: AudioNode, pitch: number): void {
+    const now = ctx.currentTime;
+    const dur = 0.38;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(480 * pitch, now);
+    filter.frequency.exponentialRampToValueAtTime(180 * pitch, now + dur);
+    filter.Q.setValueAtTime(3.2, now);
+    filter.connect(bus);
+
+    const oscA = ctx.createOscillator();
+    const oscB = ctx.createOscillator();
+    const g = ctx.createGain();
+
+    oscA.type = 'sawtooth';
+    oscA.frequency.setValueAtTime(155 * pitch, now);
+    oscA.frequency.exponentialRampToValueAtTime(92 * pitch, now + dur);
+
+    oscB.type = 'triangle';
+    oscB.frequency.setValueAtTime(78 * pitch, now);
+    oscB.frequency.exponentialRampToValueAtTime(52 * pitch, now + dur);
+
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.18, now + 0.045);
+    g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+
+    oscA.connect(g);
+    oscB.connect(g);
+    g.connect(filter);
+    oscA.start(now);
+    oscB.start(now);
+    oscA.stop(now + dur + 0.02);
+    oscB.stop(now + dur + 0.02);
+  }
+
+  private synthPyroraptorGrowl(ctx: AudioContext, bus: AudioNode, pitch: number): void {
+    const now = ctx.currentTime;
+    const dur = 0.3;
+
+    // Low snarl oscillator
+    const osc = ctx.createOscillator();
+    const oscFilter = ctx.createBiquadFilter();
+    const oscGain = ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(220 * pitch, now);
+    osc.frequency.exponentialRampToValueAtTime(125 * pitch, now + dur);
+    oscFilter.type = 'lowpass';
+    oscFilter.frequency.setValueAtTime(640 * pitch, now);
+    oscGain.gain.setValueAtTime(0.001, now);
+    oscGain.gain.linearRampToValueAtTime(0.13, now + 0.025);
+    oscGain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    osc.connect(oscFilter);
+    oscFilter.connect(oscGain);
+    oscGain.connect(bus);
+    osc.start(now);
+    osc.stop(now + dur + 0.02);
+
+    // Fiery filtered hiss burst
+    const noise = ctx.createBufferSource();
+    noise.buffer = this.getOrCreateNoiseBuffer(ctx);
+    const noiseFilter = ctx.createBiquadFilter();
+    noiseFilter.type = 'bandpass';
+    noiseFilter.frequency.setValueAtTime(1850 * pitch, now);
+    noiseFilter.Q.setValueAtTime(1.8, now);
+    const noiseGain = ctx.createGain();
+    noiseGain.gain.setValueAtTime(0.001, now);
+    noiseGain.gain.linearRampToValueAtTime(0.09, now + 0.03);
+    noiseGain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    noise.connect(noiseFilter);
+    noiseFilter.connect(noiseGain);
+    noiseGain.connect(bus);
+    noise.start(now);
+    noise.stop(now + dur);
+  }
+
+  private synthPterodactylScreech(ctx: AudioContext, bus: AudioNode, pitch: number): void {
+    const now = ctx.currentTime;
+    const dur = 0.34;
+    const osc = ctx.createOscillator();
+    const lfo = ctx.createOscillator();
+    const lfoGain = ctx.createGain();
+    const filter = ctx.createBiquadFilter();
+    const gain = ctx.createGain();
+
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(1180 * pitch, now);
+    osc.frequency.exponentialRampToValueAtTime(620 * pitch, now + dur);
+
+    lfo.type = 'sine';
+    lfo.frequency.setValueAtTime(28, now);
+    lfoGain.gain.setValueAtTime(55 * pitch, now);
+    lfo.connect(lfoGain);
+    lfoGain.connect(osc.frequency);
+
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(1600 * pitch, now);
+    filter.Q.setValueAtTime(2.0, now);
+
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.14, now + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+
+    osc.connect(filter);
+    filter.connect(gain);
+    gain.connect(bus);
+    osc.start(now);
+    lfo.start(now);
+    osc.stop(now + dur + 0.02);
+    lfo.stop(now + dur + 0.02);
+  }
+
+  private synthMiniDinoChirp(ctx: AudioContext, bus: AudioNode, pitch: number): void {
+    const now = ctx.currentTime;
+    const notes: [number, number, number][] = [
+      [0, 680 * pitch, 980 * pitch],
+      [0.085, 760 * pitch, 1140 * pitch],
+    ];
+    for (const [offset, f0, f1] of notes) {
+      const t = now + offset;
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(f0, t);
+      osc.frequency.exponentialRampToValueAtTime(f1, t + 0.075);
+      g.gain.setValueAtTime(0.001, t);
+      g.gain.linearRampToValueAtTime(0.14, t + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.08);
+      osc.connect(g);
+      g.connect(bus);
+      osc.start(t);
+      osc.stop(t + 0.095);
+    }
   }
 }
 

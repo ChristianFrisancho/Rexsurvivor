@@ -546,6 +546,7 @@ export class ExteriorManager3D {
     const rig = this.factory.createMiniDinoRig();
     rig.root.position.set(wx, 0, wz);
     this.scene.add(rig.root);
+    audioSystem.playDinoVocalization('MINI_DINO', 'mini_dino');
     this.miniDinos.push({
       rig,
       wx,

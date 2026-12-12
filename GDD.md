@@ -69,7 +69,7 @@ Seamless 4-quadrant 3D arena with zero loading screens:
   - **Triceratops (Blue):** `2.2x` chopping speed + **Embestida** (`F`, heavy `210`-impulse boulder slam + pterodactyl repel).
   - **Pyroraptor (Red):** **Cono de Fuego** (`F`, cooks targeted comales instantly or ignites ground if aimed off-comal).
 - **Chef Hat & Dinobot AI (1P Mode):** Throwing the hat (`Q` / `Shift`, `0.45s` arc, `1.5s` cooldown) glides the camera smoothly to the partner dino and immediately switches AI <-> Human control.
-- **Pterodactyl Raids:** Trigger every `28s` above `30%` laser charge with HUD warning (`"¡AVISTAMIENTO DE PTERODÁCTILO!"`) and off-screen arrow indicator; swoops for tacos or loose ingredients unless repelled by an ability.
+- **Pterodactyl Raids:** Three pterodactyls arrive every `28s` above `30%` laser charge with a HUD warning (`"¡AVISTAMIENTO DE PTERODÁCTILO!"`) and off-screen arrow indicator; they swoop for tacos or loose ingredients unless repelled by an ability.
 
 ## 5. Controls & Game Modes
 
@@ -86,3 +86,20 @@ Seamless 4-quadrant 3D arena with zero loading screens:
 - **Amazon API Gateway (HTTP API):** Exposes CORS-enabled `POST /scores`, `GET /leaderboard`, and `GET /recipe`.
 - **AWS Lambda (Node.js 22):** Validates submissions, reads/writes DynamoDB, and optionally queries Amazon Bedrock for creative prehistoric taco names.
 - **Amazon DynamoDB:** Table `RexSurvivorScores` (`id` partition key, `timeRemaining` sort key, `LeaderboardIndex` GSI).
+
+## 7. Procedural Dinosaur Audio, Danger Atmosphere, HUD Recipes & Extinction Event
+
+All enhancements below preserve the zero-new-external-assets policy (pure Web Audio API synthesis in `src/systems/AudioSystem.ts`, Three.js camera/lighting feedback in `src/game3d/GameApp3D.ts`, and pooled DOM/CSS HUD layers in `src/ui/HudOverlay.ts` & `src/ui/styles.css`):
+
+1. **Procedural Dinosaur Vocalizations (`AudioSystem.ts` + `GAME_CONFIG.audio.dinoVocalizations`):**
+   - Synthesizes species-distinct vocalizations exclusively via Web Audio API oscillators, pitch envelopes, and noise shaping: agile barks/chirps (`VELOCIRAPTOR`, base pitch `1.15`), deep horn bellows (`TRICERATOPS`, base pitch `0.78`), fiery hisses/growls (`PYRORAPTOR`, base pitch `1.0`), sharp aerial screeches (`PTERODACTYL`, base pitch `1.35`), and helper chirps (`MINI_DINO`, base pitch `1.55`).
+   - Enforces a `1.6s` global cooldown, `3.2s` per-dino cooldown, `9s–16s` ambient idle intervals, and `±14%` pitch randomization (`pitchVariationRatio: 0.14`) so calls remain expressive without audio fatigue.
+2. **Dynamic Pterodactyl Danger Atmosphere (`HudOverlay.ts` + `AudioSystem.ts` + `HazardsManager3D.ts` + `GAME_CONFIG.atmosphere.pterodactylDanger`):**
+   - While at least one Pterodactyl is actively raiding the arena, a non-blocking crimson DOM screen-tint overlay (`#ff2222`) smoothly fades toward `targetAlpha: 0.16` (with subtle `±0.025` oscillation) at `transitionSpeed: 2.5`/s, and threatened food/stations display a blinking `⚠️ ¡OBJETIVO!` / danger indicator.
+   - Concurrently, the adaptive Web Audio sequencer transitions seamlessly without cuts from `OVERWORLD` (~115 BPM marimba & percussive bass) to `DANGER` (`musicStepSec: 0.193`, ~155 BPM minor staccato ostinato with distant pterodactyl screech echoes), returning smoothly once repelled or escaped.
+3. **HUD Recipe Visibility & Diegetic Assembly Badges (`HudOverlay.ts` + `KitchenManager3D.ts` + `styles.css`):**
+   - Compact top-left Recipe Quick-Reference card (`< 4%` of `1280x720` screen area) displaying *Taco Clásico* (`+15%`) and *Taco Súper Picante* (`+25%`) with real-time ingredient highlighting (green `✓` checks for carried/placed items and a pulsing indicator on the next missing ingredient).
+   - Minimalist diegetic slot badges (`🫓`, `🥩`, `🌶️`, `🌶️`) and golden ready-taco glow directly above the 2 Assembly Tables.
+4. **Final 10-Second Extinction Event (`GameApp3D.ts` + `HudOverlay.ts` + `AudioSystem.ts` + `GAME_CONFIG.extinction`):**
+   - Activates in Mission mode when `timeRemaining <= EXTINCTION_THRESHOLD_SECONDS` (`10s`), overriding Level 1 Pterodactyl tint.
+   - Drives an intense `#cc0000` pulsing danger overlay (`baseAlpha: 0.30` oscillating up to `pulseMaxAlpha: 0.40` every second), `startExtinctionAlarm()` / `stopExtinctionAlarm()` (detuned dual-sawtooth planetary siren + 1 Hz sub-bass countdown thump) paired with `EXTINCTION` music (`musicStepSec: 0.125`), falling ash/ember particles, progressive Three.js camera micro-tremor (`computeExtinctionShakeIntensity`), and urgent timer pulse, cleanly halted on `END` or `MENU`.

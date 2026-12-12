@@ -3,6 +3,10 @@ import {
   getDinoAbilityLabel,
   getDinoSpanishLabel,
 } from '../config/gameConfig';
+import {
+  computeNextAtmosphereOverlayState,
+  isExtinctionWindowActive,
+} from '../domain/atmosphereAndAudioLogic';
 import { validateScoreSubmission } from '../domain/leaderboardValidation';
 import type { ProjectedLabel } from '../game3d/KitchenManager3D';
 import { getItemSpanishLabel } from '../game3d/itemLabels';
@@ -42,6 +46,7 @@ export interface HudCallbacks {
 interface PooledTagEl {
   root: HTMLDivElement;
   text: HTMLSpanElement;
+  iconsRow: HTMLDivElement;
   bar: HTMLDivElement;
   fill: HTMLDivElement;
   lastText: string;
@@ -50,6 +55,8 @@ interface PooledTagEl {
   lastSy: number;
   lastProg: string;
   lastProgColor: string;
+  lastIconsKey: string;
+  lastFlagsKey: string;
 }
 
 export class HudOverlay {
@@ -69,9 +76,17 @@ export class HudOverlay {
   private readonly diffBtns = new Map<DifficultyLevel, HTMLButtonElement>();
 
   // Playing HUD elements
+  private atmosphereOverlay!: HTMLDivElement;
+  private atmosphereAlpha = 0;
   private worldLayer!: HTMLDivElement;
   private floatingLayer!: HTMLDivElement;
   private arrowsLayer!: HTMLDivElement;
+  private recipesCard!: HTMLDivElement;
+  private recipeClassicRow!: HTMLDivElement;
+  private recipeSpicyRow!: HTMLDivElement;
+  private classicChips: HTMLSpanElement[] = [];
+  private spicyChips: HTMLSpanElement[] = [];
+  private recipesCollapsed = false;
   private stockText!: HTMLSpanElement;
   private progressText!: HTMLSpanElement;
   private camBtn!: HTMLButtonElement;
@@ -169,6 +184,7 @@ export class HudOverlay {
     this.playLayer.style.display = 'none';
     this.pauseLayer.style.display = 'none';
     this.endLayer.style.display = 'none';
+    this.resetAtmosphereOverlay();
     this.clearProjectedTags();
 
     void fetchPrehistoricRecipeName().then((name) => {
@@ -182,6 +198,35 @@ export class HudOverlay {
     this.pauseLayer.style.display = 'none';
     this.endLayer.style.display = 'none';
     this.lastLaser = 0;
+    this.resetAtmosphereOverlay();
+  }
+
+  resetAtmosphereOverlay(): void {
+    this.atmosphereAlpha = 0;
+    if (this.atmosphereOverlay) {
+      this.atmosphereOverlay.style.opacity = '0';
+    }
+  }
+
+  updateAtmosphereOverlay(
+    dt: number,
+    totalTimeSec: number,
+    opts: { isPterodactylDanger: boolean; isExtinction: boolean },
+  ): void {
+    if (!this.atmosphereOverlay) return;
+    const next = computeNextAtmosphereOverlayState(
+      this.atmosphereAlpha,
+      dt,
+      totalTimeSec,
+      opts,
+    );
+    this.atmosphereAlpha = next.alpha;
+    if (next.alpha <= 0.001) {
+      this.atmosphereOverlay.style.opacity = '0';
+      return;
+    }
+    this.atmosphereOverlay.style.backgroundColor = next.colorHex;
+    this.atmosphereOverlay.style.opacity = String(next.alpha);
   }
 
   showPause(opts: {
@@ -218,6 +263,7 @@ export class HudOverlay {
     this.playLayer.style.display = 'none';
     this.pauseLayer.style.display = 'none';
     this.endLayer.style.display = 'flex';
+    this.resetAtmosphereOverlay();
     this.clearProjectedTags();
 
     this.endTitle.textContent = payload.victory
@@ -306,7 +352,7 @@ export class HudOverlay {
 
     if (snapshot.playStyle === 'FREE_ROAM') {
       this.timerEl.textContent = '∞ MUNDO LIBRE';
-      this.timerEl.classList.remove('urgent');
+      this.timerEl.classList.remove('urgent', 'extinction');
       this.timerEl.classList.add('free-roam');
     } else {
       const secs = Math.max(0, Math.ceil(snapshot.timeRemaining));
@@ -314,7 +360,12 @@ export class HudOverlay {
       const rem = secs % 60;
       this.timerEl.textContent = `☄️ ${String(mins).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
       this.timerEl.classList.remove('free-roam');
-      this.timerEl.classList.toggle('urgent', secs <= GAME_CONFIG.timers.meteorUrgentThresholdSeconds);
+      const isExtinction = isExtinctionWindowActive(snapshot.playStyle, snapshot.timeRemaining);
+      this.timerEl.classList.toggle('extinction', isExtinction);
+      this.timerEl.classList.toggle(
+        'urgent',
+        !isExtinction && secs <= GAME_CONFIG.timers.meteorUrgentThresholdSeconds,
+      );
     }
 
     const mini =
@@ -328,7 +379,13 @@ export class HudOverlay {
     this.progressText.textContent = `🌍 ${snapshot.worldsConquered}/${snapshot.worldsTotal} · 🦴 ${snapshot.relicsCollected}/${snapshot.relicsTotal}`;
     this.camBtn.textContent = `🎥 ${this.getCameraSpanishName(snapshot.cameraMode)} [C]`;
 
-    // Special Order + Combo Bar
+    // Special Order + Combo Bar + Recipe Highlight + Real-Time Ingredient Assistance
+    const activeOrderType = snapshot.specialOrder?.requiredType ?? null;
+    this.recipeClassicRow.classList.toggle('active-order', activeOrderType === 'TACO_CLASSIC');
+    this.recipeSpicyRow.classList.toggle('active-order', activeOrderType === 'TACO_SPICY');
+    this.recipesCard.style.display = snapshot.activeRealm === 'OVERWORLD' ? 'block' : 'none';
+    this.updateRecipeAssistance(snapshot);
+
     if (snapshot.specialOrder || snapshot.comboStreak >= 2) {
       this.orderBar.style.display = 'flex';
       if (snapshot.specialOrder) {
@@ -492,7 +549,15 @@ export class HudOverlay {
       if (rx !== el.lastSx || ry !== el.lastSy) {
         el.lastSx = rx;
         el.lastSy = ry;
+        el.root.style.setProperty('--tx', `${rx}px`);
+        el.root.style.setProperty('--ty', `${ry}px`);
         el.root.style.transform = `translate3d(${rx}px, ${ry}px, 0) translate(-50%, -100%)`;
+      }
+      const flagsKey = `${item.isGoldReady ? '1' : '0'}:${item.isThreatened ? '1' : '0'}`;
+      if (flagsKey !== el.lastFlagsKey) {
+        el.lastFlagsKey = flagsKey;
+        el.root.classList.toggle('gold-ready', Boolean(item.isGoldReady));
+        el.root.classList.toggle('threatened', Boolean(item.isThreatened));
       }
       if (item.text !== el.lastText) {
         el.lastText = item.text;
@@ -501,6 +566,26 @@ export class HudOverlay {
       if (item.color !== el.lastColor) {
         el.lastColor = item.color;
         el.text.style.color = item.color;
+      }
+
+      if (item.assemblyBadges && item.assemblyBadges.length > 0) {
+        const iconsKey = item.assemblyBadges
+          .map((b) => `${b.icon}${b.filled ? '1' : '0'}`)
+          .join('|');
+        if (el.iconsRow.style.display !== 'flex') {
+          el.iconsRow.style.display = 'flex';
+        }
+        if (iconsKey !== el.lastIconsKey) {
+          el.lastIconsKey = iconsKey;
+          el.iconsRow.innerHTML = item.assemblyBadges
+            .map(
+              (b) =>
+                `<span class="rex-tag-slot ${b.filled ? 'filled' : ''}">${b.icon}${b.filled ? '✓' : ''}</span>`,
+            )
+            .join('');
+        }
+      } else if (el.iconsRow.style.display !== 'none') {
+        el.iconsRow.style.display = 'none';
       }
 
       if (item.progress !== undefined) {
@@ -646,17 +731,20 @@ export class HudOverlay {
     const root = document.createElement('div');
     root.className = 'rex-world-tag';
     const text = document.createElement('span');
+    const iconsRow = document.createElement('div');
+    iconsRow.className = 'rex-tag-icons';
+    iconsRow.style.display = 'none';
     const bar = document.createElement('div');
     bar.className = 'rex-tag-bar';
     const fill = document.createElement('div');
     fill.className = 'rex-tag-bar-fill';
     bar.appendChild(fill);
-    root.appendChild(text);
-    root.appendChild(bar);
+    root.append(text, iconsRow, bar);
     this.worldLayer.appendChild(root);
     const entry: PooledTagEl = {
       root,
       text,
+      iconsRow,
       bar,
       fill,
       lastText: '',
@@ -665,9 +753,57 @@ export class HudOverlay {
       lastSy: -9999,
       lastProg: '',
       lastProgColor: '',
+      lastIconsKey: '',
+      lastFlagsKey: '',
     };
     this.tagPool.push(entry);
     return entry;
+  }
+
+  private updateRecipeAssistance(snapshot: HudSnapshot): void {
+    const activeDino =
+      snapshot.mode === '1P'
+        ? snapshot.dinos.find((d) => d.hasHat) ?? snapshot.dinos[0]
+        : snapshot.dinos[0];
+    const carried = activeDino?.carriedItem ?? null;
+    const asm = snapshot.nearestAssembly;
+
+    const hasTortilla = Boolean(asm?.hasTortilla || carried?.type === 'TORTILLA');
+    const hasCookedMeat = Boolean(
+      asm?.hasCookedMeat || (carried?.type === 'MEAT' && carried.state === 'COOKED'),
+    );
+    const holdingChoppedChili =
+      carried?.type === 'CHILI' && carried.state === 'CHOPPED';
+    const chiliesCount = (asm?.choppedChilies ?? 0) + (holdingChoppedChili ? 1 : 0);
+
+    const applyRowState = (
+      chips: HTMLSpanElement[],
+      labels: [string, string, string],
+      readyFlags: [boolean, boolean, boolean],
+    ) => {
+      let nextMarked = false;
+      for (let i = 0; i < 3; i++) {
+        const chip = chips[i];
+        if (!chip) continue;
+        const ready = readyFlags[i];
+        const isNext = !ready && !nextMarked;
+        if (isNext) nextMarked = true;
+        chip.classList.toggle('ready', ready);
+        chip.classList.toggle('next-step', isNext);
+        chip.textContent = ready ? `${labels[i]}✓` : labels[i];
+      }
+    };
+
+    applyRowState(
+      this.classicChips,
+      ['🫓Tortilla', '🥩Carne', '1×🌶️'],
+      [hasTortilla, hasCookedMeat, chiliesCount >= 1],
+    );
+    applyRowState(
+      this.spicyChips,
+      ['🫓Tortilla', '🥩Carne', '2×🌶️'],
+      [hasTortilla, hasCookedMeat, chiliesCount >= 2],
+    );
   }
 
   private updateDinoCard(idx: number, dino: DinoHudSnapshot, mode: GameMode): void {
@@ -832,6 +968,9 @@ export class HudOverlay {
     this.playLayer = document.createElement('div');
     this.playLayer.className = 'rex-hud-root';
 
+    this.atmosphereOverlay = document.createElement('div');
+    this.atmosphereOverlay.className = 'rex-atmosphere-overlay';
+
     this.worldLayer = document.createElement('div');
     this.worldLayer.className = 'rex-world-layer';
     this.floatingLayer = document.createElement('div');
@@ -929,6 +1068,83 @@ export class HudOverlay {
     this.alertEl = document.createElement('div');
     this.alertEl.className = 'rex-alert-banner';
 
+    // Top-left Recipe Quick-Reference Card
+    this.recipesCard = document.createElement('div');
+    this.recipesCard.className = 'rex-recipes-card';
+
+    const recHead = document.createElement('div');
+    recHead.className = 'rex-recipes-header';
+    const recTitle = document.createElement('span');
+    recTitle.textContent = '📖 RECETAS LÁSER';
+    const recToggle = document.createElement('button');
+    recToggle.className = 'rex-recipes-toggle';
+    recToggle.textContent = '▾';
+    recToggle.title = 'Mostrar u ocultar recetas';
+    recToggle.onclick = () => {
+      audioSystem.playUiClick();
+      this.recipesCollapsed = !this.recipesCollapsed;
+      this.recipesCard.classList.toggle('collapsed', this.recipesCollapsed);
+      recToggle.textContent = this.recipesCollapsed ? '▸' : '▾';
+    };
+    recHead.append(recTitle, recToggle);
+
+    const recBody = document.createElement('div');
+    recBody.className = 'rex-recipes-body';
+
+    const makeRecipeRow = (
+      name: string,
+      charge: number,
+      chipLabels: string[],
+    ): { row: HTMLDivElement; chips: HTMLSpanElement[] } => {
+      const row = document.createElement('div');
+      row.className = 'rex-recipe-row';
+      const top = document.createElement('div');
+      top.className = 'rex-recipe-top';
+      const nameSpan = document.createElement('span');
+      nameSpan.textContent = name;
+      const chargeSpan = document.createElement('span');
+      chargeSpan.className = 'rex-recipe-charge';
+      chargeSpan.textContent = `+${charge}%`;
+      top.append(nameSpan, chargeSpan);
+
+      const stepsDiv = document.createElement('div');
+      stepsDiv.className = 'rex-recipe-steps';
+      const chips: HTMLSpanElement[] = [];
+      chipLabels.forEach((lbl, idx) => {
+        if (idx > 0) {
+          const plus = document.createElement('span');
+          plus.textContent = '+';
+          stepsDiv.appendChild(plus);
+        }
+        const chip = document.createElement('span');
+        chip.className = 'rex-ing-chip';
+        chip.textContent = lbl;
+        chips.push(chip);
+        stepsDiv.appendChild(chip);
+      });
+      row.append(top, stepsDiv);
+      return { row, chips };
+    };
+
+    const classicBuilt = makeRecipeRow(
+      '🌮 Taco Clásico',
+      GAME_CONFIG.laser.tacoClassicCharge,
+      ['🫓Tortilla', '🥩Carne', '1×🌶️'],
+    );
+    this.recipeClassicRow = classicBuilt.row;
+    this.classicChips = classicBuilt.chips;
+
+    const spicyBuilt = makeRecipeRow(
+      '🔥 Taco Súper Picante',
+      GAME_CONFIG.laser.tacoSpicyCharge,
+      ['🫓Tortilla', '🥩Carne', '2×🌶️'],
+    );
+    this.recipeSpicyRow = spicyBuilt.row;
+    this.spicyChips = spicyBuilt.chips;
+
+    recBody.append(this.recipeClassicRow, this.recipeSpicyRow);
+    this.recipesCard.append(recHead, recBody);
+
     const bottomBar = document.createElement('div');
     bottomBar.className = 'rex-bottom-bar';
     for (let i = 0; i < 2; i++) {
@@ -995,11 +1211,13 @@ export class HudOverlay {
     }
 
     this.playLayer.append(
+      this.atmosphereOverlay,
       this.worldLayer,
       this.floatingLayer,
       this.arrowsLayer,
       topbar,
       this.orderBar,
+      this.recipesCard,
       this.minimapBox,
       this.compassEl,
       this.realmCard,

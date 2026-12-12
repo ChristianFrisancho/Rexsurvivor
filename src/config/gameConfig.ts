@@ -1,5 +1,7 @@
 import type { DinoClass, Point2D } from '../types/gameTypes';
 
+export const EXTINCTION_THRESHOLD_SECONDS = 10;
+
 export const GAME_CONFIG = {
   viewport: {
     width: 1280,
@@ -30,6 +32,7 @@ export const GAME_CONFIG = {
   timers: {
     meteorSeconds: 240,
     meteorUrgentThresholdSeconds: 45,
+    extinctionThresholdSeconds: EXTINCTION_THRESHOLD_SECONDS,
     hatFlightSeconds: 0.45,
     hatBounceSeconds: 0.26,
     hatCooldownSeconds: 1.5,
@@ -48,16 +51,53 @@ export const GAME_CONFIG = {
     pterodactylIntervalSeconds: 28,
     wildfireIntervalSeconds: 45,
   },
+  audio: {
+    dinoVocalizations: {
+      globalCooldownSeconds: 1.6,
+      perDinoCooldownSeconds: 3.2,
+      ambientIntervalMinSeconds: 9.0,
+      ambientIntervalMaxSeconds: 16.0,
+      pitchVariationRatio: 0.14,
+      speciesBasePitch: {
+        VELOCIRAPTOR: 1.15,
+        TRICERATOPS: 0.78,
+        PYRORAPTOR: 1.0,
+        PTERODACTYL: 1.35,
+        MINI_DINO: 1.55,
+      },
+    },
+  },
+  atmosphere: {
+    pterodactylDanger: {
+      tintColorHex: '#ff2222',
+      tintColor: 0xff2222,
+      targetAlpha: 0.16,
+      oscillationAmplitude: 0.025,
+      transitionSpeed: 2.5,
+      musicStepSec: 0.193,
+    },
+  },
+  extinction: {
+    thresholdSeconds: EXTINCTION_THRESHOLD_SECONDS,
+    tintColorHex: '#cc0000',
+    tintColor: 0xcc0000,
+    baseAlpha: 0.30,
+    pulseMaxAlpha: 0.40,
+    pulseHz: 1.0,
+    alarmIntervalSeconds: 1.0,
+    cameraShakeIntensity: 0.38,
+    musicStepSec: 0.125,
+  },
   stocks: {
-    meatInitial: 5,
-    meatMax: 10,
-    chiliInitial: 3,
-    chiliMax: 8,
+    meatInitial: 2,
+    meatMax: 8,
+    chiliInitial: 2,
+    chiliMax: 6,
   },
   laser: {
     tacoClassicCharge: 15,
-    tacoSpicyCharge: 25,
-    goldenChiliCharge: 35,
+    tacoSpicyCharge: 20,
+    goldenChiliCharge: 30,
     pterodactylThreshold: 30,
   },
   dinos: {
@@ -76,11 +116,12 @@ export const GAME_CONFIG = {
     interactRangePx: 86,
   } as const,
   hazards: {
-    maxActiveFires: 8,
+    maxActiveFires: 12,
     extinguishRangePx: 120,
+    pterodactylsPerRaid: 3,
     pterodactylSpeed: 245,
     pterodactylFleeSpeed: 340,
-    pterodactylRepelRangePx: 150,
+    pterodactylRepelRangePx: 180,
   },
   colors: {
     velociraptor: 0x38b000,

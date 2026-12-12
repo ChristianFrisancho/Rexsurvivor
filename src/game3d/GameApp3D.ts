@@ -5,6 +5,10 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { GAME_CONFIG, getDinoSpanishLabel } from '../config/gameConfig';
 import {
+  computeExtinctionShakeIntensity,
+  isExtinctionWindowActive,
+} from '../domain/atmosphereAndAudioLogic';
+import {
   computeNavigationTarget,
   decideDinobotAction,
 } from '../domain/dinobotBrain';
@@ -150,6 +154,9 @@ export class GameApp3D {
   private specialOrder: SpecialOrderState = createSpecialOrder(0);
   private volcanoEruptTimer = 4.0;
   private meteorTrailTimer = 0.4;
+  private ambientVocalTimer = 9.0;
+  private ashEmberTimer = 0;
+  private extinctionBannerShown = false;
 
   private readonly keysDown = new Set<string>();
   private readonly keysJustPressed = new Set<string>();
@@ -573,6 +580,7 @@ export class GameApp3D {
     this.userPaused = !this.userPaused;
     audioSystem.setMusicPaused(this.userPaused);
     if (this.userPaused) {
+      audioSystem.stopExtinctionAlarm();
       this.hud.showPause({
         playStyle: this.playStyle,
         sfxVol: audioSystem.getSfxVolume(),
@@ -613,6 +621,12 @@ export class GameApp3D {
     this.specialOrder = createSpecialOrder(0);
     this.volcanoEruptTimer = 4.0;
     this.meteorTrailTimer = 0.4;
+    this.ambientVocalTimer = this.nextAmbientVocalDelay();
+    this.ashEmberTimer = 0;
+    this.extinctionBannerShown = false;
+    audioSystem.stopExtinctionAlarm();
+    audioSystem.resetVocalizationCooldowns();
+    this.hud.resetAtmosphereOverlay();
 
     this.rebuildWorldSync(mode, playStyle);
     this.timeRemaining = diffCfg.timerSeconds;
@@ -639,8 +653,10 @@ export class GameApp3D {
 
   private enterMenu(): void {
     this.userPaused = false;
+    audioSystem.stopExtinctionAlarm();
     audioSystem.setMusicPaused(false);
     audioSystem.setMusicContext('MENU');
+    this.hud.resetAtmosphereOverlay();
     this.rebuildWorldSync('1P', 'MISSION');
     this.appState = 'MENU';
     this.hud.showMenu();
@@ -653,6 +669,8 @@ export class GameApp3D {
     }
     this.userPaused = false;
     this.hud.hidePause();
+    this.hud.resetAtmosphereOverlay();
+    audioSystem.stopExtinctionAlarm();
     audioSystem.setMusicPaused(false);
     audioSystem.setMusicContext('MENU');
 
@@ -859,21 +877,23 @@ export class GameApp3D {
     this.meteorMesh.scale.setScalar(1.0 + progress * 0.65);
 
     if (isOverworld) {
-      const urgency =
-        this.playStyle === 'MISSION'
+      const isExtinction = isExtinctionWindowActive(this.playStyle, this.timeRemaining);
+      const urgency = isExtinction
+        ? 1
+        : this.playStyle === 'MISSION'
           ? THREE.MathUtils.clamp((90 - this.timeRemaining) / 75, 0, 1)
           : 0;
       this.worldEnv.setMeteorUrgency(urgency);
 
       this.meteorTrailTimer -= dt;
       if (this.meteorTrailTimer <= 0 && urgency > 0.2) {
-        this.meteorTrailTimer = 0.24;
+        this.meteorTrailTimer = isExtinction ? 0.12 : 0.24;
         this.particles.emitBurst(
           this.meteorMesh.position.x,
           this.meteorMesh.position.y,
           this.meteorMesh.position.z,
           0xf97316,
-          4,
+          isExtinction ? 6 : 4,
           3.2,
           2.0,
           0.9,
@@ -886,15 +906,68 @@ export class GameApp3D {
         this.volcanoEruptTimer = 5.5;
         this.particles.emitBurst(-95, 36, -74, 0xf97316, 16, 12.0, 18.0, 2.2, 2.8);
       }
+    }
 
-      audioSystem.setMusicContext(
-        this.playStyle === 'MISSION' &&
-          this.timeRemaining <= GAME_CONFIG.timers.meteorUrgentThresholdSeconds
-          ? 'URGENT'
-          : 'OVERWORLD',
+    const isExtinction = isExtinctionWindowActive(this.playStyle, this.timeRemaining);
+    const isPterodactylDanger = isOverworld && this.hazards.hasActivePterodactyl();
+
+    if (isExtinction) {
+      audioSystem.setMusicContext('EXTINCTION');
+      audioSystem.startExtinctionAlarm();
+      if (!this.extinctionBannerShown) {
+        this.extinctionBannerShown = true;
+        this.hud.showAlertBanner('⚠️ ¡EXTINCIÓN INMINENTE! ¡10 SEGUNDOS!', '#fecaca');
+      }
+      this.shakeIntensity = Math.max(
+        this.shakeIntensity,
+        computeExtinctionShakeIntensity(this.timeRemaining),
       );
-    } else if (this.realmManager.activeRealm !== 'OVERWORLD') {
-      audioSystem.setMusicContext(this.realmManager.activeRealm);
+      this.ashEmberTimer -= dt;
+      if (this.ashEmberTimer <= 0) {
+        this.ashEmberTimer = 0.09;
+        for (let i = 0; i < 3; i++) {
+          const ax = this.camTarget.x + (Math.random() - 0.5) * 26;
+          const az = this.camTarget.z + (Math.random() - 0.5) * 20;
+          const ay = 10.5 + Math.random() * 4.0;
+          const col = i === 0 ? 0xf97316 : 0x451a03;
+          this.particles.emitBurst(ax, ay, az, col, 1, 1.8, -5.5, 0.75, 1.45);
+        }
+      }
+    } else {
+      audioSystem.stopExtinctionAlarm();
+      this.ashEmberTimer = 0;
+      this.extinctionBannerShown = false;
+      if (isOverworld) {
+        if (isPterodactylDanger) {
+          audioSystem.setMusicContext('DANGER');
+        } else if (
+          this.playStyle === 'MISSION' &&
+          this.timeRemaining <= GAME_CONFIG.timers.meteorUrgentThresholdSeconds
+        ) {
+          audioSystem.setMusicContext('URGENT');
+        } else {
+          audioSystem.setMusicContext('OVERWORLD');
+        }
+      } else if (this.realmManager.activeRealm !== 'OVERWORLD') {
+        audioSystem.setMusicContext(this.realmManager.activeRealm);
+      }
+    }
+
+    this.hud.updateAtmosphereOverlay(dt, this.totalTimeSec, {
+      isPterodactylDanger,
+      isExtinction,
+    });
+
+    this.ambientVocalTimer -= dt;
+    if (this.ambientVocalTimer <= 0) {
+      this.ambientVocalTimer = this.nextAmbientVocalDelay();
+      const speaker =
+        this.mode === '2P'
+          ? Math.random() < 0.5
+            ? this.dino1
+            : this.dino2
+          : this.activeDino;
+      audioSystem.playDinoVocalization(speaker.dinoClass, `dino_${speaker.id}`);
     }
 
     this.handlePlayingInputs(dt, pads);
@@ -1099,6 +1172,7 @@ export class GameApp3D {
           const nextClass = getNextDinoClass(dino.dinoClass);
           dino.setDinoClass(nextClass);
           audioSystem.playMutate();
+          audioSystem.playDinoVocalization(nextClass, `dino_${dino.id}`, true);
           this.particles.emitBurst(dino.x, 1.5, dino.z, 0xc4b5fd, 20, 5.2);
           this.spawnWorldFloatingText(
             dino.x,
@@ -1159,6 +1233,7 @@ export class GameApp3D {
         return;
       }
       audioSystem.playDash();
+      audioSystem.playDinoVocalization(dino.dinoClass, `dino_${dino.id}`);
       this.particles.emitBurst(dino.x, 0.9, dino.z, 0x4ade80, 14, 4.5);
       this.hazards.repelPterodactylsNear(dino.x, dino.z, this.kitchen);
       return;
@@ -1175,6 +1250,7 @@ export class GameApp3D {
         return;
       }
       audioSystem.playCharge();
+      audioSystem.playDinoVocalization(dino.dinoClass, `dino_${dino.id}`);
       this.shakeIntensity = Math.max(this.shakeIntensity, 0.25);
       this.particles.emitBurst(dino.x, 0.9, dino.z, 0xfacc15, 16, 5.0);
       if (this.realmManager.activeRealm === 'OVERWORLD') {
@@ -1190,6 +1266,7 @@ export class GameApp3D {
     if (!dino.triggerCooldownOnly()) return;
     dino.triggerFlameAnim();
     audioSystem.playFlame();
+    audioSystem.playDinoVocalization(dino.dinoClass, `dino_${dino.id}`);
     const mouth = dino.getMouthWorldPos(new THREE.Vector3());
     this.particles.emitDirectional(
       mouth.x + dino.facingX * 0.2,
@@ -1273,6 +1350,7 @@ export class GameApp3D {
       this.clearChannel(fromDino);
 
       this.activeDino = toDino;
+      audioSystem.playDinoVocalization(toDino.dinoClass, `dino_${toDino.id}`);
     });
     if (started) {
       audioSystem.playHatThrow();
@@ -1575,6 +1653,9 @@ export class GameApp3D {
             bonusCharge: this.specialOrder.bonusCharge,
           }
         : null,
+      nearestAssembly: isOverworld
+        ? this.kitchen.getNearestAssemblySlots(this.activeDino.x, this.activeDino.z)
+        : null,
       compass,
       gamepadConnected: this.gamepadConnected,
       meatStock: this.kitchen.getMeatStock(),
@@ -1646,19 +1727,30 @@ export class GameApp3D {
 
     let allLabels: ProjectedLabel[];
     if (isOverworld) {
+      const threatenedIds = this.hazards.getThreatenedTargetIds();
       const raw = [
         ...this.kitchen.getProjectedLabels(),
         ...this.exterior.getProjectedLabels(),
         ...this.hazards.getProjectedLabels(),
         ...this.realmManager.getProjectedLabels(),
-      ].filter((lbl) => {
-        if (lbl.progress !== undefined) return true;
-        const maxRange = lbl.id.startsWith('portal_') ? 28 : 14.5;
-        const d1 = Math.hypot(lbl.wx - this.dino1.x, lbl.wz - this.dino1.z);
-        const d2 = Math.hypot(lbl.wx - this.dino2.x, lbl.wz - this.dino2.z);
-        return Math.min(d1, d2) <= maxRange;
-      });
-      allLabels = [...raw, ...dinoTags];
+      ]
+        .map((lbl) =>
+          threatenedIds.has(lbl.id) ? { ...lbl, isThreatened: true } : lbl,
+        )
+        .filter((lbl) => {
+          if (lbl.progress !== undefined || lbl.isThreatened || lbl.isGoldReady) {
+            return true;
+          }
+          const maxRange = lbl.id.startsWith('portal_') ? 28 : 14.5;
+          const d1 = Math.hypot(lbl.wx - this.dino1.x, lbl.wz - this.dino1.z);
+          const d2 = Math.hypot(lbl.wx - this.dino2.x, lbl.wz - this.dino2.z);
+          return Math.min(d1, d2) <= maxRange;
+        });
+      const rawIds = new Set(raw.map((l) => l.id));
+      const groundThreats = this.hazards
+        .getThreatProjectedLabels()
+        .filter((t) => !rawIds.has(t.id.replace(/^threat_/, '')));
+      allLabels = [...raw, ...groundThreats, ...dinoTags];
     } else {
       allLabels = [...this.realmManager.getProjectedLabels(), ...dinoTags];
     }
@@ -1749,6 +1841,15 @@ export class GameApp3D {
     });
   }
 
+  private nextAmbientVocalDelay(): number {
+    const { ambientIntervalMinSeconds, ambientIntervalMaxSeconds } =
+      GAME_CONFIG.audio.dinoVocalizations;
+    return (
+      ambientIntervalMinSeconds +
+      Math.random() * (ambientIntervalMaxSeconds - ambientIntervalMinSeconds)
+    );
+  }
+
   private consumeJustPressed(code: string): boolean {
     if (this.keysJustPressed.has(code)) {
       this.keysJustPressed.delete(code);
@@ -1824,6 +1925,7 @@ export class GameApp3D {
   }
 
   dispose(): void {
+    audioSystem.stopExtinctionAlarm();
     if (this.rafId) {
       window.cancelAnimationFrame(this.rafId);
       this.rafId = 0;

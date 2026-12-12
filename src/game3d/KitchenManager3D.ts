@@ -27,6 +27,11 @@ import type {
 } from '../types/gameTypes';
 import type { DinoController3D } from './DinoController3D';
 
+export interface AssemblySlotBadge {
+  icon: string;
+  filled: boolean;
+}
+
 export interface ProjectedLabel {
   id: string;
   wx: number;
@@ -36,6 +41,9 @@ export interface ProjectedLabel {
   color: string;
   progress?: number;
   progressColor?: string;
+  isThreatened?: boolean;
+  isGoldReady?: boolean;
+  assemblyBadges?: AssemblySlotBadge[];
 }
 
 export interface Kitchen3DCallbacks {
@@ -154,6 +162,20 @@ export class KitchenManager3D {
     if (!s) return null;
     const logical = worldToLogical(s.wx - 1.4, s.wz);
     return { id: s.id, wx: s.wx, wz: s.wz, lx: logical.x, ly: logical.y };
+  }
+
+  getNearestAssemblySlots(wx: number, wz: number): AssemblySlots | null {
+    let best: Station3D | null = null;
+    let bestDist = Infinity;
+    for (const s of this.stations) {
+      if (s.type !== 'ASSEMBLY') continue;
+      const d = Math.hypot(s.wx - wx, s.wz - wz);
+      if (d < bestDist) {
+        bestDist = d;
+        best = s;
+      }
+    }
+    return best ? { ...best.assembly } : null;
   }
 
   takeCookedMeatFromComal(id: string): CarriedItem | null {
@@ -646,24 +668,25 @@ export class KitchenManager3D {
         out.push({ id: s.id, wx: s.wx, wy: 1.9, wz: s.wz, text, color, progress, progressColor });
       } else if (s.type === 'ASSEMBLY') {
         const res = getAssemblyResult(s.assembly);
-        const isEmpty =
-          !s.assembly.hasTortilla &&
-          !s.assembly.hasCookedMeat &&
-          s.assembly.choppedChilies === 0;
         const text = res
           ? res === 'TACO_SPICY'
-            ? 'PICANTE +25%'
-            : 'TACO +15%'
-          : isEmpty
-            ? 'ENSAMBLE'
-            : `${s.assembly.hasTortilla ? 'T✓' : 'T'} ${s.assembly.hasCookedMeat ? 'C✓' : 'C'} CH:${s.assembly.choppedChilies}/2`;
+            ? '🔥 +25% ¡LISTO!'
+            : '🌮 +15% ¡LISTO!'
+          : 'ENSAMBLE';
         out.push({
           id: s.id,
           wx: s.wx,
-          wy: 1.9,
+          wy: 1.95,
           wz: s.wz,
           text,
-          color: res ? '#facc15' : '#e2e8f0',
+          color: res ? '#fef08a' : '#e2e8f0',
+          isGoldReady: res !== null,
+          assemblyBadges: [
+            { icon: '🫓', filled: s.assembly.hasTortilla },
+            { icon: '🥩', filled: s.assembly.hasCookedMeat },
+            { icon: '🌶️', filled: s.assembly.choppedChilies >= 1 },
+            { icon: '🌶️', filled: s.assembly.choppedChilies >= 2 },
+          ],
         });
       } else if (s.type === 'EXTINGUISHER_STAND') {
         out.push({ id: s.id, wx: s.wx, wy: 1.9, wz: s.wz, text: 'EXTINTOR', color: '#fca5a5' });
