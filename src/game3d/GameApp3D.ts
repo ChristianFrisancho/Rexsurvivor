@@ -123,6 +123,8 @@ export class GameApp3D {
   private lastLaserSent = -1;
   private lastTacosSent = -1;
   private lastShadowUpdateMs = 0;
+  private readonly camTarget = new THREE.Vector3(0, 0.9, 0);
+  private camZoom = 0;
   private readonly setPausedHook = (paused: boolean): void => {
     this.paused = paused;
   };
@@ -322,7 +324,11 @@ export class GameApp3D {
     this.rebuildWorldSync(mode);
     this.appState = 'PLAYING';
     this.hud.showPlaying();
+    this.camTarget.set(0, 0.9, 0);
+    this.camZoom = 0;
     this.camera.position.set(0, 16.0, 14.2);
+    this.camera.lookAt(0, 0.9, 0);
+    this.camera.updateMatrixWorld(true);
   }
 
   private enterMenu(): void {
@@ -501,6 +507,7 @@ export class GameApp3D {
 
     this.updatePlayingCamera(dt);
     this.applyCameraShake(dt);
+    this.camera.updateMatrixWorld(true);
     this.syncHudAndProjections();
     this.updateDebugState();
   }
@@ -911,29 +918,31 @@ export class GameApp3D {
   }
 
   private updatePlayingCamera(dt: number): void {
-    const smooth = Math.min(1, dt * 5.2);
+    const smooth = Math.min(1, dt * 6.5);
     if (this.mode === '1P') {
-      const tx = this.activeDino.x;
-      const tz = this.activeDino.z;
-      const desired = new THREE.Vector3(tx, 16.0, tz + 14.2);
-      this.camera.position.lerp(desired, smooth);
-      this.camera.lookAt(tx, 0.9, tz);
-      this.worldEnv.updateLightsTarget(tx, tz);
+      this.camTarget.x = THREE.MathUtils.lerp(this.camTarget.x, this.activeDino.x, smooth);
+      this.camTarget.z = THREE.MathUtils.lerp(this.camTarget.z, this.activeDino.z, smooth);
+      this.camZoom = THREE.MathUtils.lerp(this.camZoom, 0, smooth);
+      this.camera.position.set(this.camTarget.x, 16.0, this.camTarget.z + 14.2);
+      this.camera.lookAt(this.camTarget.x, 0.9, this.camTarget.z);
+      this.worldEnv.updateLightsTarget(this.camTarget.x, this.camTarget.z);
       return;
     }
 
     const midX = (this.dino1.x + this.dino2.x) / 2;
     const midZ = (this.dino1.z + this.dino2.z) / 2;
     const sep = Math.hypot(this.dino1.x - this.dino2.x, this.dino1.z - this.dino2.z);
-    const zoomDist = THREE.MathUtils.clamp(sep * 0.52, 0, 12);
-    const desired = new THREE.Vector3(
-      midX,
-      16.2 + zoomDist * 0.78,
-      midZ + 14.2 + zoomDist * 0.68,
+    const desiredZoom = THREE.MathUtils.clamp(sep * 0.52, 0, 12);
+    this.camTarget.x = THREE.MathUtils.lerp(this.camTarget.x, midX, smooth);
+    this.camTarget.z = THREE.MathUtils.lerp(this.camTarget.z, midZ, smooth);
+    this.camZoom = THREE.MathUtils.lerp(this.camZoom, desiredZoom, smooth);
+    this.camera.position.set(
+      this.camTarget.x,
+      16.2 + this.camZoom * 0.78,
+      this.camTarget.z + 14.2 + this.camZoom * 0.68,
     );
-    this.camera.position.lerp(desired, smooth);
-    this.camera.lookAt(midX, 0.9, midZ);
-    this.worldEnv.updateLightsTarget(midX, midZ);
+    this.camera.lookAt(this.camTarget.x, 0.9, this.camTarget.z);
+    this.worldEnv.updateLightsTarget(this.camTarget.x, this.camTarget.z);
   }
 
   private applyCameraShake(dt: number): void {
