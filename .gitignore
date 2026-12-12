@@ -1,0 +1,29 @@
+# OS & Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Environments & Secrets
+.env
+.env.*
+!.env.example
+
+# Dependencies & Caches
+node_modules/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+venv/
+
+# Builds & Logs
+dist/
+build/
+out/
+coverage/
+*.log
