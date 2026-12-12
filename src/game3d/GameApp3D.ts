@@ -56,7 +56,8 @@ import type {
   HudSnapshot,
   PlayStyle,
 } from '../types/gameTypes';
-import { ChefHat3D, DinoController3D } from './DinoController3D';
+import { DinoController3D } from './DinoController3D';
+import { ChefHat3D } from './ChefHat3D';
 import { ExteriorManager3D } from './ExteriorManager3D';
 import { GamepadInput } from './GamepadInput';
 import { HazardsManager3D } from './HazardsManager3D';
@@ -211,7 +212,7 @@ export class GameApp3D {
       this.renderer.shadowMap.needsUpdate = true;
     }
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.18;
+    this.renderer.toneMappingExposure = 0.92;
     container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
@@ -222,7 +223,7 @@ export class GameApp3D {
         const composer = new EffectComposer(this.renderer);
         composer.addPass(new RenderPass(this.scene, this.camera));
         composer.addPass(
-          new UnrealBloomPass(new THREE.Vector2(w, h), 0.34, 0.45, 0.86),
+          new UnrealBloomPass(new THREE.Vector2(w, h), 0.10, 0.18, 1.45),
         );
         composer.addPass(new OutputPass());
         this.composer = composer;
@@ -423,6 +424,7 @@ export class GameApp3D {
         onGrantRelicItem: (item, targetDino, wx, wz) => {
           if (!targetDino.carriedItem) {
             targetDino.setCarriedItem(item);
+            targetDino.collectFrom(targetDino.x, 2.3, targetDino.z);
             this.spawnWorldFloatingText(wx, 2.5, wz, '¡RELIQUIA OBTENIDA!', '#facc15');
           } else {
             this.kitchen.addBonusLaserCharge(35);
@@ -806,6 +808,7 @@ export class GameApp3D {
       this.dino1.animate(dt, this.totalTimeSec, true, 0);
       this.dino2.animate(dt, this.totalTimeSec, false, 0);
       this.kitchen.update(dt, this.totalTimeSec, []);
+      this.worldEnv.foliage.update(dt, this.totalTimeSec, []);
       this.worldEnv.updateLightsTarget(0, 0);
       this.worldEnv.updateAtmosphere(
         this.totalTimeSec,
@@ -971,16 +974,18 @@ export class GameApp3D {
     }
 
     this.handlePlayingInputs(dt, pads);
-    if (this.mode === '1P' && isOverworld) {
+    if (this.chefHat.inFlight) {
+      this.chefHat.prepareCatch(dt);
+    } else if (this.mode === '1P' && isOverworld) {
       this.updateDinobot(dt);
     }
 
     this.physics.step(dt);
-    this.chefHat.update(dt);
 
     const activeList =
       this.mode === '2P' ? [this.dino1, this.dino2] : [this.activeDino];
     if (isOverworld) {
+      this.worldEnv.foliage.update(dt, this.totalTimeSec, [this.dino1, this.dino2]);
       this.kitchen.update(dt, this.totalTimeSec, activeList);
     }
     this.hazards.update(dt, this.totalTimeSec, [this.dino1, this.dino2], this.kitchen, isOverworld);
@@ -1011,8 +1016,9 @@ export class GameApp3D {
       this.mode === '1P' ? hatCdRatio : 0,
     );
 
-    this.worldEnv.coreLight.intensity =
-      2.8 + (this.kitchen.laserCharge / 100) * 5.0 + Math.sin(this.totalTimeSec * 11) * 0.25;
+    // Sample the foot and head only after both skeletons have their current pose.
+    this.chefHat.update(dt);
+    this.worldEnv.updateCoreLight(this.kitchen.laserCharge, this.totalTimeSec);
 
     this.updatePlayingCamera(dt);
     this.applyCameraShake(dt);
@@ -1199,12 +1205,14 @@ export class GameApp3D {
             elapsed,
           });
           const total = GAME_CONFIG.timers.playerHarvestSeconds;
-          dino.setChannelProgress(true, elapsed / total);
+          dino.facePoint(node.wx, node.wz);
+          dino.setChannelProgress(true, elapsed / total, true);
           if (elapsed >= total) {
             const item = this.exterior.consumeNode(node);
             this.clearChannel(dino);
             if (item) {
               dino.setCarriedItem(item);
+              dino.collectFrom(node.wx, node.kind === 'CHILI' ? 1 : 0.35, node.wz);
               this.particles.emitBurst(node.wx, 1.0, node.wz, 0x4ade80, 12, 3.8);
             }
           }
@@ -1327,20 +1335,12 @@ export class GameApp3D {
     const fromDino = this.activeDino;
     const toDino = fromDino === this.dino1 ? this.dino2 : this.dino1;
 
-    const onA =
-      Math.hypot(
-        fromDino.x - this.exterior.plateAPos.x,
-        fromDino.z - this.exterior.plateAPos.z,
-      ) <= 1.9;
-    const onB =
-      Math.hypot(
-        fromDino.x - this.exterior.plateBPos.x,
-        fromDino.z - this.exterior.plateBPos.z,
-      ) <= 1.9;
-
-    const started = this.chefHat.throwTo(fromDino, toDino, () => {
+    this.chefHat.throwTo(fromDino, toDino, () => {
       fromDino.dinobotHoldingPlate =
-        this.realmManager.activeRealm === 'OVERWORLD' && (onA || onB);
+        this.realmManager.activeRealm === 'OVERWORLD' &&
+        [this.exterior.plateAPos, this.exterior.plateBPos].some(
+          (plate) => Math.hypot(fromDino.x - plate.x, fromDino.z - plate.z) <= 1.9,
+        );
       fromDino.dinobotHarvestTimer = 0;
 
       toDino.dinobotState = 'IDLE';
@@ -1352,9 +1352,6 @@ export class GameApp3D {
       this.activeDino = toDino;
       audioSystem.playDinoVocalization(toDino.dinoClass, `dino_${toDino.id}`);
     });
-    if (started) {
-      audioSystem.playHatThrow();
-    }
   }
 
   private updateDinobot(dt: number): void {
@@ -1391,6 +1388,7 @@ export class GameApp3D {
       const crateW = logicalToWorld(crateL.x, crateL.y);
       if (Math.hypot(bot.x - crateW.x, bot.z - crateW.z) <= 2.4) {
         if (this.kitchen.depositToCrate(decision.targetKind)) {
+          bot.gestureAt('place', crateW.x, crateW.z);
           bot.setCarriedItem(null);
           bot.dinobotState = 'IDLE';
           this.spawnWorldFloatingText(
@@ -1434,6 +1432,7 @@ export class GameApp3D {
       if (Math.hypot(bot.x - node.wx, bot.z - node.wz) <= 2.7) {
         bot.dinobotState = 'HARVESTING';
         bot.dinobotTargetNodeId = node.id;
+        bot.facePoint(node.wx, node.wz);
         bot.applyMove(0, 0, dt);
         bot.dinobotHarvestTimer += dt;
         if (bot.dinobotHarvestTimer >= GAME_CONFIG.timers.dinobotHarvestSeconds) {
@@ -1442,6 +1441,7 @@ export class GameApp3D {
           bot.dinobotTargetNodeId = null;
           if (harvested) {
             bot.setCarriedItem(harvested);
+            bot.collectFrom(node.wx, node.kind === 'CHILI' ? 1 : 0.35, node.wz);
             bot.dinobotState = 'RETURNING_TO_CRATE';
           } else {
             bot.dinobotState = 'IDLE';
@@ -1916,6 +1916,7 @@ export class GameApp3D {
   }
 
   private disposeSessionEntities(): void {
+    this.chefHat?.dispose();
     if (this.physics) {
       this.physics.dispose();
     }

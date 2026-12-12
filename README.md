@@ -29,7 +29,9 @@ npm run build       # Production bundle into dist/
 - **1P / Mundo Abierto Controls:**
   - Move: `WASD` / `Arrows` / Left Analog Stick or D-Pad
   - Interact / Chop / Harvest / Extinguish / Portal / Puzzle Switch: `E` / `Space` / Gamepad `A` or `X`
-  - Throw Chef Hat (foot-catch kick -> head bounce, switch dino & glide camera): `Q` / `Shift` / Gamepad `Y`, `LB`, or `RB`
+  - Pass Chef Hat (head flick → foot catch → kick onto head; control transfers on landing): `Q` / `Shift` / Gamepad `Y`, `LB`, or `RB`
+  - Hold interact at the chopping board for quick chili slices or heavier two-handed meat strokes. Class bonuses still determine preparation time.
+  - Pickups arc into the dinosaur's arms, with heavier items lifting more slowly. Nearby palm leaves and chili bushes sway as either dinosaur passes.
   - Class Ability (`Dash` / `Embestida` / `Cono de Fuego`): `F` / Gamepad `B` or `RT`
 - **2P Local Controls:**
   - Player 1 (`J1`): Move `WASD` · Interact `E` · Ability `Q` or `F` *(or Gamepad 1)*

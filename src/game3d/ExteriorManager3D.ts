@@ -12,6 +12,7 @@ import {
   worldToLogical,
 } from '../domain/worldCoordinates';
 import type { DinoRig, MeshFactory } from '../engine3d/MeshFactory';
+import { BranchSpring } from '../engine3d/FoliageMotion';
 import type { ParticlePool } from '../engine3d/ParticlePool';
 import type { PhysicsWorld } from '../engine3d/PhysicsWorld';
 import { audioSystem } from '../systems/AudioSystem';
@@ -20,6 +21,7 @@ import type { DinoController3D } from './DinoController3D';
 import type { KitchenManager3D, ProjectedLabel } from './KitchenManager3D';
 
 export interface ResourceNode3D {
+  sway?: BranchSpring;
   id: string;
   kind: 'CHILI' | 'MEAT';
   lx: number;
@@ -166,6 +168,7 @@ export class ExteriorManager3D {
         ready: true,
         regenElapsed: 0,
         root,
+        sway: new BranchSpring(wx, wz),
         fruitOrMeatGroup: fruitsGroup,
       });
     } else {
@@ -401,6 +404,12 @@ export class ExteriorManager3D {
     this.totemCrystal.position.y = 3.35 + Math.sin(timeSec * 2.6) * 0.16;
 
     for (const n of this.resourceNodes) {
+      if (isOverworldActive && n.sway) {
+        n.sway.update(deltaSec, dinos);
+        const rustle = n.ready ? 0 : Math.exp(-6 * n.regenElapsed) * Math.sin(n.regenElapsed * 28);
+        n.root.rotation.z = Math.sin(timeSec * 2 + n.wx) * 0.04 - n.sway.x * 0.26 + rustle * 0.32;
+        n.root.rotation.x = n.sway.z * 0.26;
+      }
       if (!n.ready) {
         n.regenElapsed += deltaSec;
         if (n.regenElapsed >= GAME_CONFIG.timers.nodeRegenSeconds) {
@@ -421,6 +430,7 @@ export class ExteriorManager3D {
         for (const d of dinos) {
           if (Math.hypot(d.x - r.wx, d.z - r.wz) <= 2.15) {
             r.collected = true;
+            d.gestureAt('scoop', r.wx, r.wz);
             r.mesh.visible = false;
             this.relicsCollected += 1;
             audioSystem.playRelicPickup();

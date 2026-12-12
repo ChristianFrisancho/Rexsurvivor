@@ -30,7 +30,9 @@ A team of prehistoric chef dinosaurs must frantically prepare tacos to power a G
   - `WorldBuilder.ts`: Lighting (`RoomEnvironment` PMREM IBL on hardware GPUs; fast `HemisphereLight` + `BasicShadowMap` scaling on software WebGL), non-overlapping 4-quadrant PBR ground planes, symmetric instanced stone kitchen walls, grounded gate pillars, lintels, iron braziers, glowing torch orbs, and perimeter boulders.
 - `src/game3d/`: Active 3D gameplay orchestrators:
   - `GameApp3D.ts`: Renderer lifecycle, pre-renderer software-WebGL detector, parallel camera glide (`camTarget` + `camZoom`), matrix-synced HUD projections (`camera.updateMatrixWorld`), Dinobot AI steering, contact + Charge boulder shoving, Meteor threat descent, and Victory Laser / Defeat Meteor cutscenes.
-  - `DinoController3D.ts` (`ChefHat3D`): Articulated walk/idle/head animation, carried item anchor, and parabolic Chef Hat flight (`0.45s` arc, projected shadow, foot bounce, `1.5s` cooldown).
+  - `DinoController3D.ts`: Movement, item anchors and pose inputs. `DinoAnimator3D.ts` and `chopMotion.ts` coordinate the skeleton and ingredient motion.
+  - `InteractionMotion.ts` handles reach, scoop, toss, recoil and puzzle gestures. `StationMotion.ts` drives station reactions and blade contact. `FoliageMotion.ts` combines ambient wind with proximity springs for palms and bushes. Visual timers never determine inventory or recipe outcomes.
+  - `ChefHat3D.ts`: Head wind-up (`0.20s`), flight (`0.45s`), foot contact (`0.15s`) and lift to the head (`0.32s`). Cooldown starts on input (`1.5s`).
   - `KitchenManager3D.ts`: Interactive crates, chopping boards, comales, assembly counters, trash, extinguisher stand, ground items, and Laser Core.
   - `ExteriorManager3D.ts`: West chili bushes & meat nests (`6s` regen), East Mutation Totem (`2.5s` channel), 2-plate puzzle with rolling boulder, cage/chest unlock animations, and Mini-Dino helper (`45s`).
   - `HazardsManager3D.ts`: Fire propagation (`8s`), foam extinguishing, Danger-Zone wildfires, and >30% laser Pterodactyl raids (`28s` interval).
@@ -68,7 +70,7 @@ Seamless 4-quadrant 3D arena with zero loading screens:
   - **Velociraptor (Green):** Fast (`310 px/s` / `12.4 m/s`) + **Dash** (`F`).
   - **Triceratops (Blue):** `2.2x` chopping speed + **Embestida** (`F`, heavy `210`-impulse boulder slam + pterodactyl repel).
   - **Pyroraptor (Red):** **Cono de Fuego** (`F`, cooks targeted comales instantly or ignites ground if aimed off-comal).
-- **Chef Hat & Dinobot AI (1P Mode):** Throwing the hat (`Q` / `Shift`, `0.45s` arc, `1.5s` cooldown) glides the camera smoothly to the partner dino and immediately switches AI <-> Human control.
+- **Chef Hat & Dinobot AI (1P Mode):** Throwing the hat (`Q` / `Shift`) glides the camera to the partner, who turns to catch it. Control switches when the hat settles on the new head.
 - **Pterodactyl Raids:** Three pterodactyls arrive every `28s` above `30%` laser charge with a HUD warning (`"¡AVISTAMIENTO DE PTERODÁCTILO!"`) and off-screen arrow indicator; they swoop for tacos or loose ingredients unless repelled by an ability.
 
 ## 5. Controls & Game Modes
