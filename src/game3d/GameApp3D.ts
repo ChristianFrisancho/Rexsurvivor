@@ -378,12 +378,14 @@ export class GameApp3D {
 
     if (this.appState === 'MENU') {
       const orbitAngle = this.totalTimeSec * 0.18;
+      const rightX = Math.cos(orbitAngle);
+      const rightZ = -Math.sin(orbitAngle);
       this.camera.position.set(
-        Math.sin(orbitAngle) * 14.5,
+        Math.sin(orbitAngle) * 15.0,
         9.5,
-        Math.cos(orbitAngle) * 14.5,
+        Math.cos(orbitAngle) * 15.0,
       );
-      this.camera.lookAt(0, 1.3, 0);
+      this.camera.lookAt(-rightX * 3.8, 1.3, -rightZ * 3.8);
       this.dino1.animate(dt, this.totalTimeSec, true);
       this.dino2.animate(dt, this.totalTimeSec, false);
       this.kitchen.update(dt, this.totalTimeSec, []);

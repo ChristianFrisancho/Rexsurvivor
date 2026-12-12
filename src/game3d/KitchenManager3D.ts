@@ -597,11 +597,17 @@ export class KitchenManager3D {
         out.push({ id: s.id, wx: s.wx, wy: 1.9, wz: s.wz, text, color, progress, progressColor });
       } else if (s.type === 'ASSEMBLY') {
         const res = getAssemblyResult(s.assembly);
+        const isEmpty =
+          !s.assembly.hasTortilla &&
+          !s.assembly.hasCookedMeat &&
+          s.assembly.choppedChilies === 0;
         const text = res
           ? res === 'TACO_SPICY'
             ? 'PICANTE +25%'
             : 'TACO +15%'
-          : `${s.assembly.hasTortilla ? 'T✓' : 'T'} ${s.assembly.hasCookedMeat ? 'C✓' : 'C'} 🌶${s.assembly.choppedChilies}/2`;
+          : isEmpty
+            ? 'ENSAMBLE'
+            : `${s.assembly.hasTortilla ? 'T✓' : 'T'} ${s.assembly.hasCookedMeat ? 'C✓' : 'C'} CH:${s.assembly.choppedChilies}/2`;
         out.push({
           id: s.id,
           wx: s.wx,

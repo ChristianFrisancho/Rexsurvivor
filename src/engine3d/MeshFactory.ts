@@ -294,17 +294,19 @@ export class MeshFactory {
     });
     const metalMat = new THREE.MeshStandardMaterial({
       color: 0x94a3b8,
-      metalness: 0.75,
-      roughness: 0.3,
+      metalness: 0.35,
+      roughness: 0.42,
     });
 
     let dynamicPart: THREE.Object3D | undefined;
 
     if (type === 'LASER_CORE') {
       const baseMat = new THREE.MeshStandardMaterial({
-        color: 0x0f172a,
-        metalness: 0.75,
-        roughness: 0.28,
+        color: 0x334155,
+        metalness: 0.32,
+        roughness: 0.48,
+        emissive: 0x0f172a,
+        emissiveIntensity: 0.4,
       });
       const base = new THREE.Mesh(new THREE.CylinderGeometry(1.65, 1.85, 0.65, 8), baseMat);
       base.position.y = 0.325;
@@ -433,7 +435,7 @@ export class MeshFactory {
         ember.position.y = 0.95;
         const pan = new THREE.Mesh(
           new THREE.CylinderGeometry(0.64, 0.6, 0.08, 20),
-          new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.7, roughness: 0.35 }),
+          new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.35, roughness: 0.45 }),
         );
         pan.position.y = 0.99;
         group.add(ember, pan);

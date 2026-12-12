@@ -422,7 +422,7 @@ export class HudOverlay {
 
   private buildMenuLayer(): void {
     this.menuLayer = document.createElement('div');
-    this.menuLayer.className = 'rex-modal-backdrop';
+    this.menuLayer.className = 'rex-modal-backdrop rex-menu-backdrop';
 
     const card = document.createElement('div');
     card.className = 'rex-menu-card';

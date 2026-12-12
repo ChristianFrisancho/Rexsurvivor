@@ -3,7 +3,6 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { GAME_CONFIG } from '../config/gameConfig';
 import {
   logicalSizeToMeters,
-  logicalToWorld,
   WORLD_DEPTH_METERS,
   WORLD_WIDTH_METERS,
 } from '../domain/worldCoordinates';
@@ -155,26 +154,18 @@ export class WorldBuilder {
     physics: PhysicsWorld,
   ): void {
     const { kitchenBounds, tileSize } = GAME_CONFIG.world;
-    const minX = kitchenBounds.minX;
-    const maxX = kitchenBounds.maxX;
-    const minY = kitchenBounds.minY;
-    const maxY = kitchenBounds.maxY;
-    const midX = (minX + maxX) / 2;
-    const midY = (minY + maxY) / 2;
-    const doorHalf = 84;
+    void kitchenBounds;
 
     const wallCoords: { x: number; z: number }[] = [];
-    for (let lx = minX; lx <= maxX; lx += tileSize) {
-      if (Math.abs(lx - midX) > doorHalf) {
-        wallCoords.push(logicalToWorld(lx, minY));
-        wallCoords.push(logicalToWorld(lx, maxY));
-      }
+    const nsX = [4.16, 6.08, 8.0, 9.92, 11.84];
+    for (const ax of nsX) {
+      wallCoords.push({ x: ax, z: -9.92 }, { x: -ax, z: -9.92 });
+      wallCoords.push({ x: ax, z: 9.92 }, { x: -ax, z: 9.92 });
     }
-    for (let ly = minY + tileSize; ly <= maxY - tileSize; ly += tileSize) {
-      if (Math.abs(ly - midY) > doorHalf) {
-        wallCoords.push(logicalToWorld(minX, ly));
-        wallCoords.push(logicalToWorld(maxX, ly));
-      }
+    const weZ = [4.16, 6.08, 8.0];
+    for (const az of weZ) {
+      wallCoords.push({ x: -11.84, z: az }, { x: -11.84, z: -az });
+      wallCoords.push({ x: 11.84, z: az }, { x: 11.84, z: -az });
     }
 
     const blockSize = logicalSizeToMeters(tileSize); // 1.92m
@@ -197,6 +188,8 @@ export class WorldBuilder {
     const dummy = new THREE.Object3D();
     wallCoords.forEach((wc, idx) => {
       dummy.position.set(wc.x, wallHeight / 2, wc.z);
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.setScalar(1);
       dummy.updateMatrix();
       instancedWalls.setMatrixAt(idx, dummy.matrix);
       physics.addStaticBox(wc.x, wc.z, blockSize / 2, blockSize / 2, wallHeight + 0.6);
@@ -204,37 +197,35 @@ export class WorldBuilder {
     instancedWalls.instanceMatrix.needsUpdate = true;
     scene.add(instancedWalls);
 
-    // Warm torch lanterns flanking the 4 gates
-    const torchMat = new THREE.MeshStandardMaterial({
-      color: 0xf97316,
-      emissive: 0xea580c,
-      emissiveIntensity: 1.8,
-      roughness: 0.3,
-    });
-    const gateOffsets = [
-      [-3.5, -10],
-      [3.5, -10],
-      [-3.5, 10],
-      [3.5, 10],
-      [-12, -3.5],
-      [-12, 3.5],
-      [12, -3.5],
-      [12, 3.5],
+    // Gate pillars, lintels, braziers, and warm torch lanterns flanking the 4 symmetric gates
+    const gateOffsets: [number, number][] = [
+      [-3.6, -9.92],
+      [3.6, -9.92],
+      [-3.6, 9.92],
+      [3.6, 9.92],
+      [-11.84, -3.6],
+      [-11.84, 3.6],
+      [11.84, -3.6],
+      [11.84, 3.6],
     ];
-    const instTorches = new THREE.InstancedMesh(
-      new THREE.SphereGeometry(0.24, 10, 8),
-      torchMat,
+
+    const instPillars = new THREE.InstancedMesh(
+      new THREE.BoxGeometry(0.95, 2.5, 0.95),
+      wallMat,
       gateOffsets.length,
     );
-    gateOffsets.forEach(([gx, gz], idx) => {
-      dummy.position.set(gx, 2.0, gz);
+    instPillars.castShadow = true;
+    instPillars.receiveShadow = true;
+    gateOffsets.forEach(([px, pz], idx) => {
+      dummy.position.set(px, 1.25, pz);
       dummy.rotation.set(0, 0, 0);
       dummy.scale.setScalar(1);
       dummy.updateMatrix();
-      instTorches.setMatrixAt(idx, dummy.matrix);
+      instPillars.setMatrixAt(idx, dummy.matrix);
+      physics.addStaticBox(px, pz, 0.48, 0.48, 2.5);
     });
-    instTorches.instanceMatrix.needsUpdate = true;
-    scene.add(instTorches);
+    instPillars.instanceMatrix.needsUpdate = true;
+    scene.add(instPillars);
 
     const lintelMat = assets.getPbrMaterial('gate_lintel', {
       key: 'stone_wall',
@@ -245,20 +236,20 @@ export class WorldBuilder {
       hasRoughness: true,
     });
     const lintelDefs: [number, number, number][] = [
-      [0, -10, 0],
-      [0, 10, 0],
-      [-12, 0, Math.PI / 2],
-      [12, 0, Math.PI / 2],
+      [0, -9.92, 0],
+      [0, 9.92, 0],
+      [-11.84, 0, Math.PI / 2],
+      [11.84, 0, Math.PI / 2],
     ];
     const instLintels = new THREE.InstancedMesh(
-      new THREE.BoxGeometry(7.8, 0.42, 0.95),
+      new THREE.BoxGeometry(8.2, 0.42, 1.05),
       lintelMat,
       lintelDefs.length,
     );
     instLintels.castShadow = true;
     instLintels.receiveShadow = true;
     lintelDefs.forEach(([lx, lz, rotY], idx) => {
-      dummy.position.set(lx, 2.48, lz);
+      dummy.position.set(lx, 2.71, lz);
       dummy.rotation.set(0, rotY, 0);
       dummy.scale.setScalar(1);
       dummy.updateMatrix();
@@ -266,6 +257,47 @@ export class WorldBuilder {
     });
     instLintels.instanceMatrix.needsUpdate = true;
     scene.add(instLintels);
+
+    const brazierMat = new THREE.MeshStandardMaterial({
+      color: 0x334155,
+      metalness: 0.35,
+      roughness: 0.45,
+    });
+    const instBraziers = new THREE.InstancedMesh(
+      new THREE.CylinderGeometry(0.26, 0.18, 0.16, 10),
+      brazierMat,
+      gateOffsets.length,
+    );
+    gateOffsets.forEach(([bx, bz], idx) => {
+      dummy.position.set(bx, 2.98, bz);
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.setScalar(1);
+      dummy.updateMatrix();
+      instBraziers.setMatrixAt(idx, dummy.matrix);
+    });
+    instBraziers.instanceMatrix.needsUpdate = true;
+    scene.add(instBraziers);
+
+    const torchMat = new THREE.MeshStandardMaterial({
+      color: 0xf97316,
+      emissive: 0xea580c,
+      emissiveIntensity: 1.8,
+      roughness: 0.3,
+    });
+    const instTorches = new THREE.InstancedMesh(
+      new THREE.SphereGeometry(0.24, 10, 8),
+      torchMat,
+      gateOffsets.length,
+    );
+    gateOffsets.forEach(([gx, gz], idx) => {
+      dummy.position.set(gx, 3.12, gz);
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.setScalar(1);
+      dummy.updateMatrix();
+      instTorches.setMatrixAt(idx, dummy.matrix);
+    });
+    instTorches.instanceMatrix.needsUpdate = true;
+    scene.add(instTorches);
   }
 
   private static buildScenicPerimeter(
