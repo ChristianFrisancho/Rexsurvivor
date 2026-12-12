@@ -779,6 +779,7 @@ export class RealmManager3D {
         Math.hypot(dino.x - this.magmaForgePos.x, dino.z - this.magmaForgePos.z) <= 3.1
       ) {
         dino.setCarriedItem({ type: 'MAGMA_EMBER', state: 'READY' });
+        dino.collectFrom(this.magmaForgePos.x, 1.2, this.magmaForgePos.z);
         this.particles.emitBurst(this.magmaForgePos.x, 1.2, this.magmaForgePos.z, 0xf97316, 12, 4.0);
         return true;
       }
@@ -787,6 +788,7 @@ export class RealmManager3D {
         if (Math.hypot(dino.x - b.wx, dino.z - b.wz) <= 3.0) {
           if (dino.carriedItem?.type === 'MAGMA_EMBER' || dino.dinoClass === 'PYRORAPTOR') {
             if (dino.carriedItem?.type === 'MAGMA_EMBER') dino.setCarriedItem(null);
+            dino.gestureAt('place', b.wx, b.wz);
             this.igniteBrazier(i as 0 | 1 | 2);
             return true;
           }
@@ -806,7 +808,7 @@ export class RealmManager3D {
         if (Math.hypot(dino.x - p.wx, dino.z - p.wz) <= 3.0) {
           const res = rotateSunPillar(this.sunState, i as 0 | 1 | 2);
           this.sunState = res.nextState;
-          p.rotator.rotation.y = this.sunState.pillarAngles[i] * (Math.PI / 2);
+          dino.gestureAt('twist', p.wx, p.wz);
           p.beam.visible = this.sunState.pillarAngles[i] === this.sunState.targetAngles[i];
           audioSystem.playCrystalChime(p.beam.visible ? 1.35 : 0.9);
           this.particles.emitBurst(p.wx, 2.1, p.wz, 0xfacc15, 10, 3.5);
@@ -821,6 +823,7 @@ export class RealmManager3D {
       }
       if (Math.hypot(dino.x - this.sunGongPos.x, dino.z - this.sunGongPos.z) <= 3.0) {
         this.sunState = ringSunGong(this.sunState);
+        dino.gestureAt('strike', this.sunGongPos.x, this.sunGongPos.z);
         audioSystem.playPuzzleUnlock();
         this.callbacks.onScreenShake(0.32);
         this.callbacks.onFloatingText(this.sunGongPos.x, 2.6, this.sunGongPos.z, '¡GONG! REJA ABIERTA (6s)', '#facc15');
@@ -839,6 +842,7 @@ export class RealmManager3D {
         for (const node of this.crystalNodes) {
           if (Math.hypot(dino.x - node.wx, dino.z - node.wz) <= 2.9) {
             const res = activateHarmonicCrystal(this.crystalState, node.idx);
+            dino.gestureAt('strike', node.wx, node.wz);
             this.crystalState = res.nextState;
             audioSystem.playCrystalChime(0.85 + node.idx * 0.18);
             this.particles.emitBurst(node.wx, 1.8, node.wz, node.colorHex, 14, 4.5);
@@ -866,6 +870,7 @@ export class RealmManager3D {
       }
       if (Math.hypot(dino.x - this.frostResetPos.x, dino.z - this.frostResetPos.z) <= 2.9) {
         this.crystalState = resetFrostCubes(this.crystalState);
+        dino.gestureAt('press', this.frostResetPos.x, this.frostResetPos.z);
         audioSystem.playUiClick();
         this.callbacks.onFloatingText(this.frostResetPos.x, 2.2, this.frostResetPos.z, 'CUBOS REINICIADOS', '#fda4af');
         return true;
@@ -880,6 +885,7 @@ export class RealmManager3D {
           const slideRes = slideFrostCube(this.crystalState, i as 0 | 1, dCol, dRow);
           this.crystalState = slideRes.nextState;
           if (slideRes.moved) {
+            dino.gestureAt('press', cm.position.x, cm.position.z);
             audioSystem.playCrystalChime(1.1);
             this.particles.emitBurst(cm.position.x, 0.9, cm.position.z, 0xa5f3fc, 10, 3.2);
           }
@@ -998,6 +1004,12 @@ export class RealmManager3D {
     }
 
     if (this.activeRealm === 'SUN_TEMPLE') {
+      for (const [i, pillar] of this.sunPillars.entries()) {
+        const target = this.sunState.pillarAngles[i] * Math.PI / 2;
+        const diff = target - pillar.rotator.rotation.y;
+        pillar.rotator.rotation.y += Math.atan2(Math.sin(diff), Math.cos(diff)) *
+          (1 - Math.exp(-14 * deltaSec));
+      }
       if (this.sunState.bridgeExtended) {
         this.sunBridgeMesh.position.y = THREE.MathUtils.lerp(this.sunBridgeMesh.position.y, -0.28, deltaSec * 5);
       }

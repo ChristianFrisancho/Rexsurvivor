@@ -4,10 +4,12 @@ import { GAME_CONFIG } from '../config/gameConfig';
 import { logicalSizeToMeters } from '../domain/worldCoordinates';
 import type { AssetRegistry } from './AssetRegistry';
 import type { PhysicsWorld } from './PhysicsWorld';
+import { FoliageMotion } from './FoliageMotion';
 import { SkyDomeBuilder, type RealmId } from './SkyDomeBuilder';
 
 export interface WorldEnvironmentHandles {
-  coreLight: THREE.PointLight;
+  foliage: FoliageMotion;
+  updateCoreLight: (charge: number, time: number) => void;
   dirLight: THREE.DirectionalLight;
   hemiLight: THREE.HemisphereLight;
   skyDome: SkyDomeBuilder;
@@ -36,7 +38,7 @@ export class WorldBuilder {
       const pmremGenerator = new THREE.PMREMGenerator(renderer);
       pmremTarget = pmremGenerator.fromScene(new RoomEnvironment(), 0.04);
       scene.environment = pmremTarget.texture;
-      scene.environmentIntensity = 0.85;
+      scene.environmentIntensity = 0.38;
       pmremGenerator.dispose();
     } else {
       scene.environment = null;
@@ -64,7 +66,7 @@ export class WorldBuilder {
     scene.add(dirLight);
     scene.add(dirLight.target);
 
-    const coreLight = new THREE.PointLight(0x38bdf8, 3.2, 22, 1.4);
+    const coreLight = new THREE.PointLight(0x38bdf8, 1.1, 8, 2);
     coreLight.position.set(0, 2.8, 0);
 
     skyDome.setRealmAtmosphere('OVERWORLD', scene, hemiLight, dirLight);
@@ -79,7 +81,7 @@ export class WorldBuilder {
     WorldBuilder.buildNorthCrystalStreamAndBridge(overworldGroup, assets, physics);
     WorldBuilder.buildSouthFossilCanyonArches(overworldGroup, assets);
     WorldBuilder.buildEastTempleRuinsProps(overworldGroup, assets);
-    WorldBuilder.buildTreesAndFoliage(overworldGroup);
+    const foliage = WorldBuilder.buildTreesAndFoliage(overworldGroup);
     WorldBuilder.buildHorizonLandmarks(overworldGroup, assets);
 
     const updateLightsTarget = (tx: number, tz: number) => {
@@ -101,7 +103,10 @@ export class WorldBuilder {
     };
 
     return {
-      coreLight,
+      foliage,
+      updateCoreLight(charge, time) {
+        coreLight.intensity = 1.1 + charge * 0.012 + Math.sin(time * 4) * 0.08;
+      },
       dirLight,
       hemiLight,
       skyDome,
@@ -112,6 +117,7 @@ export class WorldBuilder {
       setMeteorUrgency,
       updateAtmosphere,
       dispose: () => {
+        foliage.dispose();
         skyDome.dispose();
         pmremTarget?.dispose();
       },
@@ -140,6 +146,10 @@ export class WorldBuilder {
         repeatX: repX,
         repeatY: repY,
       });
+      if (texKey === 'kitchen_tile') {
+        mat.color.setHex(0xd6c8b5);
+        mat.roughness = 0.96;
+      }
       const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, d), mat);
       mesh.rotation.x = -Math.PI / 2;
       mesh.position.set(cx, 0, cz);
@@ -576,8 +586,7 @@ export class WorldBuilder {
     }
   }
 
-  private static buildTreesAndFoliage(group: THREE.Group): void {
-    // 32 Prehistoric Cycad Palms safely dotted across outer quadrants away from roads & gates
+  private static buildTreesAndFoliage(group: THREE.Group): FoliageMotion {
     const palmSpots: [number, number][] = [
       [-20, -22],
       [-28, -36],
@@ -629,16 +638,10 @@ export class WorldBuilder {
       dummy.scale.set(1, hScale, 1);
       dummy.updateMatrix();
       trunks.setMatrixAt(idx, dummy.matrix);
-
-      dummy.position.set(px, 3.2 * hScale, pz);
-      dummy.rotation.set(0, idx * 0.9, 0);
-      dummy.scale.setScalar(1.0 + (idx % 3) * 0.15);
-      dummy.updateMatrix();
-      crowns.setMatrixAt(idx, dummy.matrix);
     });
     trunks.instanceMatrix.needsUpdate = true;
-    crowns.instanceMatrix.needsUpdate = true;
     group.add(trunks, crowns);
+    return new FoliageMotion(crowns, palmSpots);
   }
 
   private static buildHorizonLandmarks(group: THREE.Group, assets: AssetRegistry): void {

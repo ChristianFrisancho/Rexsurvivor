@@ -15,6 +15,8 @@ import {
 } from '../domain/recipeLogic';
 import { logicalToWorld, worldToLogical } from '../domain/worldCoordinates';
 import type { MeshFactory } from '../engine3d/MeshFactory';
+import { StationMotion } from '../engine3d/StationMotion';
+import { stationGesture } from '../engine3d/InteractionMotion';
 import type { ParticlePool } from '../engine3d/ParticlePool';
 import type { PhysicsWorld } from '../engine3d/PhysicsWorld';
 import { audioSystem } from '../systems/AudioSystem';
@@ -73,12 +75,15 @@ interface Station3D {
   boardItem: CarriedItem | null;
   chopElapsed: number;
   chopDuration: number;
+  motion: StationMotion;
   grill: GrillState;
   assembly: AssemblySlots;
   hasExtinguisher: boolean;
 }
 
 export interface GroundItem3D {
+  dropOrigin?: THREE.Vector3;
+  dropProgress: number;
   id: string;
   wx: number;
   wz: number;
@@ -140,6 +145,7 @@ export class KitchenManager3D {
     );
     if (!s || s.stock >= s.maxStock) return false;
     s.stock += 1;
+    s.motion.react();
     return true;
   }
 
@@ -296,7 +302,7 @@ export class KitchenManager3D {
     mesh.position.set(wx, 0.32, wz);
     mesh.scale.setScalar(1.25);
     this.scene.add(mesh);
-    const entry: GroundItem3D = { id, wx, wz, item, mesh };
+    const entry: GroundItem3D = { id, wx, wz, item, mesh, dropProgress: 0 };
     this.groundItems.push(entry);
     return entry;
   }
@@ -310,7 +316,14 @@ export class KitchenManager3D {
     }
 
     for (const g of this.groundItems) {
-      g.mesh.position.y = 0.28 + Math.sin(timeSec * 4.0 + g.wx) * 0.08;
+      const y = 0.28 + Math.sin(timeSec * 4.0 + g.wx) * 0.08;
+      g.mesh.position.set(g.wx, y, g.wz);
+      if (g.dropOrigin) {
+        g.dropProgress = Math.min(1, g.dropProgress + deltaSec / 0.32);
+        g.mesh.position.lerp(g.dropOrigin, 1 - g.dropProgress);
+        g.mesh.position.y += Math.sin(Math.PI * g.dropProgress) * 0.48;
+        if (g.dropProgress === 1) g.dropOrigin = undefined;
+      }
       g.mesh.rotation.y += deltaSec * 1.4;
     }
 
@@ -322,6 +335,11 @@ export class KitchenManager3D {
     }
     for (const s of this.stations) {
       s.ringHighlight.visible = targetedIds.has(s.id);
+      if (s.motion.update(deltaSec, s.itemPreview)) {
+        audioSystem.playChop();
+        const color = s.boardItem?.type === 'CHILI' ? 0x65a30d : 0xeb8062;
+        this.particles.emitBurst(s.wx, 1.2, s.wz, color, 3, 1.8);
+      }
     }
 
     // Tick comales + emit live grill steam / sparks
@@ -352,9 +370,15 @@ export class KitchenManager3D {
           this.callbacks.onBurnFire(s.wx, s.wz + 1.5);
           this.callbacks.onFloatingText(s.wx, 2.2, s.wz, '¡COMIDA QUEMADA!', '#ef4444');
         }
-        this.syncStationPreview(s);
+        if (res.justCooked || res.justBurned) this.syncStationPreview(s);
       }
     }
+  }
+
+  private startStroke(board: Station3D, dino: DinoController3D): void {
+    if (!board.boardItem) return;
+    board.motion.chop(board.boardItem.type, dino.x, dino.z);
+    dino.triggerChopAnim(board.boardItem, board.wx, board.wz);
   }
 
   processContinuousChop(dino: DinoController3D, deltaSec: number): void {
@@ -366,13 +390,10 @@ export class KitchenManager3D {
     if (!dur) return;
     board.chopDuration = dur;
     board.chopElapsed += deltaSec;
-    if (Math.floor((board.chopElapsed - deltaSec) * 4) !== Math.floor(board.chopElapsed * 4)) {
-      dino.triggerChopAnim();
-    }
+    if (!board.motion.cutting) this.startStroke(board, dino);
     if (board.chopElapsed >= board.chopDuration) {
       board.boardItem = { type: board.boardItem.type, state: 'CHOPPED' };
       board.chopElapsed = 0;
-      audioSystem.playChop();
       this.particles.emitBurst(board.wx, 1.3, board.wz, 0x4ade80, 10, 3.2);
       this.callbacks.onFloatingText(board.wx, 2.0, board.wz, '¡LISTO!', '#4ade80');
       this.syncStationPreview(board);
@@ -388,6 +409,8 @@ export class KitchenManager3D {
         const [picked] = this.groundItems.splice(idx, 1);
         this.scene.remove(picked.mesh);
         dino.setCarriedItem(picked.item);
+        const { x, y, z } = picked.mesh.position;
+        dino.collectFrom(x, y, z);
         return true;
       }
     }
@@ -395,18 +418,27 @@ export class KitchenManager3D {
     const station = this.findNearestStation(dino.x, dino.z, 3.6);
     if (!station) {
       if (dino.carriedItem && dino.carriedItem.type !== 'EXTINGUISHER') {
-        this.spawnGroundItem(
+        const dropped = this.spawnGroundItem(
           dino.x + dino.facingX * 1.1,
           dino.z + dino.facingZ * 1.1,
           dino.carriedItem,
         );
+        dropped.dropOrigin = dino.rig.carryAnchor.getWorldPosition(new THREE.Vector3());
+        dino.gestureAt('toss', dropped.wx, dropped.wz);
         dino.setCarriedItem(null);
         return true;
       }
       return false;
     }
 
-    return this.interactWithStation(dino, station);
+    if (!this.interactWithStation(dino, station)) return false;
+    station.motion.react();
+    if (dino.carriedItem) {
+      dino.collectFrom(station.wx, station.itemAnchor.position.y, station.wz);
+    } else if (station.type !== 'CHOP_BOARD') {
+      dino.gestureAt(stationGesture(station.type), station.wx, station.wz);
+    }
+    return true;
   }
 
   private interactWithStation(dino: DinoController3D, s: Station3D): boolean {
@@ -466,8 +498,7 @@ export class KitchenManager3D {
             s.chopElapsed = 0;
             s.chopDuration = dur;
             dino.setCarriedItem(null);
-            dino.triggerChopAnim();
-            audioSystem.playChop();
+            this.startStroke(s, dino);
             this.syncStationPreview(s);
             return true;
           }
@@ -485,9 +516,7 @@ export class KitchenManager3D {
           if (dur) {
             s.chopDuration = dur;
             s.chopElapsed += 0.4;
-            dino.triggerChopAnim();
-            audioSystem.playChop();
-            this.particles.emitBurst(s.wx, 1.2, s.wz, 0xfef08a, 5, 2.5);
+            this.startStroke(s, dino);
             if (s.chopElapsed >= s.chopDuration) {
               s.boardItem = { type: s.boardItem.type, state: 'CHOPPED' };
               s.chopElapsed = 0;
@@ -742,6 +771,7 @@ export class KitchenManager3D {
         maxStock: opts?.maxStock ?? 0,
         boardItem: null,
         chopElapsed: 0,
+        motion: new StationMotion(type, group, dynamicPart),
         chopDuration: GAME_CONFIG.timers.chopBaseSeconds,
         grill: createEmptyGrillState(),
         assembly: createEmptyAssemblySlots(),

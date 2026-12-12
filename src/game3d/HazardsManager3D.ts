@@ -265,6 +265,7 @@ export class HazardsManager3D {
 
   sprayFoam(dino: DinoController3D, deltaSec: number): boolean {
     if (dino.carriedItem?.type !== 'EXTINGUISHER') return false;
+    dino.gestureAt('spray', dino.x + dino.facingX, dino.z + dino.facingZ);
 
     this.foamTimer -= deltaSec;
     if (this.foamTimer <= 0) {

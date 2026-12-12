@@ -1,8 +1,11 @@
 import * as THREE from 'three';
-import type { DinoClass } from '../types/gameTypes';
+import type { DinoClass, IngredientType } from '../types/gameTypes';
+import { chopStroke, sampleChop } from './chopMotion';
+import type { InteractionMotion } from './InteractionMotion';
 import type { DinoRig } from './DinoRigBuilder';
 
 export interface DinoAnimStateInput {
+  interaction: InteractionMotion;
   deltaSec: number;
   timeSec: number;
   dinoClass: DinoClass;
@@ -11,13 +14,16 @@ export interface DinoAnimStateInput {
   isCharging: boolean;
   isCarrying: boolean;
   isChanneling: boolean;
+  harvestProgress: number | null;
+  hatFlick: number;
+  hatLift: number;
   yawVelocity: number;
   worldX: number;
   worldZ: number;
   onFootstep?: (x: number, z: number, heavy: boolean) => void;
 }
 
-type OneShotKind = 'NONE' | 'CHOP' | 'FLAME' | 'ROAR' | 'HAT_THROW' | 'HAT_KICK';
+type OneShotKind = 'NONE' | 'CHOP' | 'FLAME' | 'ROAR';
 
 export class DinoAnimator3D {
   private readonly rig: DinoRig;
@@ -33,6 +39,7 @@ export class DinoAnimator3D {
   private oneShot: OneShotKind = 'NONE';
   private oneShotElapsed = 0;
   private oneShotDuration = 0;
+  private chopType: IngredientType = 'CHILI';
 
   constructor(rig: DinoRig, idSeed = 1) {
     this.rig = rig;
@@ -40,10 +47,11 @@ export class DinoAnimator3D {
     this.blinkTimer = 1.8 + (idSeed % 3) * 0.7;
   }
 
-  triggerChop(duration = 0.28): void {
+  triggerChop(type: IngredientType): void {
+    this.chopType = type;
     this.oneShot = 'CHOP';
     this.oneShotElapsed = 0;
-    this.oneShotDuration = duration;
+    this.oneShotDuration = chopStroke(type).seconds;
   }
 
   triggerFlame(duration = 0.55): void {
@@ -58,22 +66,10 @@ export class DinoAnimator3D {
     this.oneShotDuration = duration;
   }
 
-  triggerHatThrow(duration = 0.3): void {
-    this.oneShot = 'HAT_THROW';
-    this.oneShotElapsed = 0;
-    this.oneShotDuration = duration;
-  }
-
-  triggerHatFootCatch(duration = 0.52): void {
-    this.oneShot = 'HAT_KICK';
-    this.oneShotElapsed = 0;
-    this.oneShotDuration = duration;
-  }
-
   update(input: DinoAnimStateInput): void {
     const dt = Math.min(0.05, Math.max(0.001, input.deltaSec));
-    const lerpFast = Math.min(1, dt * 16);
-    const lerpMed = Math.min(1, dt * 10);
+    const lerpFast = 1 - Math.exp(-20 * dt);
+    const lerpMed = 1 - Math.exp(-11 * dt);
     const isTri = input.dinoClass === 'TRICERATOPS';
 
     // 1. Automatic eye blinking
@@ -183,7 +179,16 @@ export class DinoAnimator3D {
       tail2Y = Math.sin(t * 2.0 - 0.8) * 0.18;
       tail3Y = Math.sin(t * 2.0 - 1.6) * 0.22;
 
-      if (input.isChanneling) {
+      if (input.harvestProgress !== null) {
+        const reach = Math.sin(Math.PI * input.harvestProgress);
+        const pull = Math.sin(Math.PI * 4 * input.harvestProgress) * reach;
+        pelvisY -= reach * 0.16;
+        chestPitch = 0.32 * reach;
+        headPitch = 0.24 * reach;
+        armLX = -1.2 * reach + pull * 0.4;
+        armRX = -1.2 * reach - pull * 0.4;
+        tail1X = -0.24 * reach;
+      } else if (input.isChanneling) {
         chestPitch = -0.14;
         headPitch = -0.22;
         armLX = -0.85 + Math.sin(t * 9.0) * 0.12;
@@ -191,50 +196,62 @@ export class DinoAnimator3D {
       }
     }
 
+    // Additive reach layer; the hat and special moves take priority.
+    const action = input.interaction;
+    const free = this.oneShot === 'NONE' && !input.hatFlick && !input.hatLift;
+    const twist = free ? action.twist : 0;
+    if (free) {
+      pelvisY -= action.crouch;
+      torsoPitch += action.lean;
+      headPitch += action.lean * 0.45;
+      armLX -= action.reach * 0.7 + twist;
+      armRX -= action.reach * 0.7 - twist;
+      elbowLX += action.recoil;
+      elbowRX += action.recoil;
+      kneeLX += action.crouch * 1.8;
+      kneeRX += action.crouch * 1.8;
+      legLX -= action.crouch;
+      legRX -= action.crouch;
+      tail1X -= action.lean * 0.6;
+    }
+    this.rig.chestGroup.rotation.y = THREE.MathUtils.lerp(
+      this.rig.chestGroup.rotation.y, twist, lerpFast,
+    );
+
     // Banking into turns
     const targetBank = THREE.MathUtils.clamp(-input.yawVelocity * 0.032, -0.26, 0.26);
     this.bankAngle = THREE.MathUtils.lerp(this.bankAngle, targetBank, lerpMed);
-    this.rig.pelvisGroup.rotation.z = pelvisRoll + this.bankAngle;
 
     // 4. Layered dramatic one-shot overrides
-    if (this.oneShot === 'HAT_KICK') {
-      const p = THREE.MathUtils.clamp(this.oneShotElapsed / Math.max(0.01, this.oneShotDuration), 0, 1);
-      // 0..0.38: plant left leg & cock right knee; 0.38..0.68: snap high juggle kick + look up; 0.68..1.0: celebratory settle!
-      const kickPeak = Math.sin(Math.min(1, p / 0.72) * Math.PI);
-      const snapKick = p < 0.38 ? p / 0.38 : Math.max(0, 1 - (p - 0.38) / 0.45);
-      pelvisY = this.rig.pelvisRestY + kickPeak * 0.18;
-      torsoPitch = -0.28 * kickPeak;
-      pelvisRoll = -0.16 * kickPeak; // lean slightly left for balance
-
-      // Planted left leg steady, right leg executes crisp soccer juggle kick!
-      legLX = 0.16 * kickPeak;
-      kneeLX = 0.24 * kickPeak;
-      legRX = -1.25 * kickPeak; // swings thigh sharply forward (+Z)
-      kneeRX = p < 0.35 ? 0.65 * (p / 0.35) : THREE.MathUtils.lerp(0.65, 0.04, Math.min(1, (p - 0.35) / 0.25)) * snapKick;
-      ankleRX = -0.45 * kickPeak; // flick toes upward at hat!
-
-      // Balance arms spread outward + head looks skyward tracking the bounced hat
-      armLX = -0.45;
-      armLZ = -0.55 * kickPeak;
-      armRX = -0.45;
-      armRZ = 0.55 * kickPeak;
-      headPitch = -0.52 * kickPeak;
-      jawOpen = 0.28 * kickPeak;
-    } else if (this.oneShot === 'HAT_THROW') {
-      const p = THREE.MathUtils.clamp(this.oneShotElapsed / Math.max(0.01, this.oneShotDuration), 0, 1);
-      const flick = Math.sin(p * Math.PI);
-      torsoPitch = -0.2 * flick;
-      headPitch = -0.35 * flick;
-      armRX = -1.15 * flick;
-      armRZ = 0.22 * flick;
+    if (input.hatLift > 0) {
+      const lift = input.hatLift;
+      pelvisRoll -= 0.2 * lift;
+      torsoPitch -= 0.28 * lift;
+      legRX = -1.52 * lift;
+      kneeRX = 0.55 * Math.sin(Math.PI * lift);
+      ankleRX = 0.52 * lift;
+      armLZ -= 0.52 * lift;
+      armRZ += 0.52 * lift;
+      headPitch = 0.34 * Math.sin(Math.PI * lift) - 0.42 * lift ** 3;
+      tail1X = -0.22 * lift;
+    } else if (input.hatFlick !== 0) {
+      torsoPitch += 0.23 * input.hatFlick;
+      neckPitch += 0.26 * input.hatFlick;
+      headPitch += 0.48 * input.hatFlick;
+      pelvisY -= 0.095 * input.hatFlick;
+      tail1X -= 0.24 * input.hatFlick;
     } else if (this.oneShot === 'CHOP') {
       const p = THREE.MathUtils.clamp(this.oneShotElapsed / Math.max(0.01, this.oneShotDuration), 0, 1);
-      const strike = Math.sin(p * Math.PI * 2);
-      torsoPitch += 0.22;
-      armRX = -0.75 + strike * 0.55;
-      elbowRX = -0.45 + strike * 0.3;
-      armLX = -0.68 - strike * 0.42;
-      headPitch = 0.16;
+      const stroke = sampleChop(this.chopType, p);
+      torsoPitch += 0.12 + stroke.swing * 0.26;
+      pelvisY -= stroke.impact * 0.11;
+      armRX = -1.02 + stroke.swing * 0.95;
+      elbowRX = -0.48 + stroke.swing * 0.4;
+      armRZ += stroke.sweep;
+      armLX = -0.86 + stroke.support;
+      headPitch = 0.20 + stroke.impact * 0.16;
+      headYaw = -stroke.sweep * 0.55;
+      tail1X = -stroke.swing * 0.2;
     } else if (this.oneShot === 'FLAME') {
       const p = THREE.MathUtils.clamp(this.oneShotElapsed / Math.max(0.01, this.oneShotDuration), 0, 1);
       if (p < 0.25) {
@@ -266,6 +283,9 @@ export class DinoAnimator3D {
     }
 
     // 5. Apply smooth damped transforms to skeletal joints
+    this.rig.pelvisGroup.rotation.z = THREE.MathUtils.lerp(
+      this.rig.pelvisGroup.rotation.z, pelvisRoll + this.bankAngle, lerpFast,
+    );
     this.rig.pelvisGroup.position.y = THREE.MathUtils.lerp(this.rig.pelvisGroup.position.y, pelvisY, lerpFast);
     this.rig.torsoGroup.rotation.x = THREE.MathUtils.lerp(this.rig.torsoGroup.rotation.x, torsoPitch, lerpFast);
     this.rig.chestGroup.rotation.x = THREE.MathUtils.lerp(this.rig.chestGroup.rotation.x, chestPitch, lerpFast);

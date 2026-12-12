@@ -5,7 +5,7 @@ Thumbs.db
 .idea/
 *.swp
 *.swo
-
+.atl
 # Environments & Secrets
 .env
 .env.*

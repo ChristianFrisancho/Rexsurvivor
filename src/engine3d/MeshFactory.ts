@@ -215,7 +215,7 @@ export class MeshFactory {
           new THREE.MeshStandardMaterial({
             color: 0x7dd3fc,
             emissive: 0x0ea5e9,
-            emissiveIntensity: 1.5,
+            emissiveIntensity: 0.65,
           }),
         );
         tipGlow.position.set(Math.cos(angle) * 0.88, 1.85, Math.sin(angle) * 0.88);
@@ -228,8 +228,8 @@ export class MeshFactory {
       const crystalMat = new THREE.MeshStandardMaterial({
         color: 0x67e8f9,
         emissive: 0x0ea5e9,
-        emissiveIntensity: 1.6,
-        roughness: 0.12,
+        emissiveIntensity: 0.72,
+        roughness: 0.32,
         metalness: 0.25,
       });
       const crystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.54, 0), crystalMat);
@@ -407,21 +407,24 @@ export class MeshFactory {
         );
         board.position.y = 0.98;
         board.receiveShadow = true;
-        // Forged chef cleaver resting beside cutting board
+        // Pivot at the grip so blade and handle always move together.
+        const cleaver = new THREE.Group();
+        cleaver.position.set(0.45, 1.07, 0.29);
+        cleaver.rotation.y = -0.2;
         const cleaverBlade = new THREE.Mesh(
-          new THREE.BoxGeometry(0.18, 0.025, 0.46),
-          new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.82, roughness: 0.2 }),
+          new THREE.BoxGeometry(0.28, 0.045, 0.62),
+          new THREE.MeshStandardMaterial({ color: 0xdbeafe, metalness: 0.36, roughness: 0.4 }),
         );
-        cleaverBlade.position.set(0.5, 1.04, -0.08);
-        cleaverBlade.rotation.y = 0.25;
+        cleaverBlade.position.set(0, 0, -0.47);
+        cleaverBlade.castShadow = true;
         const cleaverHandle = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.032, 0.036, 0.24, 8),
+          new THREE.CylinderGeometry(0.055, 0.065, 0.36, 8),
           new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.65 }),
         );
         cleaverHandle.rotation.x = Math.PI / 2;
-        cleaverHandle.rotation.z = -0.25;
-        cleaverHandle.position.set(0.42, 1.04, 0.24);
-        group.add(board, cleaverBlade, cleaverHandle);
+        cleaver.add(cleaverBlade, cleaverHandle);
+        dynamicPart = cleaver;
+        group.add(board, cleaver);
       } else if (type === 'COMAL') {
         const emberMat = this.assets.getPbrMaterial('comal_lava', {
           key: 'lava',
