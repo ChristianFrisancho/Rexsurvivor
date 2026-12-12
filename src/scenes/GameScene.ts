@@ -16,6 +16,7 @@ import { MiniDino } from '../entities/MiniDino';
 import { Pterodactyl } from '../entities/Pterodactyl';
 import { PushableRock } from '../entities/PushableRock';
 import { ResourceNode } from '../entities/ResourceNode';
+import { audioSystem } from '../systems/AudioSystem';
 import { EventBus } from '../systems/EventBus';
 import { FireSystem } from '../systems/FireSystem';
 import { KitchenSystem } from '../systems/KitchenSystem';
@@ -38,6 +39,7 @@ export class GameScene extends Phaser.Scene {
   private dino2!: Dinosaur;
   private activeDino!: Dinosaur;
   private chefHat!: ChefHat;
+  private secondHatSprite?: Phaser.GameObjects.Image;
   private kitchen!: KitchenSystem;
   private fireSystem!: FireSystem;
 
@@ -67,7 +69,6 @@ export class GameScene extends Phaser.Scene {
 
   private timeRemaining: number = GAME_CONFIG.timers.meteorSeconds;
   private gameEnded = false;
-  private muted = false;
 
   private keys!: {
     w: Phaser.Input.Keyboard.Key;
@@ -77,6 +78,7 @@ export class GameScene extends Phaser.Scene {
     q: Phaser.Input.Keyboard.Key;
     e: Phaser.Input.Keyboard.Key;
     f: Phaser.Input.Keyboard.Key;
+    m: Phaser.Input.Keyboard.Key;
     space: Phaser.Input.Keyboard.Key;
     shift: Phaser.Input.Keyboard.Key;
     enter: Phaser.Input.Keyboard.Key;
@@ -104,11 +106,16 @@ export class GameScene extends Phaser.Scene {
     this.wildfireNorthNext = true;
     this.channelMap.clear();
     this.puzzleState = createInitialPuzzleState();
+    this.secondHatSprite = undefined;
   }
 
   create(): void {
     const { width, height } = GAME_CONFIG.world;
     this.physics.world.setBounds(0, 0, width, height);
+
+    if (this.input.keyboard) {
+      this.input.keyboard.enabled = true;
+    }
 
     this.buildWorldMap();
     this.buildKitchenWalls();
@@ -146,6 +153,8 @@ export class GameScene extends Phaser.Scene {
     this.handleInputs(deltaSec);
     if (this.mode === '1P') {
       this.updateDinobot(deltaSec);
+    } else {
+      this.updateCoopCamera(deltaSec);
     }
 
     this.kitchen.update(deltaSec);
@@ -156,7 +165,15 @@ export class GameScene extends Phaser.Scene {
     this.updateMiniDinos(deltaSec);
     this.checkChargeRockCollision();
 
-    this.chefHat.update(deltaSec, this.activeDino, this.time.now);
+    this.chefHat.update(
+      deltaSec,
+      this.mode === '1P' ? this.activeDino : this.dino1,
+      this.time.now,
+    );
+    if (this.secondHatSprite) {
+      const bob = Math.sin(this.time.now * 0.01) * 1.5;
+      this.secondHatSprite.setPosition(this.dino2.x, this.dino2.y - 27 + bob);
+    }
 
     const hatCooldownRatio = this.chefHat.getCooldownRatio();
     this.dino1.syncVisuals(
@@ -186,6 +203,7 @@ export class GameScene extends Phaser.Scene {
         this.kitchen.spawnGroundItem(x, y, { type: rewardKind, state: 'RAW' });
         this.spawnFloatingText(x, y - 42, '+RECURSO RESCATADO', '#4ade80');
       },
+      onExtinguishSound: () => audioSystem.playExtinguish(),
     });
 
     this.kitchen = new KitchenSystem(this, {
@@ -204,6 +222,9 @@ export class GameScene extends Phaser.Scene {
       onLaserReachedMax: () => {
         this.finishGame(true);
       },
+      onChopSound: () => audioSystem.playChop(),
+      onSizzleSound: () => audioSystem.playSizzle(),
+      onTacoDeliverSound: () => audioSystem.playTacoDeliver(),
     });
   }
 
@@ -369,6 +390,12 @@ export class GameScene extends Phaser.Scene {
     this.activeDino = this.dino1;
     this.chefHat = new ChefHat(this, this.dino1);
 
+    if (this.mode === '2P') {
+      this.secondHatSprite = this.add
+        .image(this.dino2.x, this.dino2.y - 27, 'chef_hat')
+        .setDepth(25);
+    }
+
     this.physics.add.collider(this.dino1.sprite, this.wallGroup);
     this.physics.add.collider(this.dino2.sprite, this.wallGroup);
     this.physics.add.collider(this.dino1.sprite, this.kitchen.getColliderGroup());
@@ -381,7 +408,36 @@ export class GameScene extends Phaser.Scene {
   private setupCamera(): void {
     const cam = this.cameras.main;
     cam.setBounds(0, 0, GAME_CONFIG.world.width, GAME_CONFIG.world.height);
-    cam.startFollow(this.activeDino.sprite, true, 0.08, 0.08);
+    if (this.mode === '1P') {
+      cam.startFollow(this.activeDino.sprite, true, 0.08, 0.08);
+    } else {
+      cam.centerOn(1000, 750);
+    }
+  }
+
+  private updateCoopCamera(deltaSec: number): void {
+    const cam = this.cameras.main;
+    const midX = (this.dino1.x + this.dino2.x) / 2;
+    const midY = (this.dino1.y + this.dino2.y) / 2;
+
+    const dx = Math.abs(this.dino1.x - this.dino2.x);
+    const dy = Math.abs(this.dino1.y - this.dino2.y);
+    const desiredZoom = Phaser.Math.Clamp(
+      Math.min(
+        (GAME_CONFIG.viewport.width - 240) / Math.max(420, dx + 260),
+        (GAME_CONFIG.viewport.height - 180) / Math.max(300, dy + 220),
+      ),
+      0.62,
+      1.0,
+    );
+
+    const t = Math.min(1, deltaSec * 4.5);
+    cam.zoom = Phaser.Math.Linear(cam.zoom, desiredZoom, t);
+
+    const targetScrollX = midX - cam.width / 2;
+    const targetScrollY = midY - cam.height / 2;
+    cam.scrollX = Phaser.Math.Linear(cam.scrollX, targetScrollX, t);
+    cam.scrollY = Phaser.Math.Linear(cam.scrollY, targetScrollY, t);
   }
 
   private setupInputs(): void {
@@ -397,6 +453,7 @@ export class GameScene extends Phaser.Scene {
       q: kb.addKey(Phaser.Input.Keyboard.KeyCodes.Q),
       e: kb.addKey(Phaser.Input.Keyboard.KeyCodes.E),
       f: kb.addKey(Phaser.Input.Keyboard.KeyCodes.F),
+      m: kb.addKey(Phaser.Input.Keyboard.KeyCodes.M),
       space: kb.addKey(Phaser.Input.Keyboard.KeyCodes.SPACE),
       shift: kb.addKey(Phaser.Input.Keyboard.KeyCodes.SHIFT),
       enter: kb.addKey(Phaser.Input.Keyboard.KeyCodes.ENTER),
@@ -410,6 +467,10 @@ export class GameScene extends Phaser.Scene {
   private handleInputs(deltaSec: number): void {
     if (!this.keys) {
       return;
+    }
+
+    if (Phaser.Input.Keyboard.JustDown(this.keys.m)) {
+      this.handleMuteToggle();
     }
 
     if (this.mode === '1P') {
@@ -482,6 +543,7 @@ export class GameScene extends Phaser.Scene {
         false,
       );
       if (!ok) return;
+      audioSystem.playDash();
       this.spawnSparkles(dino.x, dino.y, 'particle_leaf');
       this.repelPterodactylsNear(dino.x, dino.y);
       return;
@@ -494,6 +556,7 @@ export class GameScene extends Phaser.Scene {
         true,
       );
       if (!ok) return;
+      audioSystem.playCharge();
       this.cameras.main.shake(150, 0.006);
       this.spawnSparkles(dino.x, dino.y, 'particle_star');
       const distRock = Phaser.Math.Distance.Between(
@@ -509,10 +572,10 @@ export class GameScene extends Phaser.Scene {
       return;
     }
 
-    // PYRORAPTOR: Flame Cone
     if (!dino.triggerCooldownOnly()) {
       return;
     }
+    audioSystem.playFlame();
     const angleDeg = Phaser.Math.RadToDeg(Math.atan2(dino.facingY, dino.facingX));
     const flame = this.add.particles(
       dino.x + dino.facingX * 22,
@@ -630,6 +693,7 @@ export class GameScene extends Phaser.Scene {
           this.clearChannel(dino);
           const nextClass = getNextDinoClass(dino.dinoClass);
           dino.setDinoClass(nextClass);
+          audioSystem.playMutate();
           this.spawnSparkles(this.totemPos.x, this.totemPos.y, 'particle_star');
           this.spawnFloatingText(
             dino.x,
@@ -740,6 +804,7 @@ export class GameScene extends Phaser.Scene {
       target,
     );
     this.pterodactyls.push(ptero);
+    audioSystem.playPterodactylAlert();
     EventBus.emitHudAlert({
       text: '¡AVISTAMIENTO DE PTERODÁCTILO!',
       color: '#f3e8ff',
@@ -897,6 +962,7 @@ export class GameScene extends Phaser.Scene {
     this.puzzleState = evalRes.nextState;
 
     if (evalRes.reward === 'MINI_DINO') {
+      audioSystem.playPuzzleUnlock();
       this.cageSprite.setTexture('cage_open');
       this.spawnSparkles(1560, 1025, 'particle_star');
       this.spawnFloatingText(1560, 960, '¡MINI-DINO LIBERADO!', '#5eead4');
@@ -904,6 +970,7 @@ export class GameScene extends Phaser.Scene {
       this.dino1.dinobotHoldingPlate = false;
       this.dino2.dinobotHoldingPlate = false;
     } else if (evalRes.reward === 'GOLDEN_CHILI') {
+      audioSystem.playPuzzleUnlock();
       this.chestSprite.setTexture('chest_golden_open');
       this.spawnSparkles(1700, 1025, 'particle_star');
       this.spawnFloatingText(1700, 960, '¡CHILE DORADO +35%!', '#facc15');
@@ -947,7 +1014,7 @@ export class GameScene extends Phaser.Scene {
         this.plateBPos.y,
       ) <= 46;
 
-    this.chefHat.throwTo(fromDino, toDino, () => {
+    const started = this.chefHat.throwTo(fromDino, toDino, () => {
       fromDino.hasHat = false;
       fromDino.dinobotHoldingPlate = onPlateA || onPlateB;
       fromDino.dinobotHarvestTimer = 0;
@@ -962,6 +1029,9 @@ export class GameScene extends Phaser.Scene {
       this.activeDino = toDino;
       this.cameras.main.startFollow(this.activeDino.sprite, true, 0.08, 0.08);
     });
+    if (started) {
+      audioSystem.playHatThrow();
+    }
   }
 
   private findNearestReadyNode(
@@ -1054,7 +1124,7 @@ export class GameScene extends Phaser.Scene {
       chiliMax: GAME_CONFIG.stocks.chiliMax,
       activeFires: this.fireSystem.getActiveCount(),
       miniDinoRemaining: miniRemaining,
-      muted: this.muted,
+      muted: audioSystem.isMuted(),
       dinos: [toHud(this.dino1), toHud(this.dino2)],
       alerts,
       cameraView: {
@@ -1068,7 +1138,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   private handleMuteToggle(): void {
-    this.muted = !this.muted;
+    audioSystem.toggleMute();
   }
 
   private finishGame(victory: boolean): void {

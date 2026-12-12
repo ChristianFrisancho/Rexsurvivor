@@ -35,11 +35,11 @@
 - [x] Verify Phase 4 tests and build (`npm test && npm run build`)
 
 ## Phase 5: Procedural Audio, MenuScene, 2P Local Co-op & AWS Client
-- [ ] Implement `src/systems/AudioSystem.ts` using Web Audio API
-- [ ] Implement `src/scenes/MenuScene.ts` (`1P` vs `2P` selector, controls guide, recipe banner)
-- [ ] Complete `2P` Local Co-op inputs and dynamic zoom camera in `GameScene.ts`
-- [ ] Implement `src/domain/leaderboardValidation.ts`, `src/services/awsService.ts`, and `EndScene.ts` leaderboard UI
-- [ ] Verify Phase 5 tests and build (`npm test && npm run build`)
+- [x] Implement `src/systems/AudioSystem.ts` using Web Audio API
+- [x] Implement `src/scenes/MenuScene.ts` (`1P` vs `2P` selector, controls guide, recipe banner)
+- [x] Complete `2P` Local Co-op inputs and dynamic zoom camera in `GameScene.ts`
+- [x] Implement `src/domain/leaderboardValidation.ts`, `src/services/awsService.ts`, and `EndScene.ts` leaderboard UI
+- [x] Verify Phase 5 tests and build (`npm test && npm run build`)
 
 ## Phase 6: AWS Infrastructure, Juice Polish, Docs & End-to-End Browser QA
 - [ ] Create `infra/aws/template.yaml`, `infra/aws/lambdas/scores/index.mjs`, and `infra/aws/README.md`
