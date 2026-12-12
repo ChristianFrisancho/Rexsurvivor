@@ -1,0 +1,756 @@
+import * as THREE from 'three';
+import { GAME_CONFIG } from '../config/gameConfig';
+import {
+  advanceGrillState,
+  applyAssemblyItem,
+  canAcceptAssemblyItem,
+  createEmptyAssemblySlots,
+  createEmptyGrillState,
+  getAssemblyResult,
+  getChopDuration,
+  getLaserChargeForItem,
+  instantCookGrill,
+  startGrillCooking,
+  type GrillState,
+} from '../domain/recipeLogic';
+import { logicalToWorld, worldToLogical } from '../domain/worldCoordinates';
+import type { MeshFactory } from '../engine3d/MeshFactory';
+import type { ParticlePool } from '../engine3d/ParticlePool';
+import type { PhysicsWorld } from '../engine3d/PhysicsWorld';
+import { audioSystem } from '../systems/AudioSystem';
+import type {
+  AssemblySlots,
+  CarriedItem,
+  Point2D,
+  StationType,
+} from '../types/gameTypes';
+import type { DinoController3D } from './DinoController3D';
+
+export interface ProjectedLabel {
+  id: string;
+  wx: number;
+  wy: number;
+  wz: number;
+  text: string;
+  color: string;
+  progress?: number;
+  progressColor?: string;
+}
+
+export interface Kitchen3DCallbacks {
+  onFloatingText: (wx: number, wy: number, wz: number, text: string, color: string) => void;
+  onScreenShake: (intensity?: number) => void;
+  onBurnFire: (wx: number, wz: number) => void;
+  onLaserReachedMax: () => void;
+}
+
+interface Station3D {
+  id: string;
+  type: StationType;
+  wx: number;
+  wz: number;
+  group: THREE.Group;
+  ringHighlight: THREE.Mesh;
+  dynamicPart?: THREE.Object3D;
+  itemAnchor: THREE.Group;
+  itemPreview?: THREE.Group;
+  stock: number;
+  maxStock: number;
+  boardItem: CarriedItem | null;
+  chopElapsed: number;
+  chopDuration: number;
+  grill: GrillState;
+  assembly: AssemblySlots;
+  hasExtinguisher: boolean;
+}
+
+export interface GroundItem3D {
+  id: string;
+  wx: number;
+  wz: number;
+  item: CarriedItem;
+  mesh: THREE.Group;
+}
+
+export class KitchenManager3D {
+  private readonly scene: THREE.Scene;
+  private readonly factory: MeshFactory;
+  private readonly particles: ParticlePool;
+  private readonly callbacks: Kitchen3DCallbacks;
+
+  private readonly stations: Station3D[] = [];
+  private readonly groundItems: GroundItem3D[] = [];
+  private groundCounter = 0;
+
+  laserCharge = 0;
+  tacosDelivered = 0;
+
+  constructor(
+    scene: THREE.Scene,
+    factory: MeshFactory,
+    physics: PhysicsWorld,
+    particles: ParticlePool,
+    callbacks: Kitchen3DCallbacks,
+  ) {
+    this.scene = scene;
+    this.factory = factory;
+    this.particles = particles;
+    this.callbacks = callbacks;
+
+    this.createStations(physics);
+  }
+
+  getMeatStock(): number {
+    return this.getStationByType('CRATE_MEAT')?.stock ?? 0;
+  }
+
+  getChiliStock(): number {
+    return this.getStationByType('CRATE_CHILI')?.stock ?? 0;
+  }
+
+  getCrateLogicalPosition(type: 'MEAT' | 'CHILI'): Point2D {
+    const s = this.getStationByType(
+      type === 'MEAT' ? 'CRATE_MEAT' : 'CRATE_CHILI',
+    );
+    if (!s) return { x: 940, y: 650 };
+    const logical = worldToLogical(s.wx, s.wz + 2.1);
+    return logical;
+  }
+
+  depositToCrate(type: 'MEAT' | 'CHILI'): boolean {
+    const s = this.getStationByType(
+      type === 'MEAT' ? 'CRATE_MEAT' : 'CRATE_CHILI',
+    );
+    if (!s || s.stock >= s.maxStock) return false;
+    s.stock += 1;
+    return true;
+  }
+
+  getCookedComalForMiniDino(): { id: string; wx: number; wz: number; lx: number; ly: number } | null {
+    const s = this.stations.find((st) => st.type === 'COMAL' && st.grill.phase === 'COOKED');
+    if (!s) return null;
+    const logical = worldToLogical(s.wx + 1.4, s.wz);
+    return { id: s.id, wx: s.wx, wz: s.wz, lx: logical.x, ly: logical.y };
+  }
+
+  getAssemblyNeedingMeat(): { id: string; wx: number; wz: number; lx: number; ly: number } | null {
+    const s = this.stations.find((st) => st.type === 'ASSEMBLY' && !st.assembly.hasCookedMeat);
+    if (!s) return null;
+    const logical = worldToLogical(s.wx - 1.4, s.wz);
+    return { id: s.id, wx: s.wx, wz: s.wz, lx: logical.x, ly: logical.y };
+  }
+
+  takeCookedMeatFromComal(id: string): CarriedItem | null {
+    const s = this.stations.find(
+      (st) => st.id === id && st.type === 'COMAL' && st.grill.phase === 'COOKED',
+    );
+    if (!s || !s.grill.item) return null;
+    const item = { ...s.grill.item };
+    s.grill = createEmptyGrillState();
+    this.syncStationPreview(s);
+    return item;
+  }
+
+  placeCookedMeatOnAssembly(id: string, item: CarriedItem): boolean {
+    const s = this.stations.find((st) => st.id === id && st.type === 'ASSEMBLY');
+    if (!s || !canAcceptAssemblyItem(s.assembly, item)) return false;
+    const updated = applyAssemblyItem(s.assembly, item);
+    if (!updated) return false;
+    s.assembly = updated;
+    this.syncStationPreview(s);
+    return true;
+  }
+
+  instantCookComalesInCone(
+    wx: number,
+    wz: number,
+    dirX: number,
+    dirZ: number,
+    rangeMeters: number,
+  ): boolean {
+    let hit = false;
+    for (const s of this.stations) {
+      if (s.type !== 'COMAL') continue;
+      const dx = s.wx - wx;
+      const dz = s.wz - wz;
+      const dist = Math.hypot(dx, dz);
+      if (dist <= rangeMeters) {
+        const dot = dist > 0 ? (dx / dist) * dirX + (dz / dist) * dirZ : 1;
+        if (dot >= 0.35) {
+          hit = true;
+          if (s.grill.phase === 'COOKING') {
+            s.grill = instantCookGrill(s.grill);
+            this.syncStationPreview(s);
+            audioSystem.playSizzle();
+            this.particles.emitBurst(s.wx, 1.3, s.wz, 0xfacc15, 14, 3.5);
+            this.callbacks.onFloatingText(
+              s.wx,
+              2.2,
+              s.wz,
+              '¡COCCIÓN INSTANTÁNEA!',
+              '#facc15',
+            );
+          }
+        }
+      }
+    }
+    return hit;
+  }
+
+  findPterodactylLootTarget(): {
+    kind: 'ASSEMBLY_TACO' | 'GROUND_ITEM' | 'CRATE';
+    id: string;
+    wx: number;
+    wz: number;
+  } | null {
+    for (const s of this.stations) {
+      if (s.type === 'ASSEMBLY' && getAssemblyResult(s.assembly)) {
+        return { kind: 'ASSEMBLY_TACO', id: s.id, wx: s.wx, wz: s.wz };
+      }
+    }
+    const ground = this.groundItems.find((g) => g.item.type !== 'EXTINGUISHER');
+    if (ground) {
+      return { kind: 'GROUND_ITEM', id: ground.id, wx: ground.wx, wz: ground.wz };
+    }
+    const meat = this.getStationByType('CRATE_MEAT');
+    if (meat && meat.stock > 0) {
+      return { kind: 'CRATE', id: meat.id, wx: meat.wx, wz: meat.wz };
+    }
+    const chili = this.getStationByType('CRATE_CHILI');
+    if (chili && chili.stock > 0) {
+      return { kind: 'CRATE', id: chili.id, wx: chili.wx, wz: chili.wz };
+    }
+    return null;
+  }
+
+  stealLootAtTarget(target: {
+    kind: 'ASSEMBLY_TACO' | 'GROUND_ITEM' | 'CRATE';
+    id: string;
+  }): CarriedItem | null {
+    if (target.kind === 'ASSEMBLY_TACO') {
+      const s = this.stations.find((st) => st.id === target.id);
+      if (!s) return null;
+      const res = getAssemblyResult(s.assembly);
+      if (!res) return null;
+      s.assembly = createEmptyAssemblySlots();
+      this.syncStationPreview(s);
+      return { type: res, state: 'READY' };
+    }
+    if (target.kind === 'GROUND_ITEM') {
+      const idx = this.groundItems.findIndex((g) => g.id === target.id);
+      if (idx === -1) return null;
+      const [removed] = this.groundItems.splice(idx, 1);
+      this.scene.remove(removed.mesh);
+      return removed.item;
+    }
+    const crate = this.stations.find((st) => st.id === target.id);
+    if (!crate || crate.stock <= 0) return null;
+    crate.stock -= 1;
+    return {
+      type: crate.type === 'CRATE_MEAT' ? 'MEAT' : 'CHILI',
+      state: 'RAW',
+    };
+  }
+
+  spawnGroundItem(wx: number, wz: number, item: CarriedItem): GroundItem3D {
+    const id = `ground_${++this.groundCounter}`;
+    const mesh = this.factory.createItemMesh(item);
+    mesh.position.set(wx, 0.32, wz);
+    mesh.scale.setScalar(1.25);
+    this.scene.add(mesh);
+    const entry: GroundItem3D = { id, wx, wz, item, mesh };
+    this.groundItems.push(entry);
+    return entry;
+  }
+
+  update(deltaSec: number, timeSec: number, activeDinos: DinoController3D[]): void {
+    // Animate laser crystal & ground items
+    const core = this.getStationByType('LASER_CORE');
+    if (core?.dynamicPart) {
+      core.dynamicPart.rotation.y += deltaSec * (1.2 + (this.laserCharge / 100) * 4.5);
+      core.dynamicPart.position.y = 1.68 + Math.sin(timeSec * 3.0) * 0.14;
+    }
+
+    for (const g of this.groundItems) {
+      g.mesh.position.y = 0.28 + Math.sin(timeSec * 4.0 + g.wx) * 0.08;
+      g.mesh.rotation.y += deltaSec * 1.4;
+    }
+
+    // Highlight nearest station per player dino
+    const targetedIds = new Set<string>();
+    for (const d of activeDinos) {
+      const nearest = this.findNearestStation(d.x, d.z, 3.6);
+      if (nearest) targetedIds.add(nearest.id);
+    }
+    for (const s of this.stations) {
+      s.ringHighlight.visible = targetedIds.has(s.id);
+    }
+
+    // Tick comales
+    for (const s of this.stations) {
+      if (s.type === 'COMAL' && s.grill.phase !== 'EMPTY') {
+        const res = advanceGrillState(s.grill, deltaSec);
+        s.grill = res.nextState;
+        if (res.justCooked) {
+          audioSystem.playSizzle();
+          this.particles.emitBurst(s.wx, 1.3, s.wz, 0x4ade80, 10, 2.5);
+        }
+        if (res.shouldIgniteFire) {
+          this.callbacks.onBurnFire(s.wx, s.wz + 1.5);
+          this.callbacks.onFloatingText(s.wx, 2.2, s.wz, '¡COMIDA QUEMADA!', '#ef4444');
+        }
+        this.syncStationPreview(s);
+      }
+    }
+  }
+
+  processContinuousChop(dino: DinoController3D, deltaSec: number): void {
+    if (dino.carriedItem !== null) return;
+    const board = this.findNearestStation(dino.x, dino.z, 3.5, 'CHOP_BOARD');
+    if (!board || !board.boardItem || board.boardItem.state !== 'RAW') return;
+
+    const dur = getChopDuration(board.boardItem, dino.dinoClass);
+    if (!dur) return;
+    board.chopDuration = dur;
+    board.chopElapsed += deltaSec;
+    if (board.chopElapsed >= board.chopDuration) {
+      board.boardItem = { type: board.boardItem.type, state: 'CHOPPED' };
+      board.chopElapsed = 0;
+      audioSystem.playChop();
+      this.particles.emitBurst(board.wx, 1.3, board.wz, 0x4ade80, 10, 3.2);
+      this.callbacks.onFloatingText(board.wx, 2.0, board.wz, '¡LISTO!', '#4ade80');
+      this.syncStationPreview(board);
+    }
+  }
+
+  interact(dino: DinoController3D): boolean {
+    if (!dino.carriedItem) {
+      const idx = this.groundItems.findIndex(
+        (g) => Math.hypot(dino.x - g.wx, dino.z - g.wz) <= 2.4,
+      );
+      if (idx !== -1) {
+        const [picked] = this.groundItems.splice(idx, 1);
+        this.scene.remove(picked.mesh);
+        dino.setCarriedItem(picked.item);
+        return true;
+      }
+    }
+
+    const station = this.findNearestStation(dino.x, dino.z, 3.6);
+    if (!station) {
+      if (dino.carriedItem && dino.carriedItem.type !== 'EXTINGUISHER') {
+        this.spawnGroundItem(
+          dino.x + dino.facingX * 1.1,
+          dino.z + dino.facingZ * 1.1,
+          dino.carriedItem,
+        );
+        dino.setCarriedItem(null);
+        return true;
+      }
+      return false;
+    }
+
+    return this.interactWithStation(dino, station);
+  }
+
+  private interactWithStation(dino: DinoController3D, s: Station3D): boolean {
+    switch (s.type) {
+      case 'CRATE_TORTILLA':
+        if (!dino.carriedItem) {
+          dino.setCarriedItem({ type: 'TORTILLA', state: 'RAW' });
+          return true;
+        }
+        return false;
+
+      case 'CRATE_MEAT':
+        if (dino.carriedItem?.type === 'MEAT' && dino.carriedItem.state === 'RAW') {
+          if (s.stock < s.maxStock) {
+            s.stock += 1;
+            dino.setCarriedItem(null);
+            return true;
+          }
+          return false;
+        }
+        if (!dino.carriedItem) {
+          if (s.stock > 0) {
+            s.stock -= 1;
+            dino.setCarriedItem({ type: 'MEAT', state: 'RAW' });
+            return true;
+          }
+          this.callbacks.onFloatingText(s.wx, 2.2, s.wz, '¡CARNE AGOTADA!', '#f87171');
+          return false;
+        }
+        return false;
+
+      case 'CRATE_CHILI':
+        if (dino.carriedItem?.type === 'CHILI' && dino.carriedItem.state === 'RAW') {
+          if (s.stock < s.maxStock) {
+            s.stock += 1;
+            dino.setCarriedItem(null);
+            return true;
+          }
+          return false;
+        }
+        if (!dino.carriedItem) {
+          if (s.stock > 0) {
+            s.stock -= 1;
+            dino.setCarriedItem({ type: 'CHILI', state: 'RAW' });
+            return true;
+          }
+          this.callbacks.onFloatingText(s.wx, 2.2, s.wz, '¡CHILE AGOTADO!', '#f87171');
+          return false;
+        }
+        return false;
+
+      case 'CHOP_BOARD':
+        if (!s.boardItem && dino.carriedItem) {
+          const dur = getChopDuration(dino.carriedItem, dino.dinoClass);
+          if (dur !== null) {
+            s.boardItem = dino.carriedItem;
+            s.chopElapsed = 0;
+            s.chopDuration = dur;
+            dino.setCarriedItem(null);
+            audioSystem.playChop();
+            this.syncStationPreview(s);
+            return true;
+          }
+          return false;
+        }
+        if (s.boardItem && !dino.carriedItem) {
+          if (s.boardItem.state === 'CHOPPED') {
+            dino.setCarriedItem(s.boardItem);
+            s.boardItem = null;
+            s.chopElapsed = 0;
+            this.syncStationPreview(s);
+            return true;
+          }
+          const dur = getChopDuration(s.boardItem, dino.dinoClass);
+          if (dur) {
+            s.chopDuration = dur;
+            s.chopElapsed += 0.4;
+            audioSystem.playChop();
+            this.particles.emitBurst(s.wx, 1.2, s.wz, 0xfef08a, 5, 2.5);
+            if (s.chopElapsed >= s.chopDuration) {
+              s.boardItem = { type: s.boardItem.type, state: 'CHOPPED' };
+              s.chopElapsed = 0;
+              this.callbacks.onFloatingText(s.wx, 2.0, s.wz, '¡LISTO!', '#4ade80');
+            }
+            this.syncStationPreview(s);
+            return true;
+          }
+        }
+        return false;
+
+      case 'COMAL':
+        if (s.grill.phase === 'EMPTY' && dino.carriedItem) {
+          const next = startGrillCooking(dino.carriedItem);
+          if (next) {
+            s.grill = next;
+            dino.setCarriedItem(null);
+            audioSystem.playSizzle();
+            this.syncStationPreview(s);
+            return true;
+          }
+          return false;
+        }
+        if (
+          (s.grill.phase === 'COOKED' || s.grill.phase === 'BURNED') &&
+          !dino.carriedItem &&
+          s.grill.item
+        ) {
+          dino.setCarriedItem(s.grill.item);
+          s.grill = createEmptyGrillState();
+          this.syncStationPreview(s);
+          return true;
+        }
+        return false;
+
+      case 'ASSEMBLY':
+        if (dino.carriedItem && canAcceptAssemblyItem(s.assembly, dino.carriedItem)) {
+          const updated = applyAssemblyItem(s.assembly, dino.carriedItem);
+          if (updated) {
+            s.assembly = updated;
+            dino.setCarriedItem(null);
+            this.syncStationPreview(s);
+            return true;
+          }
+        }
+        if (!dino.carriedItem) {
+          const taco = getAssemblyResult(s.assembly);
+          if (taco) {
+            dino.setCarriedItem({ type: taco, state: 'READY' });
+            s.assembly = createEmptyAssemblySlots();
+            this.syncStationPreview(s);
+            return true;
+          }
+        }
+        return false;
+
+      case 'TRASH':
+        if (dino.carriedItem && dino.carriedItem.type !== 'EXTINGUISHER') {
+          dino.setCarriedItem(null);
+          this.callbacks.onFloatingText(s.wx, 1.9, s.wz, 'DESECHADO', '#cbd5e1');
+          return true;
+        }
+        return false;
+
+      case 'EXTINGUISHER_STAND':
+        if (!dino.carriedItem && s.hasExtinguisher) {
+          s.hasExtinguisher = false;
+          if (s.dynamicPart) s.dynamicPart.visible = false;
+          dino.setCarriedItem({ type: 'EXTINGUISHER', state: 'READY' });
+          return true;
+        }
+        if (dino.carriedItem?.type === 'EXTINGUISHER' && !s.hasExtinguisher) {
+          s.hasExtinguisher = true;
+          if (s.dynamicPart) s.dynamicPart.visible = true;
+          dino.setCarriedItem(null);
+          return true;
+        }
+        return false;
+
+      case 'LASER_CORE': {
+        const gain = getLaserChargeForItem(dino.carriedItem);
+        if (gain <= 0) return false;
+        const type = dino.carriedItem!.type;
+        dino.setCarriedItem(null);
+        this.laserCharge = Math.min(100, this.laserCharge + gain);
+        if (type === 'TACO_CLASSIC' || type === 'TACO_SPICY') {
+          this.tacosDelivered += 1;
+        }
+        audioSystem.playTacoDeliver();
+        this.particles.emitBurst(s.wx, 1.8, s.wz, 0x38bdf8, 28, 6.5);
+        this.callbacks.onScreenShake(0.28);
+        this.callbacks.onFloatingText(
+          s.wx,
+          3.0,
+          s.wz,
+          `+${gain}% LÁSER`,
+          type === 'GOLDEN_CHILI'
+            ? '#facc15'
+            : type === 'TACO_SPICY'
+              ? '#fb923c'
+              : '#38bdf8',
+        );
+        if (this.laserCharge >= 100) {
+          this.callbacks.onLaserReachedMax();
+        }
+        return true;
+      }
+    }
+  }
+
+  getProjectedLabels(): ProjectedLabel[] {
+    const out: ProjectedLabel[] = [];
+    for (const s of this.stations) {
+      if (s.type === 'CRATE_TORTILLA') {
+        out.push({ id: s.id, wx: s.wx, wy: 1.9, wz: s.wz, text: 'TORTILLAS ∞', color: '#fef08a' });
+      } else if (s.type === 'CRATE_MEAT') {
+        out.push({
+          id: s.id,
+          wx: s.wx,
+          wy: 1.9,
+          wz: s.wz,
+          text: `CARNE ${s.stock}/${s.maxStock}`,
+          color: s.stock === 0 ? '#ef4444' : '#fecaca',
+        });
+      } else if (s.type === 'CRATE_CHILI') {
+        out.push({
+          id: s.id,
+          wx: s.wx,
+          wy: 1.9,
+          wz: s.wz,
+          text: `CHILE ${s.stock}/${s.maxStock}`,
+          color: s.stock === 0 ? '#ef4444' : '#bef264',
+        });
+      } else if (s.type === 'CHOP_BOARD') {
+        const progress =
+          s.boardItem?.state === 'RAW' && s.chopElapsed > 0
+            ? Math.min(1, s.chopElapsed / s.chopDuration)
+            : undefined;
+        out.push({
+          id: s.id,
+          wx: s.wx,
+          wy: 1.9,
+          wz: s.wz,
+          text: s.boardItem?.state === 'CHOPPED' ? '¡PICADO!' : 'PICAR',
+          color: s.boardItem?.state === 'CHOPPED' ? '#4ade80' : '#f8fafc',
+          progress,
+          progressColor: '#22c55e',
+        });
+      } else if (s.type === 'COMAL') {
+        let progress: number | undefined;
+        let progressColor = '#f97316';
+        let text = 'COMAL';
+        let color = '#fdba74';
+        if (s.grill.phase === 'COOKING') {
+          progress = s.grill.cookElapsed / Math.max(0.1, s.grill.cookDuration);
+        } else if (s.grill.phase === 'COOKED') {
+          progress = s.grill.burnGraceElapsed / GAME_CONFIG.timers.burnGraceSeconds;
+          progressColor = '#ef4444';
+          text = '¡SACA YA!';
+          color = '#4ade80';
+        } else if (s.grill.phase === 'BURNED') {
+          text = 'QUEMADO';
+          color = '#ef4444';
+        }
+        out.push({ id: s.id, wx: s.wx, wy: 1.9, wz: s.wz, text, color, progress, progressColor });
+      } else if (s.type === 'ASSEMBLY') {
+        const res = getAssemblyResult(s.assembly);
+        const text = res
+          ? res === 'TACO_SPICY'
+            ? 'PICANTE +25%'
+            : 'TACO +15%'
+          : `${s.assembly.hasTortilla ? 'T✓' : 'T'} ${s.assembly.hasCookedMeat ? 'C✓' : 'C'} 🌶${s.assembly.choppedChilies}/2`;
+        out.push({
+          id: s.id,
+          wx: s.wx,
+          wy: 1.9,
+          wz: s.wz,
+          text,
+          color: res ? '#facc15' : '#e2e8f0',
+        });
+      } else if (s.type === 'EXTINGUISHER_STAND') {
+        out.push({ id: s.id, wx: s.wx, wy: 1.9, wz: s.wz, text: 'EXTINTOR', color: '#fca5a5' });
+      } else if (s.type === 'TRASH') {
+        out.push({ id: s.id, wx: s.wx, wy: 1.9, wz: s.wz, text: 'BASURA', color: '#94a3b8' });
+      } else if (s.type === 'LASER_CORE') {
+        out.push({
+          id: s.id,
+          wx: s.wx,
+          wy: 2.8,
+          wz: s.wz,
+          text: `NÚCLEO LÁSER ${Math.round(this.laserCharge)}%`,
+          color: '#38bdf8',
+        });
+      }
+    }
+    return out;
+  }
+
+  private createStations(physics: PhysicsWorld): void {
+    const addStation = (
+      id: string,
+      type: StationType,
+      lx: number,
+      ly: number,
+      opts?: { stock?: number; maxStock?: number },
+    ) => {
+      const { x: wx, z: wz } = logicalToWorld(lx, ly);
+      const { group, dynamicPart, ringHighlight } = this.factory.createStationVisual(type);
+      group.position.set(wx, 0, wz);
+
+      const itemAnchor = new THREE.Group();
+      itemAnchor.position.set(0, 1.08, 0);
+      group.add(itemAnchor);
+      this.scene.add(group);
+
+      if (type === 'LASER_CORE') {
+        physics.addStaticCylinder(wx, wz, 1.85, 2.4);
+      } else {
+        physics.addStaticBox(wx, wz, 0.84, 0.84, 2.0);
+      }
+
+      this.stations.push({
+        id,
+        type,
+        wx,
+        wz,
+        group,
+        ringHighlight,
+        dynamicPart,
+        itemAnchor,
+        stock: opts?.stock ?? 0,
+        maxStock: opts?.maxStock ?? 0,
+        boardItem: null,
+        chopElapsed: 0,
+        chopDuration: GAME_CONFIG.timers.chopBaseSeconds,
+        grill: createEmptyGrillState(),
+        assembly: createEmptyAssemblySlots(),
+        hasExtinguisher: type === 'EXTINGUISHER_STAND',
+      });
+    };
+
+    // Top row (logical y = 585 -> z = -6.6m)
+    addStation('crate_tortilla', 'CRATE_TORTILLA', 800, 585);
+    addStation('crate_meat', 'CRATE_MEAT', 895, 585, {
+      stock: GAME_CONFIG.stocks.meatInitial,
+      maxStock: GAME_CONFIG.stocks.meatMax,
+    });
+    addStation('crate_chili', 'CRATE_CHILI', 990, 585, {
+      stock: GAME_CONFIG.stocks.chiliInitial,
+      maxStock: GAME_CONFIG.stocks.chiliMax,
+    });
+    addStation('chop_1', 'CHOP_BOARD', 1090, 585);
+    addStation('chop_2', 'CHOP_BOARD', 1185, 585);
+
+    // West cook flank (logical x = 790 -> x = -8.4m)
+    addStation('comal_1', 'COMAL', 790, 680);
+    addStation('comal_2', 'COMAL', 790, 820);
+
+    // East assembly flank (logical x = 1210 -> x = +8.4m)
+    addStation('assembly_1', 'ASSEMBLY', 1210, 680);
+    addStation('assembly_2', 'ASSEMBLY', 1210, 820);
+
+    // Bottom utility row (logical y = 915 -> z = +6.6m)
+    addStation('extinguisher_stand', 'EXTINGUISHER_STAND', 835, 915);
+    addStation('trash', 'TRASH', 1165, 915);
+
+    // Central Laser Core (1000, 750 -> 0, 0)
+    addStation('laser_core', 'LASER_CORE', 1000, 750);
+  }
+
+  private syncStationPreview(s: Station3D): void {
+    if (s.itemPreview) {
+      s.itemAnchor.remove(s.itemPreview);
+      s.itemPreview = undefined;
+    }
+
+    let previewItem: CarriedItem | null = null;
+    if (s.type === 'CHOP_BOARD') {
+      previewItem = s.boardItem;
+    } else if (s.type === 'COMAL') {
+      previewItem = s.grill.item;
+    } else if (s.type === 'ASSEMBLY') {
+      const res = getAssemblyResult(s.assembly);
+      if (res) {
+        previewItem = { type: res, state: 'READY' };
+      } else if (s.assembly.hasCookedMeat) {
+        previewItem = { type: 'MEAT', state: 'COOKED' };
+      } else if (s.assembly.hasTortilla) {
+        previewItem = { type: 'TORTILLA', state: 'RAW' };
+      } else if (s.assembly.choppedChilies > 0) {
+        previewItem = { type: 'CHILI', state: 'CHOPPED' };
+      }
+    }
+
+    if (previewItem) {
+      s.itemPreview = this.factory.createItemMesh(previewItem);
+      s.itemPreview.scale.setScalar(1.2);
+      s.itemAnchor.add(s.itemPreview);
+    }
+  }
+
+  private findNearestStation(
+    wx: number,
+    wz: number,
+    maxRangeMeters: number,
+    filter?: StationType,
+  ): Station3D | null {
+    let best: Station3D | null = null;
+    let bestDist = maxRangeMeters;
+    for (const s of this.stations) {
+      if (filter && s.type !== filter) continue;
+      const d = Math.hypot(wx - s.wx, wz - s.wz);
+      if (d <= bestDist) {
+        bestDist = d;
+        best = s;
+      }
+    }
+    return best;
+  }
+
+  private getStationByType(type: StationType): Station3D | undefined {
+    return this.stations.find((s) => s.type === type);
+  }
+}

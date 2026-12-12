@@ -1,9 +1,12 @@
-import { PhysicsWorld } from './engine3d/PhysicsWorld';
+import './ui/styles.css';
+import { GameApp3D } from './game3d/GameApp3D';
 
-async function bootstrapCheck(): Promise<void> {
-  const world = await PhysicsWorld.create();
-  console.log('RexSurvivor 3D Physics ready, bodies:', world.getBodyCount());
-  world.dispose();
+async function bootstrap(): Promise<void> {
+  const container = document.getElementById('game-container');
+  if (!container) {
+    throw new Error('Missing #game-container element.');
+  }
+  await GameApp3D.create(container);
 }
 
-void bootstrapCheck();
+void bootstrap();
