@@ -24,6 +24,7 @@ export class WorldBuilder {
     renderer: THREE.WebGLRenderer,
     assets: AssetRegistry,
     physics: PhysicsWorld,
+    shadowMapSize = 1024,
   ): WorldEnvironmentHandles {
     scene.background = new THREE.Color(0x130e22);
     scene.fog = new THREE.FogExp2(0x161224, 0.009);
@@ -40,15 +41,15 @@ export class WorldBuilder {
     scene.add(hemi);
 
     const dirLight = new THREE.DirectionalLight(0xfff1d6, 1.9);
-    dirLight.position.set(16, 28, 18);
+    dirLight.position.set(16, 26, 16);
     dirLight.castShadow = true;
-    dirLight.shadow.mapSize.set(2048, 2048);
-    dirLight.shadow.camera.near = 2;
-    dirLight.shadow.camera.far = 90;
-    dirLight.shadow.camera.left = -28;
-    dirLight.shadow.camera.right = 28;
-    dirLight.shadow.camera.top = 28;
-    dirLight.shadow.camera.bottom = -28;
+    dirLight.shadow.mapSize.set(shadowMapSize, shadowMapSize);
+    dirLight.shadow.camera.near = 4;
+    dirLight.shadow.camera.far = 72;
+    dirLight.shadow.camera.left = -22;
+    dirLight.shadow.camera.right = 22;
+    dirLight.shadow.camera.top = 22;
+    dirLight.shadow.camera.bottom = -22;
     dirLight.shadow.bias = -0.0005;
     dirLight.shadow.normalBias = 0.03;
     scene.add(dirLight);

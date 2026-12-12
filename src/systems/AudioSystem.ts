@@ -1,18 +1,15 @@
-type SoundKey =
-  | 'hat_throw'
-  | 'chop'
-  | 'sizzle'
-  | 'taco_deliver'
-  | 'pterodactyl_alert'
-  | 'laser_blast'
-  | 'dash'
-  | 'charge'
-  | 'flame'
-  | 'extinguish'
-  | 'mutate'
-  | 'puzzle_unlock'
-  | 'explosion'
-  | 'ui_click';
+import { AUDIO_BASE64 } from '../generated/audioData';
+
+type SoundKey = keyof typeof AUDIO_BASE64;
+
+function base64ToArrayBuffer(b64: string): ArrayBuffer {
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) {
+    bytes[i] = bin.charCodeAt(i);
+  }
+  return bytes.buffer;
+}
 
 class HybridAudioSystem {
   private ctx: AudioContext | null = null;
@@ -38,38 +35,19 @@ class HybridAudioSystem {
     }
     if (this.ctx && !this.preloadStarted) {
       this.preloadStarted = true;
-      void this.preloadAll(this.ctx);
+      void this.decodeEmbeddedAll(this.ctx);
     }
   }
 
-  private async preloadAll(ctx: AudioContext): Promise<void> {
-    const keys: SoundKey[] = [
-      'hat_throw',
-      'chop',
-      'sizzle',
-      'taco_deliver',
-      'pterodactyl_alert',
-      'laser_blast',
-      'dash',
-      'charge',
-      'flame',
-      'extinguish',
-      'mutate',
-      'puzzle_unlock',
-      'explosion',
-      'ui_click',
-    ];
-
+  private async decodeEmbeddedAll(ctx: AudioContext): Promise<void> {
+    const entries = Object.entries(AUDIO_BASE64) as [SoundKey, string][];
     await Promise.all(
-      keys.map(async (key) => {
+      entries.map(async ([key, b64]) => {
         try {
-          const res = await fetch(`/audio/${key}.wav`);
-          if (!res.ok) return;
-          const arr = await res.arrayBuffer();
-          const decoded = await ctx.decodeAudioData(arr);
+          const decoded = await ctx.decodeAudioData(base64ToArrayBuffer(b64));
           this.buffers.set(key, decoded);
         } catch {
-          // Keep procedural Web Audio fallback silently
+          // Keep procedural oscillator fallback silently
         }
       }),
     );

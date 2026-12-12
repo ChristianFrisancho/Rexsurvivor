@@ -32,6 +32,12 @@ interface PooledTagEl {
   text: HTMLSpanElement;
   bar: HTMLDivElement;
   fill: HTMLDivElement;
+  lastText: string;
+  lastColor: string;
+  lastSx: number;
+  lastSy: number;
+  lastProg: string;
+  lastProgColor: string;
 }
 
 export class HudOverlay {
@@ -199,6 +205,9 @@ export class HudOverlay {
     this.updateDinoCard(1, snapshot.dinos[1], snapshot.mode);
   }
 
+  private lastArrowsKey = '';
+  private telemetryEl!: HTMLDivElement;
+
   updateProjectedLabels(
     items: (ProjectedLabel & { sx: number; sy: number; visible: boolean })[],
     viewW: number,
@@ -217,22 +226,46 @@ export class HudOverlay {
       }
 
       const el = this.getOrCreateTag(used++);
-      el.root.style.display = 'flex';
-      el.root.style.transform = `translate3d(${Math.round(item.sx)}px, ${Math.round(item.sy)}px, 0) translate(-50%, -100%)`;
-      el.text.textContent = item.text;
-      el.text.style.color = item.color;
+      const rx = Math.round(item.sx);
+      const ry = Math.round(item.sy);
+      if (el.root.style.display !== 'flex') {
+        el.root.style.display = 'flex';
+      }
+      if (rx !== el.lastSx || ry !== el.lastSy) {
+        el.lastSx = rx;
+        el.lastSy = ry;
+        el.root.style.transform = `translate3d(${rx}px, ${ry}px, 0) translate(-50%, -100%)`;
+      }
+      if (item.text !== el.lastText) {
+        el.lastText = item.text;
+        el.text.textContent = item.text;
+      }
+      if (item.color !== el.lastColor) {
+        el.lastColor = item.color;
+        el.text.style.color = item.color;
+      }
 
       if (item.progress !== undefined) {
-        el.bar.style.display = 'block';
-        el.fill.style.width = `${Math.round(item.progress * 100)}%`;
-        el.fill.style.backgroundColor = item.progressColor ?? '#22c55e';
-      } else {
+        const pct = `${Math.round(item.progress * 100)}%`;
+        const pCol = item.progressColor ?? '#22c55e';
+        if (el.bar.style.display !== 'block') el.bar.style.display = 'block';
+        if (pct !== el.lastProg) {
+          el.lastProg = pct;
+          el.fill.style.width = pct;
+        }
+        if (pCol !== el.lastProgColor) {
+          el.lastProgColor = pCol;
+          el.fill.style.backgroundColor = pCol;
+        }
+      } else if (el.bar.style.display !== 'none') {
         el.bar.style.display = 'none';
       }
     }
 
     for (let i = used; i < this.tagPool.length; i++) {
-      this.tagPool[i].root.style.display = 'none';
+      if (this.tagPool[i].root.style.display !== 'none') {
+        this.tagPool[i].root.style.display = 'none';
+      }
     }
   }
 
@@ -241,14 +274,27 @@ export class HudOverlay {
     viewW: number,
     viewH: number,
   ): void {
-    this.arrowsLayer.innerHTML = '';
+    const offscreen = alerts.filter((a) => !a.inView);
+    if (offscreen.length === 0) {
+      if (this.lastArrowsKey !== '') {
+        this.lastArrowsKey = '';
+        this.arrowsLayer.innerHTML = '';
+      }
+      return;
+    }
+
     const cx = viewW / 2;
     const cy = viewH / 2;
     const padX = 72;
     const padY = 92;
+    const key = offscreen.map((a) => `${a.id}:${Math.round(a.sx)}:${Math.round(a.sy)}`).join('|');
+    if (key === this.lastArrowsKey) {
+      return;
+    }
+    this.lastArrowsKey = key;
+    this.arrowsLayer.innerHTML = '';
 
-    for (const a of alerts) {
-      if (a.inView) continue;
+    for (const a of offscreen) {
       const angle = Math.atan2(a.sy - cy, a.sx - cx);
       const cos = Math.cos(angle);
       const sin = Math.sin(angle);
@@ -270,10 +316,23 @@ export class HudOverlay {
     }
   }
 
+  updateTelemetry(data: Record<string, string | number | boolean>): void {
+    if (!this.telemetryEl) {
+      this.telemetryEl = document.createElement('div');
+      this.telemetryEl.id = 'rex-telemetry';
+      this.telemetryEl.style.display = 'none';
+      this.root.appendChild(this.telemetryEl);
+    }
+    for (const [k, v] of Object.entries(data)) {
+      this.telemetryEl.setAttribute(`data-${k}`, String(v));
+    }
+  }
+
   private clearProjectedTags(): void {
     for (const t of this.tagPool) {
       t.root.style.display = 'none';
     }
+    this.lastArrowsKey = '';
     this.arrowsLayer.innerHTML = '';
     this.floatingLayer.innerHTML = '';
   }
@@ -293,7 +352,18 @@ export class HudOverlay {
     root.appendChild(text);
     root.appendChild(bar);
     this.worldLayer.appendChild(root);
-    const entry = { root, text, bar, fill };
+    const entry: PooledTagEl = {
+      root,
+      text,
+      bar,
+      fill,
+      lastText: '',
+      lastColor: '',
+      lastSx: -9999,
+      lastSy: -9999,
+      lastProg: '',
+      lastProgColor: '',
+    };
     this.tagPool.push(entry);
     return entry;
   }

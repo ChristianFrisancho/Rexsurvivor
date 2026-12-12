@@ -95,13 +95,24 @@ export class GameApp3D {
   private rafId = 0;
   private readonly projVec = new THREE.Vector3();
 
+  private readonly isSoftwareRenderer: boolean;
+
   private constructor(container: HTMLElement) {
     this.container = container;
     this.renderer = new THREE.WebGLRenderer({
       antialias: true,
       powerPreference: 'high-performance',
     });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+
+    const gl = this.renderer.getContext();
+    const dbgInfo = gl.getExtension('WEBGL_debug_renderer_info');
+    const rendererStr = dbgInfo
+      ? String(gl.getParameter(dbgInfo.UNMASKED_RENDERER_WEBGL) ?? '')
+      : '';
+    this.isSoftwareRenderer = /swiftshader|llvmpipe|software|mesa/i.test(rendererStr);
+
+    const maxDpr = this.isSoftwareRenderer ? 1 : 1.75;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
     this.renderer.setSize(container.clientWidth || 1280, container.clientHeight || 720);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -162,6 +173,7 @@ export class GameApp3D {
       this.renderer,
       this.assets,
       this.physics,
+      this.isSoftwareRenderer ? 512 : 2048,
     );
 
     this.hazards = new HazardsManager3D(
@@ -967,7 +979,7 @@ export class GameApp3D {
 
   private updateDebugState(): void {
     const b = this.exterior.getBoulderPosition();
-    window.__REX_DEBUG__ = {
+    const dbg = {
       fps: Math.round(this.smoothedFps),
       drawCalls: this.renderer.info.render.calls,
       triangles: this.renderer.info.render.triangles,
@@ -993,6 +1005,24 @@ export class GameApp3D {
         z: Number(b.z.toFixed(2)),
       },
     };
+    window.__REX_DEBUG__ = dbg;
+    this.hud.updateTelemetry({
+      fps: dbg.fps,
+      'draw-calls': dbg.drawCalls,
+      triangles: dbg.triangles,
+      state: dbg.state,
+      mode: dbg.mode,
+      'laser-charge': dbg.laserCharge,
+      'physics-bodies': dbg.physicsBodies,
+      'dino1-x': dbg.dino1.x,
+      'dino1-z': dbg.dino1.z,
+      'dino1-hat': dbg.dino1.hasHat,
+      'dino2-x': dbg.dino2.x,
+      'dino2-z': dbg.dino2.z,
+      'dino2-hat': dbg.dino2.hasHat,
+      'boulder-x': dbg.boulder.x,
+      'boulder-z': dbg.boulder.z,
+    });
   }
 
   private consumeJustPressed(code: string): boolean {
