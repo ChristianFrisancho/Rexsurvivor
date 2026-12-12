@@ -28,9 +28,22 @@ export interface PterodactylRig {
 
 export class MeshFactory {
   private readonly assets: AssetRegistry;
+  private readonly solidMats = new Map<string, THREE.MeshStandardMaterial>();
 
   constructor(assets: AssetRegistry) {
     this.assets = assets;
+  }
+
+  private getSharedMat(
+    key: string,
+    factory: () => THREE.MeshStandardMaterial,
+  ): THREE.MeshStandardMaterial {
+    let mat = this.solidMats.get(key);
+    if (!mat) {
+      mat = factory();
+      this.solidMats.set(key, mat);
+    }
+    return mat;
   }
 
   createDinoRig(dinoClass: DinoClass): DinoRig {
@@ -57,16 +70,22 @@ export class MeshFactory {
     }).clone();
     bodyMat.color.setHex(palette.main);
 
-    const bellyMat = new THREE.MeshStandardMaterial({
-      color: palette.belly,
-      roughness: 0.6,
-    });
-    const accentMat = new THREE.MeshStandardMaterial({
-      color: palette.accent,
-      roughness: 0.4,
-    });
-    const whiteMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.25 });
-    const pupilMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.15 });
+    const bellyMat = this.getSharedMat(
+      `dino_belly_${dinoClass}`,
+      () => new THREE.MeshStandardMaterial({ color: palette.belly, roughness: 0.6 }),
+    );
+    const accentMat = this.getSharedMat(
+      `dino_accent_${dinoClass}`,
+      () => new THREE.MeshStandardMaterial({ color: palette.accent, roughness: 0.4 }),
+    );
+    const whiteMat = this.getSharedMat(
+      'eye_white',
+      () => new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.25 }),
+    );
+    const pupilMat = this.getSharedMat(
+      'eye_pupil',
+      () => new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.15 }),
+    );
 
     // Torso
     const isTri = dinoClass === 'TRICERATOPS';
@@ -243,12 +262,16 @@ export class MeshFactory {
 
   createChefHatMesh(): THREE.Group {
     const hat = new THREE.Group();
-    const whiteMat = new THREE.MeshStandardMaterial({
-      color: 0xffffff,
-      roughness: 0.55,
-      emissive: 0x1e293b,
-      emissiveIntensity: 0.15,
-    });
+    const whiteMat = this.getSharedMat(
+      'chef_hat_white',
+      () =>
+        new THREE.MeshStandardMaterial({
+          color: 0xffffff,
+          roughness: 0.55,
+          emissive: 0x1e293b,
+          emissiveIntensity: 0.15,
+        }),
+    );
     const band = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.23, 0.2, 16), whiteMat);
     band.position.y = 0.1;
     band.castShadow = true;
@@ -292,11 +315,15 @@ export class MeshFactory {
       hasNormal: true,
       hasRoughness: true,
     });
-    const metalMat = new THREE.MeshStandardMaterial({
-      color: 0x94a3b8,
-      metalness: 0.35,
-      roughness: 0.42,
-    });
+    const metalMat = this.getSharedMat(
+      'station_metal',
+      () =>
+        new THREE.MeshStandardMaterial({
+          color: 0x94a3b8,
+          metalness: 0.35,
+          roughness: 0.42,
+        }),
+    );
 
     let dynamicPart: THREE.Object3D | undefined;
 

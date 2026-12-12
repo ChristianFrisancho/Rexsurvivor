@@ -52,6 +52,24 @@ declare global {
   }
 }
 
+function detectSoftwareWebGL(): boolean {
+  try {
+    const probeCanvas = document.createElement('canvas');
+    const gl =
+      (probeCanvas.getContext('webgl2') as WebGLRenderingContext | null) ??
+      (probeCanvas.getContext('webgl') as WebGLRenderingContext | null);
+    if (!gl) return true;
+    const dbgInfo = gl.getExtension('WEBGL_debug_renderer_info');
+    const rendererStr = dbgInfo
+      ? String(gl.getParameter(dbgInfo.UNMASKED_RENDERER_WEBGL) ?? '')
+      : '';
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
+    return /swiftshader|llvmpipe|software|mesa/i.test(rendererStr);
+  } catch {
+    return true;
+  }
+}
+
 export class GameApp3D {
   private readonly container: HTMLElement;
   private readonly renderer: THREE.WebGLRenderer;
@@ -104,29 +122,32 @@ export class GameApp3D {
   private lastTelemetryState: AppState | '' = '';
   private lastLaserSent = -1;
   private lastTacosSent = -1;
+  private lastShadowUpdateMs = 0;
   private readonly setPausedHook = (paused: boolean): void => {
     this.paused = paused;
   };
 
   private constructor(container: HTMLElement) {
     this.container = container;
+    this.isSoftwareRenderer = detectSoftwareWebGL();
     this.renderer = new THREE.WebGLRenderer({
-      antialias: true,
+      antialias: !this.isSoftwareRenderer,
       powerPreference: 'high-performance',
     });
 
-    const gl = this.renderer.getContext();
-    const dbgInfo = gl.getExtension('WEBGL_debug_renderer_info');
-    const rendererStr = dbgInfo
-      ? String(gl.getParameter(dbgInfo.UNMASKED_RENDERER_WEBGL) ?? '')
-      : '';
-    this.isSoftwareRenderer = /swiftshader|llvmpipe|software|mesa/i.test(rendererStr);
-
-    const maxDpr = this.isSoftwareRenderer ? 1 : 1.75;
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
+    const maxDpr = this.isSoftwareRenderer
+      ? 0.7
+      : Math.min(window.devicePixelRatio || 1, 1.75);
+    this.renderer.setPixelRatio(maxDpr);
     this.renderer.setSize(container.clientWidth || 1280, container.clientHeight || 720);
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.renderer.shadowMap.type = this.isSoftwareRenderer
+      ? THREE.BasicShadowMap
+      : THREE.PCFShadowMap;
+    if (this.isSoftwareRenderer) {
+      this.renderer.shadowMap.autoUpdate = false;
+      this.renderer.shadowMap.needsUpdate = true;
+    }
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.18;
     container.appendChild(this.renderer.domElement);
@@ -291,6 +312,10 @@ export class GameApp3D {
     this.scene.add(this.meteorMesh);
 
     this.laserBeamMesh = undefined;
+    if (this.isSoftwareRenderer) {
+      this.renderer.shadowMap.needsUpdate = true;
+      this.lastShadowUpdateMs = performance.now();
+    }
   }
 
   private startMatch(mode: GameMode): void {
@@ -354,17 +379,19 @@ export class GameApp3D {
       this.lastTimeMs = nowMs;
       return;
     }
-    const elapsedMs = nowMs - this.lastTimeMs;
-    if (this.isSoftwareRenderer && elapsedMs < 32) {
-      return;
-    }
-    const rawDt = Math.min(elapsedMs / 1000, 0.05);
+    const safeElapsedMs = Math.max(1, nowMs - this.lastTimeMs);
     this.lastTimeMs = nowMs;
-    const dt = Math.max(0.001, rawDt);
+
+    const instantFps = Math.min(120, 1000 / safeElapsedMs);
+    this.smoothedFps = this.smoothedFps * 0.85 + instantFps * 0.15;
+
+    const dt = Math.max(0.001, Math.min(safeElapsedMs / 1000, 0.05));
     this.totalTimeSec += dt;
 
-    const instantFps = 1 / dt;
-    this.smoothedFps = this.smoothedFps * 0.9 + instantFps * 0.1;
+    if (this.isSoftwareRenderer && nowMs - this.lastShadowUpdateMs >= 250) {
+      this.lastShadowUpdateMs = nowMs;
+      this.renderer.shadowMap.needsUpdate = true;
+    }
 
     this.updateFrame(dt);
     this.renderer.render(this.scene, this.camera);
