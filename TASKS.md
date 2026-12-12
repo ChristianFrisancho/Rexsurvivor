@@ -14,11 +14,11 @@
 - [x] Verify Phase 1 build (`npm run build`)
 
 ## Phase 2: Kitchen Stations, Recipes, Laser Core, HUD & EndScene
-- [ ] Implement pure `src/domain/recipeLogic.ts` and unit tests
-- [ ] Implement `src/systems/KitchenSystem.ts` (crates, chopping boards, comales, assembly, trash, extinguisher stand, Laser Core)
-- [ ] Implement parallel `src/scenes/UIScene.ts` (laser bar, `240s` meteor countdown, stocks, dino cards, alerts, edge arrows)
-- [ ] Implement `src/scenes/EndScene.ts` (victory laser animation + defeat meteor impact)
-- [ ] Verify Phase 2 tests and build (`npm test && npm run build`)
+- [x] Implement pure `src/domain/recipeLogic.ts` and unit tests
+- [x] Implement `src/systems/KitchenSystem.ts` (crates, chopping boards, comales, assembly, trash, extinguisher stand, Laser Core)
+- [x] Implement parallel `src/scenes/UIScene.ts` (laser bar, `240s` meteor countdown, stocks, dino cards, alerts, edge arrows)
+- [x] Implement `src/scenes/EndScene.ts` (victory laser animation + defeat meteor impact)
+- [x] Verify Phase 2 tests and build (`npm test && npm run build`)
 
 ## Phase 3: Exterior World, Dinobot AI, Mutation Totem, Puzzle & Mini-Dino
 - [ ] Implement pure `src/domain/dinobotBrain.ts` and `src/domain/puzzleLogic.ts` with unit tests

@@ -2,7 +2,14 @@ import Phaser from 'phaser';
 import { GAME_CONFIG } from '../config/gameConfig';
 import { ChefHat } from '../entities/ChefHat';
 import { Dinosaur } from '../entities/Dinosaur';
-import type { GameMode } from '../types/gameTypes';
+import { EventBus } from '../systems/EventBus';
+import { KitchenSystem } from '../systems/KitchenSystem';
+import type {
+  DinoHudSnapshot,
+  GameEndPayload,
+  GameMode,
+  HudSnapshot,
+} from '../types/gameTypes';
 
 interface GameSceneInitData {
   mode?: GameMode;
@@ -15,6 +22,11 @@ export class GameScene extends Phaser.Scene {
   private dino2!: Dinosaur;
   private activeDino!: Dinosaur;
   private chefHat!: ChefHat;
+  private kitchen!: KitchenSystem;
+
+  private timeRemaining: number = GAME_CONFIG.timers.meteorSeconds;
+  private gameEnded = false;
+  private muted = false;
 
   private keys!: {
     w: Phaser.Input.Keyboard.Key;
@@ -39,6 +51,8 @@ export class GameScene extends Phaser.Scene {
 
   init(data?: GameSceneInitData): void {
     this.mode = data?.mode ?? '1P';
+    this.timeRemaining = GAME_CONFIG.timers.meteorSeconds;
+    this.gameEnded = false;
   }
 
   create(): void {
@@ -47,16 +61,35 @@ export class GameScene extends Phaser.Scene {
 
     this.buildWorldMap();
     this.buildKitchenWalls();
+    this.setupKitchen();
     this.spawnDinosaurs();
     this.setupCamera();
     this.setupInputs();
+
+    this.scene.launch('UIScene');
+    EventBus.onMuteToggle(this.handleMuteToggle, this);
+
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      EventBus.offMuteToggle(this.handleMuteToggle, this);
+    });
   }
 
   update(_time: number, delta: number): void {
+    if (this.gameEnded) {
+      return;
+    }
+
     const deltaSec = Math.min(delta / 1000, 0.05);
 
+    this.timeRemaining = Math.max(0, this.timeRemaining - deltaSec);
+    if (this.timeRemaining <= 0) {
+      this.finishGame(false);
+      return;
+    }
+
     this.handleInputs(deltaSec);
-    this.chefHat.update(deltaSec, this.getHatOwner(), this.time.now);
+    this.kitchen.update(deltaSec);
+    this.chefHat.update(deltaSec, this.activeDino, this.time.now);
 
     const hatCooldownRatio = this.chefHat.getCooldownRatio();
     this.dino1.syncVisuals(
@@ -71,27 +104,38 @@ export class GameScene extends Phaser.Scene {
       hatCooldownRatio,
       this.mode === '1P',
     );
+
+    this.emitHudSnapshot();
+  }
+
+  private setupKitchen(): void {
+    this.kitchen = new KitchenSystem(this, {
+      onFloatingText: (x, y, text, color) => this.spawnFloatingText(x, y, text, color),
+      onScreenShake: (duration = 140, intensity = 0.005) => {
+        this.cameras.main.shake(duration, intensity);
+      },
+      onBurnFire: (x, y) => {
+        this.spawnFloatingText(x, y - 24, '¡FUEGO EN COMAL!', '#ef4444');
+      },
+      onLaserReachedMax: () => {
+        this.finishGame(true);
+      },
+    });
   }
 
   private buildWorldMap(): void {
     const { width, height, kitchenBounds } = GAME_CONFIG.world;
 
-    // Base outer grass/danger zones (North & South)
     this.add
       .tileSprite(width / 2, height / 2, width, height, 'tile_danger')
       .setDepth(0);
-
-    // West quadrant: Volcanic Chili & Meat Garden
     this.add
       .tileSprite(350, height / 2, 700, height, 'tile_volcanic')
       .setDepth(0.2);
-
-    // East quadrant: Ancient Puzzle Ruins & Totem
     this.add
       .tileSprite(1650, height / 2, 700, height, 'tile_ruins')
       .setDepth(0.2);
 
-    // Center quadrant: La Taquería
     const kw = kitchenBounds.maxX - kitchenBounds.minX;
     const kh = kitchenBounds.maxY - kitchenBounds.minY;
     this.add
@@ -104,13 +148,11 @@ export class GameScene extends Phaser.Scene {
       )
       .setDepth(0.4);
 
-    // Subtle stone paths connecting the 4 exits outward
     this.add.rectangle(420, 750, 560, 90, 0x57534e, 0.35).setDepth(0.5);
     this.add.rectangle(1580, 750, 560, 90, 0x64748b, 0.35).setDepth(0.5);
     this.add.rectangle(1000, 260, 110, 480, 0x4b5563, 0.3).setDepth(0.5);
     this.add.rectangle(1000, 1240, 110, 480, 0x4b5563, 0.3).setDepth(0.5);
 
-    // Quadrant atmospheric labels
     const labelStyle: Phaser.Types.GameObjects.Text.TextStyle = {
       fontSize: '15px',
       color: '#f8fafc',
@@ -141,7 +183,6 @@ export class GameScene extends Phaser.Scene {
       wall.setDepth(4).refreshBody();
     };
 
-    // Horizontal top & bottom walls leaving North & South exits
     for (let x = minX; x <= maxX; x += tileSize) {
       if (Math.abs(x - midX) > doorHalf) {
         placeWall(x, minY);
@@ -149,7 +190,6 @@ export class GameScene extends Phaser.Scene {
       }
     }
 
-    // Vertical left & right walls leaving West & East exits
     for (let y = minY + tileSize; y <= maxY - tileSize; y += tileSize) {
       if (Math.abs(y - midY) > doorHalf) {
         placeWall(minX, y);
@@ -166,6 +206,8 @@ export class GameScene extends Phaser.Scene {
 
     this.physics.add.collider(this.dino1.sprite, this.wallGroup);
     this.physics.add.collider(this.dino2.sprite, this.wallGroup);
+    this.physics.add.collider(this.dino1.sprite, this.kitchen.getColliderGroup());
+    this.physics.add.collider(this.dino2.sprite, this.kitchen.getColliderGroup());
     this.physics.add.collider(this.dino1.sprite, this.dino2.sprite);
   }
 
@@ -212,9 +254,17 @@ export class GameScene extends Phaser.Scene {
         (this.keys.w.isDown || this.keys.up.isDown ? 1 : 0);
 
       this.activeDino.applyMove(vx, vy, deltaSec);
-
       const partner = this.activeDino === this.dino1 ? this.dino2 : this.dino1;
       partner.applyMove(0, 0, deltaSec);
+
+      if (
+        Phaser.Input.Keyboard.JustDown(this.keys.e) ||
+        Phaser.Input.Keyboard.JustDown(this.keys.space)
+      ) {
+        this.kitchen.interact(this.activeDino);
+      } else if (this.keys.e.isDown || this.keys.space.isDown) {
+        this.kitchen.processContinuousChop(this.activeDino, deltaSec);
+      }
 
       if (
         Phaser.Input.Keyboard.JustDown(this.keys.q) ||
@@ -225,7 +275,7 @@ export class GameScene extends Phaser.Scene {
       return;
     }
 
-    // 2P mode basic movement
+    // 2P mode
     const p1x = (this.keys.d.isDown ? 1 : 0) - (this.keys.a.isDown ? 1 : 0);
     const p1y = (this.keys.s.isDown ? 1 : 0) - (this.keys.w.isDown ? 1 : 0);
     const p2x = (this.keys.right.isDown ? 1 : 0) - (this.keys.left.isDown ? 1 : 0);
@@ -233,6 +283,18 @@ export class GameScene extends Phaser.Scene {
 
     this.dino1.applyMove(p1x, p1y, deltaSec);
     this.dino2.applyMove(p2x, p2y, deltaSec);
+
+    if (Phaser.Input.Keyboard.JustDown(this.keys.e)) {
+      this.kitchen.interact(this.dino1);
+    } else if (this.keys.e.isDown) {
+      this.kitchen.processContinuousChop(this.dino1, deltaSec);
+    }
+
+    if (Phaser.Input.Keyboard.JustDown(this.keys.enter)) {
+      this.kitchen.interact(this.dino2);
+    } else if (this.keys.enter.isDown) {
+      this.kitchen.processContinuousChop(this.dino2, deltaSec);
+    }
   }
 
   private throwHat(): void {
@@ -246,7 +308,87 @@ export class GameScene extends Phaser.Scene {
     });
   }
 
-  private getHatOwner(): Dinosaur {
-    return this.activeDino;
+  private spawnFloatingText(x: number, y: number, text: string, color: string): void {
+    const txt = this.add
+      .text(x, y, text, {
+        fontSize: '16px',
+        color,
+        fontStyle: 'bold',
+        stroke: '#0f172a',
+        strokeThickness: 4,
+      })
+      .setOrigin(0.5)
+      .setDepth(28);
+
+    this.tweens.add({
+      targets: txt,
+      y: y - 44,
+      alpha: 0,
+      duration: 1100,
+      ease: 'Cubic.easeOut',
+      onComplete: () => txt.destroy(),
+    });
+  }
+
+  private emitHudSnapshot(): void {
+    const cam = this.cameras.main.worldView;
+    const hatCd = this.chefHat.getCooldownRemaining();
+    const toHud = (dino: Dinosaur): DinoHudSnapshot => ({
+      id: dino.id,
+      dinoClass: dino.dinoClass,
+      hasHat: dino.hasHat,
+      isDinobot: this.mode === '1P' && !dino.hasHat,
+      dinobotState: dino.dinobotState,
+      carriedItem: dino.carriedItem,
+      abilityCooldownRemaining: dino.abilityCooldownRemaining,
+      abilityCooldownTotal: dino.abilityCooldownTotal,
+      hatCooldownRemaining: dino.hasHat ? hatCd : 0,
+      hatCooldownTotal: GAME_CONFIG.timers.hatCooldownSeconds,
+    });
+
+    const snapshot: HudSnapshot = {
+      mode: this.mode,
+      laserCharge: this.kitchen.laserCharge,
+      timeRemaining: this.timeRemaining,
+      tacosDelivered: this.kitchen.tacosDelivered,
+      meatStock: this.kitchen.getMeatStock(),
+      meatMax: GAME_CONFIG.stocks.meatMax,
+      chiliStock: this.kitchen.getChiliStock(),
+      chiliMax: GAME_CONFIG.stocks.chiliMax,
+      activeFires: 0,
+      miniDinoRemaining: 0,
+      muted: this.muted,
+      dinos: [toHud(this.dino1), toHud(this.dino2)],
+      alerts: [],
+      cameraView: {
+        x: cam.x,
+        y: cam.y,
+        width: cam.width,
+        height: cam.height,
+      },
+    };
+    EventBus.emitHudUpdate(snapshot);
+  }
+
+  private handleMuteToggle(): void {
+    this.muted = !this.muted;
+  }
+
+  private finishGame(victory: boolean): void {
+    if (this.gameEnded) {
+      return;
+    }
+    this.gameEnded = true;
+
+    const payload: GameEndPayload = {
+      victory,
+      timeRemaining: this.timeRemaining,
+      tacosDelivered: this.kitchen.tacosDelivered,
+      mode: this.mode,
+      laserCharge: this.kitchen.laserCharge,
+    };
+
+    this.scene.stop('UIScene');
+    this.scene.start('EndScene', payload);
   }
 }
