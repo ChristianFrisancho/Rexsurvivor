@@ -21,12 +21,12 @@
 - [x] Verify Phase 2 tests and build (`npm test && npm run build`)
 
 ## Phase 3: Exterior World, Dinobot AI, Mutation Totem, Puzzle & Mini-Dino
-- [ ] Implement pure `src/domain/dinobotBrain.ts` and `src/domain/puzzleLogic.ts` with unit tests
-- [ ] Implement `src/entities/ResourceNode.ts` (West chili bushes & meat nests with `6s` regen)
-- [ ] Implement `src/entities/PushableRock.ts`, Mutation Totem (`2.5s` channel), and 2-plate pressure puzzle
-- [ ] Implement `src/entities/MiniDino.ts` (`45s` automated cooked-meat transfer)
-- [ ] Wire Dinobot autonomous AI + smooth hat interruption in `Dinosaur.ts` and `GameScene.ts`
-- [ ] Verify Phase 3 tests and build (`npm test && npm run build`)
+- [x] Implement pure `src/domain/dinobotBrain.ts` and `src/domain/puzzleLogic.ts` with unit tests
+- [x] Implement `src/entities/ResourceNode.ts` (West chili bushes & meat nests with `6s` regen)
+- [x] Implement `src/entities/PushableRock.ts`, Mutation Totem (`2.5s` channel), and 2-plate pressure puzzle
+- [x] Implement `src/entities/MiniDino.ts` (`45s` automated cooked-meat transfer)
+- [x] Wire Dinobot autonomous AI + smooth hat interruption in `Dinosaur.ts` and `GameScene.ts`
+- [x] Verify Phase 3 tests and build (`npm test && npm run build`)
 
 ## Phase 4: Unique Abilities, Fires, Extinguisher & Pterodactyls
 - [ ] Implement Velociraptor Dash, Triceratops `2.2x` chop + Charge, and Pyroraptor Flame Cone
