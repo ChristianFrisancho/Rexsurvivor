@@ -58,6 +58,8 @@ export class ExteriorManager3D {
   readonly plateBPos = logicalToWorld(1740, 880);
   private plateA!: { root: THREE.Group; padMesh: THREE.Mesh; padMat: THREE.MeshStandardMaterial };
   private plateB!: { root: THREE.Group; padMesh: THREE.Mesh; padMat: THREE.MeshStandardMaterial };
+  private plateAActive = false;
+  private plateBActive = false;
 
   private boulderMesh!: THREE.Mesh;
   private cage!: { root: THREE.Group; barsGroup: THREE.Group };
@@ -234,6 +236,8 @@ export class ExteriorManager3D {
     };
     const pA = isPressed(this.plateAPos.x, this.plateAPos.z);
     const pB = isPressed(this.plateBPos.x, this.plateBPos.z);
+    this.plateAActive = pA;
+    this.plateBActive = pB;
 
     this.plateA.padMat.color.setHex(pA ? 0x4ade80 : 0x94a3b8);
     this.plateA.padMat.emissive.setHex(pA ? 0x22c55e : 0x000000);
@@ -395,12 +399,15 @@ export class ExteriorManager3D {
       text: 'TÓTEM MUTACIÓN (E 2.5s)',
       color: '#ddd6fe',
     });
+    const activeCount = (this.plateAActive ? 1 : 0) + (this.plateBActive ? 1 : 0);
     out.push({
       id: 'puzzle',
       wx: 24.8,
       wy: 1.8,
       wz: 5.2,
-      text: 'PUZLE PLACAS (2 ACTIVAS)',
+      text: this.puzzleState.currentlySolved
+        ? '¡PUZLE ACTIVO!'
+        : `PUZLE PLACAS (${activeCount}/2)`,
       color: '#bbf7d0',
     });
 

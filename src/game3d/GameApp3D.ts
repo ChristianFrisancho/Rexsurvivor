@@ -740,9 +740,17 @@ export class GameApp3D {
   private checkChargeBoulderShove(): void {
     const b = this.exterior.getBoulderPosition();
     for (const d of [this.dino1, this.dino2]) {
-      if (!d.isCharging) continue;
-      if (Math.hypot(d.x - b.x, d.z - b.z) <= 2.6) {
+      const dx = b.x - d.x;
+      const dz = b.z - d.z;
+      const dist = Math.hypot(dx, dz);
+      if (d.isCharging && dist <= 2.6) {
         this.physics.shoveBoulder(d.facingX, d.facingZ, 195);
+      } else if (d.isMoving && dist <= 1.65 && dist > 0.01) {
+        const nx = dx / dist;
+        const nz = dz / dist;
+        if (nx * d.facingX + nz * d.facingZ > 0.3) {
+          this.physics.shoveBoulder(nx, nz, 48);
+        }
       }
     }
   }
@@ -1158,6 +1166,14 @@ export class GameApp3D {
       this.camera.updateProjectionMatrix();
       this.renderer.setSize(w, h);
     });
+
+    window.addEventListener(
+      'pagehide',
+      () => {
+        this.dispose();
+      },
+      { once: true },
+    );
   }
 
   private disposeSessionEntities(): void {
@@ -1177,6 +1193,7 @@ export class GameApp3D {
     this.disposeSessionEntities();
     this.particles.dispose();
     this.assets.dispose();
+    this.renderer.forceContextLoss();
     this.renderer.dispose();
   }
 }

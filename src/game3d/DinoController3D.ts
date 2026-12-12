@@ -33,7 +33,7 @@ export class DinoController3D {
   facingZ = 1;
   private yaw = 0;
   private walkPhase = 0;
-  private isMoving = false;
+  isMoving = false;
 
   abilityCooldownRemaining = 0;
   abilityCooldownTotal: number;
