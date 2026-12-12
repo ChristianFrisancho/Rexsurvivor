@@ -1,0 +1,1184 @@
+import * as THREE from 'three';
+import {
+  activateHarmonicCrystal,
+  createInitialCrystalCavernState,
+  createInitialMagmaState,
+  createInitialSunTempleState,
+  evaluateMagmaStage2,
+  FROST_GRID_BUMPERS,
+  FROST_GRID_COLS,
+  FROST_GRID_GOALS,
+  FROST_GRID_ROWS,
+  lightMagmaBrazier,
+  resetFrostCubes,
+  ringSunGong,
+  rotateSunPillar,
+  slideFrostCube,
+  tickSunTemple,
+  type CrystalCavernRealmState,
+  type MagmaRealmState,
+  type SunTempleRealmState,
+} from '../domain/realmPuzzleLogic';
+import type { AssetRegistry } from '../engine3d/AssetRegistry';
+import type { MeshFactory } from '../engine3d/MeshFactory';
+import type { ParticlePool } from '../engine3d/ParticlePool';
+import type { PhysicsWorld } from '../engine3d/PhysicsWorld';
+import type { RealmId } from '../engine3d/SkyDomeBuilder';
+import { audioSystem } from '../systems/AudioSystem';
+import type { CarriedItem } from '../types/gameTypes';
+import type { DinoController3D } from './DinoController3D';
+import type { ProjectedLabel } from './KitchenManager3D';
+
+export interface RealmCallbacks {
+  onWarpToRealm: (realm: Exclude<RealmId, 'OVERWORLD'>, returnPos: { x: number; z: number }) => void;
+  onExitToOverworld: (spawnX: number, spawnZ: number) => void;
+  onFloatingText: (wx: number, wy: number, wz: number, text: string, color: string) => void;
+  onAlertBanner: (text: string, color: string) => void;
+  onScreenShake: (intensity?: number) => void;
+  onGrantRelicItem: (item: CarriedItem, targetDino: DinoController3D, wx: number, wz: number) => void;
+  onRescueMiniDino: () => void;
+  onGrantSunBlessing: () => void;
+  onCrystalExtinguishAllFires: () => void;
+}
+
+interface OverworldPortal {
+  realm: Exclude<RealmId, 'OVERWORLD'>;
+  wx: number;
+  wz: number;
+  exitX: number;
+  exitZ: number;
+  title: string;
+  vortexMesh: THREE.Mesh;
+  crownGem: THREE.Mesh;
+}
+
+const MAGMA_CENTER = { x: 220, z: 0 };
+const SUN_CENTER = { x: 360, z: 0 };
+const CRYSTAL_CENTER = { x: 500, z: 0 };
+
+const FROST_CELL_SIZE = 2.4;
+const FROST_ORIGIN_X = CRYSTAL_CENTER.x - ((FROST_GRID_COLS - 1) * FROST_CELL_SIZE) / 2;
+const FROST_ORIGIN_Z = -11.5 - ((FROST_GRID_ROWS - 1) * FROST_CELL_SIZE) / 2;
+
+export class RealmManager3D {
+  private readonly factory: MeshFactory;
+  private readonly assets: AssetRegistry;
+  private readonly physics: PhysicsWorld;
+  private readonly particles: ParticlePool;
+  private readonly callbacks: RealmCallbacks;
+
+  readonly portals: OverworldPortal[] = [];
+  readonly magmaGroup = new THREE.Group();
+  readonly sunGroup = new THREE.Group();
+  readonly crystalGroup = new THREE.Group();
+
+  activeRealm: RealmId = 'OVERWORLD';
+  private returnOverworldPos = { x: 0, z: 0 };
+
+  // State machines
+  magmaState: MagmaRealmState = createInitialMagmaState();
+  sunState: SunTempleRealmState = createInitialSunTempleState();
+  crystalState: CrystalCavernRealmState = createInitialCrystalCavernState();
+
+  // Magma refs
+  private magmaBraziers: { wx: number; wz: number; flame: THREE.Mesh }[] = [];
+  private magmaForgePos = { x: MAGMA_CENTER.x, z: 8.2 };
+  private magmaBarrierMesh!: THREE.Mesh;
+  private magmaOrbAMesh!: THREE.Mesh;
+  private magmaOrbBMesh!: THREE.Mesh;
+  private magmaPadA = { x: MAGMA_CENTER.x - 6.5, z: -13.5 };
+  private magmaPadB = { x: MAGMA_CENTER.x + 6.5, z: -13.5 };
+  private magmaPadAMat!: THREE.MeshStandardMaterial;
+  private magmaPadBMat!: THREE.MeshStandardMaterial;
+  private magmaSwitchPos = { x: MAGMA_CENTER.x, z: -9.5 };
+  private magmaSwitchMat!: THREE.MeshStandardMaterial;
+  private magmaChuteGateMesh!: THREE.Mesh;
+  private magmaChuteGateOpen = false;
+  private magmaReturnPos = { x: MAGMA_CENTER.x, z: 14.5 };
+
+  // Sun Temple refs
+  private sunPillars: { wx: number; wz: number; rotator: THREE.Group; beam: THREE.Mesh }[] = [];
+  private sunBridgeMesh!: THREE.Mesh;
+  private sunGongPos = { x: SUN_CENTER.x - 7.5, z: -8.5 };
+  private sunGongDisc!: THREE.Mesh;
+  private sunPortcullisMesh!: THREE.Mesh;
+  private sunPortcullisOpen = false;
+  private sunSphereMesh!: THREE.Mesh;
+  private sunAltarPos = { x: SUN_CENTER.x - 5.5, z: -9.5 };
+  private sunSwitchPos = { x: SUN_CENTER.x + 5.5, z: -9.5 };
+  private sunSwitchMat!: THREE.MeshStandardMaterial;
+  private sunAltarMat!: THREE.MeshStandardMaterial;
+  private sunReturnPos = { x: SUN_CENTER.x, z: 14.5 };
+
+  // Crystal Cavern refs
+  private crystalMaestroGem!: THREE.Mesh;
+  private crystalNodes: { idx: number; wx: number; wz: number; mesh: THREE.Mesh; colorHex: number }[] = [];
+  private crystalIceWallMesh!: THREE.Mesh;
+  private frostCubeMeshes: [THREE.Mesh, THREE.Mesh] = [new THREE.Mesh(), new THREE.Mesh()];
+  private frostResetPos = { x: CRYSTAL_CENTER.x - 9.5, z: -5.2 };
+  private crystalReturnPos = { x: CRYSTAL_CENTER.x, z: 15.0 };
+
+  constructor(
+    scene: THREE.Scene,
+    overworldGroup: THREE.Group,
+    factory: MeshFactory,
+    assets: AssetRegistry,
+    physics: PhysicsWorld,
+    particles: ParticlePool,
+    callbacks: RealmCallbacks,
+  ) {
+    this.factory = factory;
+    this.assets = assets;
+    this.physics = physics;
+    this.particles = particles;
+    this.callbacks = callbacks;
+
+    this.buildOverworldPortals(overworldGroup);
+    this.buildMagmaSanctuary();
+    this.buildSunTemple();
+    this.buildCrystalCavern();
+
+    this.magmaGroup.visible = false;
+    this.sunGroup.visible = false;
+    this.crystalGroup.visible = false;
+    scene.add(this.magmaGroup, this.sunGroup, this.crystalGroup);
+  }
+
+  setActiveRealm(realm: RealmId): void {
+    this.activeRealm = realm;
+    this.magmaGroup.visible = realm === 'MAGMA_SANCTUARY';
+    this.sunGroup.visible = realm === 'SUN_TEMPLE';
+    this.crystalGroup.visible = realm === 'CRYSTAL_CAVERN';
+  }
+
+  getConqueredCount(): number {
+    return (
+      (this.magmaState.conquered ? 1 : 0) +
+      (this.sunState.conquered ? 1 : 0) +
+      (this.crystalState.conquered ? 1 : 0)
+    );
+  }
+
+  getConqueredMap(): Record<Exclude<RealmId, 'OVERWORLD'>, boolean> {
+    return {
+      MAGMA_SANCTUARY: this.magmaState.conquered,
+      SUN_TEMPLE: this.sunState.conquered,
+      CRYSTAL_CAVERN: this.crystalState.conquered,
+    };
+  }
+
+  getSpawnPointForRealm(realm: Exclude<RealmId, 'OVERWORLD'>): { x: number; z: number } {
+    switch (realm) {
+      case 'MAGMA_SANCTUARY':
+        return { x: MAGMA_CENTER.x, z: 12.0 };
+      case 'SUN_TEMPLE':
+        return { x: SUN_CENTER.x, z: 12.0 };
+      case 'CRYSTAL_CAVERN':
+        return { x: CRYSTAL_CENTER.x, z: 12.5 };
+    }
+  }
+
+  private buildOverworldPortals(overworldGroup: THREE.Group): void {
+    const defs: {
+      realm: Exclude<RealmId, 'OVERWORLD'>;
+      wx: number;
+      wz: number;
+      exitX: number;
+      exitZ: number;
+      title: string;
+      color: number;
+      rotY: number;
+    }[] = [
+      {
+        realm: 'MAGMA_SANCTUARY',
+        wx: -48,
+        wz: -12,
+        exitX: -44.2,
+        exitZ: -12,
+        title: 'PORTAL: SANTUARIO MAGMA (E)',
+        color: 0xf97316,
+        rotY: Math.PI / 2,
+      },
+      {
+        realm: 'SUN_TEMPLE',
+        wx: 48,
+        wz: -12,
+        exitX: 44.2,
+        exitZ: -12,
+        title: 'PORTAL: TEMPLO DEL SOL (E)',
+        color: 0xfacc15,
+        rotY: -Math.PI / 2,
+      },
+      {
+        realm: 'CRYSTAL_CAVERN',
+        wx: 0,
+        wz: -40,
+        exitX: 0,
+        exitZ: -36.2,
+        title: 'PORTAL: CAVERNA CRISTALES (E)',
+        color: 0x22d3ee,
+        rotY: 0,
+      },
+    ];
+
+    const archMat = this.assets.getPbrMaterial('portal_arch', {
+      key: 'sandstone',
+      color: 0x475569,
+      roughness: 0.65,
+      hasAlbedo: true,
+      hasNormal: true,
+      hasRoughness: true,
+    });
+
+    for (const d of defs) {
+      const g = new THREE.Group();
+      g.position.set(d.wx, 0, d.wz);
+      g.rotation.y = d.rotY;
+
+      const plinth = new THREE.Mesh(new THREE.CylinderGeometry(2.3, 2.55, 0.24, 16), archMat);
+      plinth.position.y = 0.12;
+      plinth.receiveShadow = true;
+
+      for (const side of [-1, 1] as const) {
+        const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.68, 3.6, 0.68), archMat);
+        pillar.position.set(side * 1.65, 1.8, 0);
+        pillar.castShadow = true;
+        g.add(pillar);
+      }
+      const lintel = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.62, 0.85), archMat);
+      lintel.position.y = 3.72;
+      lintel.castShadow = true;
+
+      const vortexMesh = new THREE.Mesh(
+        new THREE.TorusGeometry(1.22, 0.22, 10, 28),
+        new THREE.MeshBasicMaterial({ color: d.color }),
+      );
+      vortexMesh.position.y = 1.95;
+
+      const innerDisc = new THREE.Mesh(
+        new THREE.CircleGeometry(1.12, 24),
+        new THREE.MeshBasicMaterial({
+          color: d.color,
+          transparent: true,
+          opacity: 0.42,
+          side: THREE.DoubleSide,
+        }),
+      );
+      innerDisc.position.y = 1.95;
+
+      const crownGem = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.45, 0),
+        new THREE.MeshStandardMaterial({
+          color: 0x4ade80,
+          emissive: 0x22c55e,
+          emissiveIntensity: 1.5,
+        }),
+      );
+      crownGem.position.y = 4.6;
+      crownGem.visible = false;
+
+      g.add(plinth, lintel, vortexMesh, innerDisc, crownGem);
+      overworldGroup.add(g);
+
+      this.portals.push({
+        realm: d.realm,
+        wx: d.wx,
+        wz: d.wz,
+        exitX: d.exitX,
+        exitZ: d.exitZ,
+        title: d.title,
+        vortexMesh,
+        crownGem,
+      });
+    }
+  }
+
+  private createExitPortalArch(wx: number, wz: number, color: number, targetGroup: THREE.Group): THREE.Mesh {
+    const stone = this.assets.getPbrMaterial('exit_portal_stone', {
+      key: 'stone_wall',
+      color: 0x64748b,
+      hasAlbedo: true,
+      hasNormal: true,
+    });
+    const g = new THREE.Group();
+    g.position.set(wx, 0, wz);
+    const pad = new THREE.Mesh(new THREE.CylinderGeometry(1.9, 2.1, 0.2, 14), stone);
+    pad.position.y = 0.1;
+    for (const s of [-1, 1] as const) {
+      const p = new THREE.Mesh(new THREE.BoxGeometry(0.55, 3.0, 0.55), stone);
+      p.position.set(s * 1.35, 1.5, 0);
+      g.add(p);
+    }
+    const top = new THREE.Mesh(new THREE.BoxGeometry(3.5, 0.5, 0.7), stone);
+    top.position.y = 3.1;
+    const disc = new THREE.Mesh(
+      new THREE.CircleGeometry(1.05, 20),
+      new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.6, side: THREE.DoubleSide }),
+    );
+    disc.position.y = 1.65;
+    g.add(pad, top, disc);
+    targetGroup.add(g);
+    return disc;
+  }
+
+  private buildRealmBorderWalls(cx: number): void {
+    // Invisible containment walls around [-12.5..12.5] x [-20.5..16.5]
+    this.physics.addStaticBox(cx, -20.5, 13.0, 0.6, 3.5);
+    this.physics.addStaticBox(cx, 16.5, 13.0, 0.6, 3.5);
+    this.physics.addStaticBox(cx - 12.5, -2.0, 0.6, 19.0, 3.5);
+    this.physics.addStaticBox(cx + 12.5, -2.0, 0.6, 19.0, 3.5);
+  }
+
+  /* ---------------- 1. MAGMA SANCTUARY ---------------- */
+
+  private buildMagmaSanctuary(): void {
+    const cx = MAGMA_CENTER.x;
+    this.buildRealmBorderWalls(cx);
+
+    const floorMat = this.assets.getPbrMaterial('magma_arena_floor', {
+      key: 'volcanic',
+      color: 0x451a03,
+      hasAlbedo: true,
+      hasNormal: true,
+      hasRoughness: true,
+      repeatX: 6,
+      repeatY: 4,
+    });
+    const lavaMat = this.assets.getPbrMaterial('magma_arena_sea', {
+      key: 'lava',
+      color: 0xf97316,
+      emissive: 0xea580c,
+      emissiveIntensity: 1.15,
+      hasAlbedo: true,
+      hasNormal: true,
+      repeatX: 12,
+      repeatY: 12,
+    });
+    const stoneMat = this.assets.getPbrMaterial('magma_stone', {
+      key: 'stone_wall',
+      color: 0x334155,
+      hasAlbedo: true,
+      hasNormal: true,
+    });
+
+    const lavaSea = new THREE.Mesh(new THREE.PlaneGeometry(66, 66), lavaMat);
+    lavaSea.rotation.x = -Math.PI / 2;
+    lavaSea.position.set(cx, -0.45, -2);
+    this.magmaGroup.add(lavaSea);
+
+    const southIsland = new THREE.Mesh(new THREE.BoxGeometry(24, 0.6, 16), floorMat);
+    southIsland.position.set(cx, -0.3, 8);
+    southIsland.receiveShadow = true;
+    const northIsland = new THREE.Mesh(new THREE.BoxGeometry(24, 0.6, 16), floorMat);
+    northIsland.position.set(cx, -0.3, -12);
+    northIsland.receiveShadow = true;
+    const bridge = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.56, 6.0), stoneMat);
+    bridge.position.set(cx, -0.28, -2);
+    bridge.receiveShadow = true;
+    this.magmaGroup.add(southIsland, northIsland, bridge);
+
+    // Chasm barriers flanking bridge sides
+    this.physics.addStaticBox(cx - 7.5, -2, 4.8, 2.0, 3);
+    this.physics.addStaticBox(cx + 7.5, -2, 4.8, 2.0, 3);
+
+    // Stage 1 Central Barrier blocking bridge until all 3 braziers are lit
+    this.magmaBarrierMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(5.2, 2.4, 0.45),
+      new THREE.MeshBasicMaterial({ color: 0xf97316, transparent: true, opacity: 0.68 }),
+    );
+    this.magmaBarrierMesh.position.set(cx, 1.2, 0);
+    this.magmaGroup.add(this.magmaBarrierMesh);
+    this.physics.addRemovableStaticBox('magma_stage1_barrier', cx, 0, 2.6, 0.4, 3);
+
+    // Forge Ember Cauldron
+    const forge = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.35, 0.9, 12), stoneMat);
+    forge.position.set(this.magmaForgePos.x, 0.45, this.magmaForgePos.z);
+    forge.castShadow = true;
+    const molten = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 0.85, 0.12, 12), lavaMat);
+    molten.position.set(this.magmaForgePos.x, 0.9, this.magmaForgePos.z);
+    this.magmaGroup.add(forge, molten);
+
+    // 3 Tall Obsidian Braziers
+    const bSpots: [number, number][] = [
+      [cx - 6.5, 5.5],
+      [cx, 3.0],
+      [cx + 6.5, 5.5],
+    ];
+    for (const [bx, bz] of bSpots) {
+      const ped = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.8, 1.35, 8), stoneMat);
+      ped.position.set(bx, 0.68, bz);
+      ped.castShadow = true;
+      const flame = new THREE.Mesh(
+        new THREE.ConeGeometry(0.5, 1.15, 8),
+        new THREE.MeshBasicMaterial({ color: 0xf97316 }),
+      );
+      flame.position.set(bx, 1.85, bz);
+      flame.visible = false;
+      this.magmaGroup.add(ped, flame);
+      this.physics.addStaticBox(bx, bz, 0.72, 0.72, 2.2);
+      this.magmaBraziers.push({ wx: bx, wz: bz, flame });
+    }
+
+    // Stage 2 Twin Pads + Counterweight Switch + Orb B Chute Gate
+    const makePad = (px: number, pz: number) => {
+      const mat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.45 });
+      const m = new THREE.Mesh(new THREE.CylinderGeometry(1.25, 1.35, 0.14, 10), mat);
+      m.position.set(px, 0.07, pz);
+      this.magmaGroup.add(m);
+      return mat;
+    };
+    this.magmaPadAMat = makePad(this.magmaPadA.x, this.magmaPadA.z);
+    this.magmaPadBMat = makePad(this.magmaPadB.x, this.magmaPadB.z);
+
+    this.magmaSwitchMat = makePad(this.magmaSwitchPos.x, this.magmaSwitchPos.z);
+    // Stone divider flanking Orb B's southeast alcove so only the Counterweight Gate opens the path
+    const magmaDivider = new THREE.Mesh(new THREE.BoxGeometry(0.65, 2.1, 6.5), stoneMat);
+    magmaDivider.position.set(cx + 3.2, 1.05, -7.25);
+    magmaDivider.castShadow = true;
+    this.magmaGroup.add(magmaDivider);
+    this.physics.addStaticBox(cx + 3.2, -7.25, 0.35, 3.25, 2.5);
+
+    this.magmaChuteGateMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(8.6, 2.0, 0.4),
+      new THREE.MeshStandardMaterial({ color: 0x991b1b, metalness: 0.6, roughness: 0.3 }),
+    );
+    this.magmaChuteGateMesh.position.set(cx + 7.9, 1.0, -10.5);
+    this.magmaGroup.add(this.magmaChuteGateMesh);
+    this.physics.addRemovableStaticBox('magma_chute_gate', cx + 7.9, -10.5, 4.4, 0.35, 2.5);
+
+    this.magmaOrbAMesh = this.factory.createBoulderMesh(0.85);
+    this.magmaOrbAMesh.position.set(cx - 4.8, 0.85, -8.5);
+    this.magmaGroup.add(this.magmaOrbAMesh);
+    this.physics.createNamedDynamicBoulder('magma_orb_a', cx - 4.8, -8.5, 0.85);
+
+    this.magmaOrbBMesh = this.factory.createBoulderMesh(0.85);
+    this.magmaOrbBMesh.position.set(cx + 6.5, 0.85, -7.2);
+    this.magmaGroup.add(this.magmaOrbBMesh);
+    this.physics.createNamedDynamicBoulder('magma_orb_b', cx + 6.5, -7.2, 0.85);
+
+    this.createExitPortalArch(this.magmaReturnPos.x, this.magmaReturnPos.z, 0xf97316, this.magmaGroup);
+  }
+
+  /* ---------------- 2. SUN TEMPLE ---------------- */
+
+  private buildSunTemple(): void {
+    const cx = SUN_CENTER.x;
+    this.buildRealmBorderWalls(cx);
+
+    const floorMat = this.assets.getPbrMaterial('sun_arena_floor', {
+      key: 'sandstone',
+      color: 0xf59e0b,
+      hasAlbedo: true,
+      hasNormal: true,
+      hasRoughness: true,
+      repeatX: 6,
+      repeatY: 4,
+    });
+    const goldMat = new THREE.MeshStandardMaterial({
+      color: 0xfacc15,
+      emissive: 0xd97706,
+      emissiveIntensity: 0.45,
+      metalness: 0.78,
+      roughness: 0.24,
+    });
+
+    const southPlaza = new THREE.Mesh(new THREE.BoxGeometry(24, 0.6, 16), floorMat);
+    southPlaza.position.set(cx, -0.3, 8);
+    southPlaza.receiveShadow = true;
+    const northPlaza = new THREE.Mesh(new THREE.BoxGeometry(24, 0.6, 16), floorMat);
+    northPlaza.position.set(cx, -0.3, -12);
+    northPlaza.receiveShadow = true;
+    this.sunGroup.add(southPlaza, northPlaza);
+
+    // Floating soft sky clouds surrounding temple island
+    const cloudMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.9 });
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      const cl = new THREE.Mesh(new THREE.SphereGeometry(3.8, 10, 8), cloudMat);
+      cl.scale.set(1.6, 0.45, 1.2);
+      cl.position.set(cx + Math.cos(a) * 22, -2.5, Math.sin(a) * 22);
+      this.sunGroup.add(cl);
+    }
+
+    // Bridge gap until 3 sun pillars align
+    this.sunBridgeMesh = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.56, 6.0), goldMat);
+    this.sunBridgeMesh.position.set(cx, -2.4, -2);
+    this.sunGroup.add(this.sunBridgeMesh);
+    this.physics.addStaticBox(cx - 7.5, -2, 4.8, 2.0, 3);
+    this.physics.addStaticBox(cx + 7.5, -2, 4.8, 2.0, 3);
+    this.physics.addRemovableStaticBox('sun_bridge_block', cx, 0, 2.7, 0.4, 3);
+
+    // Stage 1 Target Rune Mural & 3 Rotatable Sun Pillars
+    const mural = new THREE.Mesh(new THREE.BoxGeometry(7.2, 1.4, 0.6), floorMat);
+    mural.position.set(cx, 0.7, 2.8);
+    this.sunGroup.add(mural);
+    this.physics.addStaticBox(cx, 2.8, 3.6, 0.4, 2.2);
+
+    const targets = this.sunState.targetAngles;
+    targets.forEach((angIdx, i) => {
+      const arrow = new THREE.Mesh(new THREE.ConeGeometry(0.32, 0.72, 4), goldMat);
+      arrow.position.set(cx + (i - 1) * 2.1, 1.75, 2.8);
+      arrow.rotation.x = Math.PI / 2;
+      arrow.rotation.z = -angIdx * (Math.PI / 2);
+      this.sunGroup.add(arrow);
+    });
+
+    for (let i = 0; i < 3; i++) {
+      const px = cx + (i - 1) * 6.5;
+      const pz = 7.2;
+      const col = new THREE.Mesh(new THREE.CylinderGeometry(0.68, 0.85, 1.8, 8), floorMat);
+      col.position.set(px, 0.9, pz);
+      col.castShadow = true;
+
+      const rotator = new THREE.Group();
+      rotator.position.set(px, 1.9, pz);
+      const pointer = new THREE.Mesh(new THREE.ConeGeometry(0.38, 0.9, 4), goldMat);
+      pointer.rotation.x = -Math.PI / 2;
+      pointer.position.set(0, 0.1, 0.35);
+      rotator.add(pointer);
+      rotator.rotation.y = this.sunState.pillarAngles[i] * (Math.PI / 2);
+
+      const beam = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.12, 0.12, 4.2, 8),
+        new THREE.MeshBasicMaterial({ color: 0xfef08a }),
+      );
+      beam.rotation.x = Math.PI / 2;
+      beam.position.set(0, 0.1, -2.1);
+      beam.visible = this.sunState.pillarAngles[i] === targets[i];
+      rotator.add(beam);
+
+      this.sunGroup.add(col, rotator);
+      this.physics.addStaticBox(px, pz, 0.82, 0.82, 2.4);
+      this.sunPillars.push({ wx: px, wz: pz, rotator, beam });
+    }
+
+    // Stage 2: Golden Gong + Timed Portcullis + Solar Sphere + Altar + Inner Switch
+    const gongFrame = new THREE.Mesh(new THREE.BoxGeometry(1.9, 2.2, 0.35), floorMat);
+    gongFrame.position.set(this.sunGongPos.x, 1.1, this.sunGongPos.z);
+    this.sunGongDisc = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.75, 0.14, 18), goldMat);
+    this.sunGongDisc.rotation.x = Math.PI / 2;
+    this.sunGongDisc.position.set(this.sunGongPos.x, 1.35, this.sunGongPos.z);
+    this.sunGroup.add(gongFrame, this.sunGongDisc);
+    this.physics.addStaticBox(this.sunGongPos.x, this.sunGongPos.z, 0.95, 0.45, 2.4);
+
+    // Sandstone chamber flank walls sealing sides of Solar Portcullis
+    for (const sideX of [cx - 7.9, cx + 7.9]) {
+      const flank = new THREE.Mesh(new THREE.BoxGeometry(9.0, 2.3, 0.65), floorMat);
+      flank.position.set(sideX, 1.15, -13.5);
+      flank.castShadow = true;
+      this.sunGroup.add(flank);
+      this.physics.addStaticBox(sideX, -13.5, 4.5, 0.4, 2.6);
+    }
+
+    // Solar Portcullis guarding the Solar Sphere at z = -13.5
+    this.sunPortcullisMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(6.8, 2.2, 0.4),
+      new THREE.MeshStandardMaterial({ color: 0xca8a04, metalness: 0.72, roughness: 0.3 }),
+    );
+    this.sunPortcullisMesh.position.set(cx, 1.1, -13.5);
+    this.sunGroup.add(this.sunPortcullisMesh);
+    this.physics.addRemovableStaticBox('sun_portcullis', cx, -13.5, 3.4, 0.35, 2.5);
+
+    this.sunAltarMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.4 });
+    const altar = new THREE.Mesh(new THREE.CylinderGeometry(1.25, 1.4, 0.14, 12), this.sunAltarMat);
+    altar.position.set(this.sunAltarPos.x, 0.07, this.sunAltarPos.z);
+
+    this.sunSwitchMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.4 });
+    const innerSw = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.14, 1.9), this.sunSwitchMat);
+    innerSw.position.set(this.sunSwitchPos.x, 0.07, this.sunSwitchPos.z);
+    this.sunGroup.add(altar, innerSw);
+
+    this.sunSphereMesh = this.factory.createBoulderMesh(0.85);
+    this.sunSphereMesh.material = goldMat;
+    this.sunSphereMesh.position.set(cx, 0.85, -16.2);
+    this.sunGroup.add(this.sunSphereMesh);
+    this.physics.createNamedDynamicBoulder('sun_sphere', cx, -16.2, 0.85);
+
+    this.createExitPortalArch(this.sunReturnPos.x, this.sunReturnPos.z, 0xfacc15, this.sunGroup);
+  }
+
+  /* ---------------- 3. CRYSTAL CAVERN ---------------- */
+
+  private buildCrystalCavern(): void {
+    const cx = CRYSTAL_CENTER.x;
+    this.buildRealmBorderWalls(cx);
+
+    const floorMat = this.assets.getPbrMaterial('crystal_arena_floor', {
+      key: 'ice',
+      color: 0x67e8f9,
+      roughness: 0.18,
+      hasAlbedo: true,
+      hasNormal: true,
+      hasRoughness: true,
+      repeatX: 6,
+      repeatY: 4,
+    });
+    const southHall = new THREE.Mesh(new THREE.BoxGeometry(24, 0.6, 15), floorMat);
+    southHall.position.set(cx, -0.3, 8.5);
+    southHall.receiveShadow = true;
+    const bridge = new THREE.Mesh(new THREE.BoxGeometry(14, 0.56, 5), floorMat);
+    bridge.position.set(cx, -0.28, 0);
+    bridge.receiveShadow = true;
+    const northHall = new THREE.Mesh(new THREE.BoxGeometry(24, 0.6, 19), floorMat);
+    northHall.position.set(cx, -0.3, -11.5);
+    northHall.receiveShadow = true;
+    this.crystalGroup.add(southHall, bridge, northHall);
+
+    // Giant Ice Wall across z = 1.0 until harmonic melody [0, 2, 1] is played
+    this.crystalIceWallMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(14.2, 3.0, 0.85),
+      new THREE.MeshStandardMaterial({
+        color: 0x67e8f9,
+        emissive: 0x0891b2,
+        emissiveIntensity: 0.6,
+        transparent: true,
+        opacity: 0.72,
+        roughness: 0.1,
+      }),
+    );
+    this.crystalIceWallMesh.position.set(cx, 1.5, 1.0);
+    this.crystalGroup.add(this.crystalIceWallMesh);
+    this.physics.addRemovableStaticBox('crystal_ice_wall', cx, 1.0, 7.2, 0.5, 3.2);
+
+    // Maestro Singing Gem pulsing the melody hint [Cyan -> Gold -> Emerald]
+    const maestroPed = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 1.1, 1.0, 8), floorMat);
+    maestroPed.position.set(cx, 0.5, 5.2);
+    this.crystalMaestroGem = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.65, 0),
+      new THREE.MeshStandardMaterial({
+        color: 0x22d3ee,
+        emissive: 0x22d3ee,
+        emissiveIntensity: 1.3,
+      }),
+    );
+    this.crystalMaestroGem.position.set(cx, 1.8, 5.2);
+    this.crystalGroup.add(maestroPed, this.crystalMaestroGem);
+    this.physics.addStaticBox(cx, 5.2, 1.0, 1.0, 2.2);
+
+    // 4 Giant Harmonic Singing Crystals
+    const nodeDefs: [number, number, number, number][] = [
+      [0, cx - 7.5, 8.2, 0x22d3ee], // 0 Cyan
+      [1, cx - 3.2, 10.2, 0x4ade80], // 1 Emerald
+      [2, cx + 3.2, 10.2, 0xfacc15], // 2 Gold
+      [3, cx + 7.5, 8.2, 0xc084fc], // 3 Violet
+    ];
+    for (const [idx, nx, nz, colorHex] of nodeDefs) {
+      const m = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.85, 0),
+        new THREE.MeshStandardMaterial({
+          color: colorHex,
+          emissive: colorHex,
+          emissiveIntensity: 0.85,
+          roughness: 0.14,
+        }),
+      );
+      m.scale.set(0.85, 1.9, 0.85);
+      m.position.set(nx, 1.45, nz);
+      this.crystalGroup.add(m);
+      this.physics.addStaticBox(nx, nz, 0.9, 0.9, 2.8);
+      this.crystalNodes.push({ idx, wx: nx, wz: nz, mesh: m, colorHex });
+    }
+
+    // Stage 2: 7x5 Glacial Ice Floor Bumpers & Resonance Goal Sockets & Frost Cubes
+    const bumperMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.65 });
+    for (const b of FROST_GRID_BUMPERS) {
+      const wx = FROST_ORIGIN_X + b.col * FROST_CELL_SIZE;
+      const wz = FROST_ORIGIN_Z + b.row * FROST_CELL_SIZE;
+      const pillar = new THREE.Mesh(new THREE.BoxGeometry(1.9, 1.6, 1.9), bumperMat);
+      pillar.position.set(wx, 0.8, wz);
+      pillar.castShadow = true;
+      this.crystalGroup.add(pillar);
+      this.physics.addStaticBox(wx, wz, 0.95, 0.95, 2.0);
+    }
+
+    for (const gPos of FROST_GRID_GOALS) {
+      const gx = FROST_ORIGIN_X + gPos.col * FROST_CELL_SIZE;
+      const gz = FROST_ORIGIN_Z + gPos.row * FROST_CELL_SIZE;
+      const socket = new THREE.Mesh(
+        new THREE.RingGeometry(0.62, 0.95, 4),
+        new THREE.MeshBasicMaterial({ color: 0xfacc15, side: THREE.DoubleSide }),
+      );
+      socket.rotation.x = -Math.PI / 2;
+      socket.position.set(gx, 0.04, gz);
+      this.crystalGroup.add(socket);
+    }
+
+    const cubeMat = new THREE.MeshStandardMaterial({
+      color: 0x38bdf8,
+      emissive: 0x0284c7,
+      emissiveIntensity: 0.65,
+      roughness: 0.12,
+      metalness: 0.2,
+    });
+    for (let i = 0; i < 2; i++) {
+      const cPos = this.crystalState.cubes[i];
+      const wx = FROST_ORIGIN_X + cPos.col * FROST_CELL_SIZE;
+      const wz = FROST_ORIGIN_Z + cPos.row * FROST_CELL_SIZE;
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(1.75, 1.65, 1.75), cubeMat);
+      mesh.position.set(wx, 0.825, wz);
+      mesh.castShadow = true;
+      this.crystalGroup.add(mesh);
+      this.frostCubeMeshes[i] = mesh;
+    }
+
+    // Reset Crystal Stand
+    const resetGem = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.55, 0),
+      new THREE.MeshStandardMaterial({ color: 0xf43f5e, emissive: 0xe11d48, emissiveIntensity: 0.9 }),
+    );
+    resetGem.position.set(this.frostResetPos.x, 1.15, this.frostResetPos.z);
+    this.crystalGroup.add(resetGem);
+
+    this.createExitPortalArch(this.crystalReturnPos.x, this.crystalReturnPos.z, 0x22d3ee, this.crystalGroup);
+  }
+
+  interact(dino: DinoController3D): boolean {
+    if (this.activeRealm === 'OVERWORLD') {
+      for (const p of this.portals) {
+        if (Math.hypot(dino.x - p.wx, dino.z - p.wz) <= 3.4) {
+          this.returnOverworldPos = { x: p.exitX, z: p.exitZ };
+          audioSystem.playPortalWarp();
+          this.callbacks.onWarpToRealm(p.realm, this.returnOverworldPos);
+          return true;
+        }
+      }
+      return false;
+    }
+
+    if (this.activeRealm === 'MAGMA_SANCTUARY') {
+      if (Math.hypot(dino.x - this.magmaReturnPos.x, dino.z - this.magmaReturnPos.z) <= 3.2) {
+        audioSystem.playPortalWarp();
+        this.callbacks.onExitToOverworld(this.returnOverworldPos.x, this.returnOverworldPos.z);
+        return true;
+      }
+      if (
+        !dino.carriedItem &&
+        Math.hypot(dino.x - this.magmaForgePos.x, dino.z - this.magmaForgePos.z) <= 3.1
+      ) {
+        dino.setCarriedItem({ type: 'MAGMA_EMBER', state: 'READY' });
+        this.particles.emitBurst(this.magmaForgePos.x, 1.2, this.magmaForgePos.z, 0xf97316, 12, 4.0);
+        return true;
+      }
+      for (let i = 0; i < 3; i++) {
+        const b = this.magmaBraziers[i];
+        if (Math.hypot(dino.x - b.wx, dino.z - b.wz) <= 3.0) {
+          if (dino.carriedItem?.type === 'MAGMA_EMBER' || dino.dinoClass === 'PYRORAPTOR') {
+            if (dino.carriedItem?.type === 'MAGMA_EMBER') dino.setCarriedItem(null);
+            this.igniteBrazier(i as 0 | 1 | 2);
+            return true;
+          }
+        }
+      }
+      return false;
+    }
+
+    if (this.activeRealm === 'SUN_TEMPLE') {
+      if (Math.hypot(dino.x - this.sunReturnPos.x, dino.z - this.sunReturnPos.z) <= 3.2) {
+        audioSystem.playPortalWarp();
+        this.callbacks.onExitToOverworld(this.returnOverworldPos.x, this.returnOverworldPos.z);
+        return true;
+      }
+      for (let i = 0; i < 3; i++) {
+        const p = this.sunPillars[i];
+        if (Math.hypot(dino.x - p.wx, dino.z - p.wz) <= 3.0) {
+          const res = rotateSunPillar(this.sunState, i as 0 | 1 | 2);
+          this.sunState = res.nextState;
+          p.rotator.rotation.y = this.sunState.pillarAngles[i] * (Math.PI / 2);
+          p.beam.visible = this.sunState.pillarAngles[i] === this.sunState.targetAngles[i];
+          audioSystem.playCrystalChime(p.beam.visible ? 1.35 : 0.9);
+          this.particles.emitBurst(p.wx, 2.1, p.wz, 0xfacc15, 10, 3.5);
+          if (res.bridgeJustExtended) {
+            audioSystem.playPuzzleUnlock();
+            this.physics.removeStaticCollider('sun_bridge_block');
+            this.callbacks.onScreenShake(0.28);
+            this.callbacks.onFloatingText(SUN_CENTER.x, 2.5, 0, '¡PUENTE SOLAR ACTIVADO!', '#facc15');
+          }
+          return true;
+        }
+      }
+      if (Math.hypot(dino.x - this.sunGongPos.x, dino.z - this.sunGongPos.z) <= 3.0) {
+        this.sunState = ringSunGong(this.sunState);
+        audioSystem.playPuzzleUnlock();
+        this.callbacks.onScreenShake(0.32);
+        this.callbacks.onFloatingText(this.sunGongPos.x, 2.6, this.sunGongPos.z, '¡GONG! REJA ABIERTA (6s)', '#facc15');
+        return true;
+      }
+      return false;
+    }
+
+    if (this.activeRealm === 'CRYSTAL_CAVERN') {
+      if (Math.hypot(dino.x - this.crystalReturnPos.x, dino.z - this.crystalReturnPos.z) <= 3.2) {
+        audioSystem.playPortalWarp();
+        this.callbacks.onExitToOverworld(this.returnOverworldPos.x, this.returnOverworldPos.z);
+        return true;
+      }
+      if (!this.crystalState.iceWallShattered) {
+        for (const node of this.crystalNodes) {
+          if (Math.hypot(dino.x - node.wx, dino.z - node.wz) <= 2.9) {
+            const res = activateHarmonicCrystal(this.crystalState, node.idx);
+            this.crystalState = res.nextState;
+            audioSystem.playCrystalChime(0.85 + node.idx * 0.18);
+            this.particles.emitBurst(node.wx, 1.8, node.wz, node.colorHex, 14, 4.5);
+            if (res.status === 'WRONG') {
+              this.callbacks.onFloatingText(node.wx, 2.6, node.wz, 'SECUENCIA REINICIADA', '#f87171');
+            } else if (res.status === 'UNLOCKED') {
+              this.physics.removeStaticCollider('crystal_ice_wall');
+              this.crystalIceWallMesh.visible = false;
+              audioSystem.playBoulderSmash();
+              this.callbacks.onScreenShake(0.32);
+              this.particles.emitBurst(CRYSTAL_CENTER.x, 1.8, 1.0, 0x67e8f9, 34, 8.0);
+              this.callbacks.onFloatingText(CRYSTAL_CENTER.x, 2.8, 1.0, '¡MURO DE HIELO DESTROZADO!', '#67e8f9');
+            } else if (res.status === 'PROGRESS') {
+              this.callbacks.onFloatingText(
+                node.wx,
+                2.6,
+                node.wz,
+                `NOTA ${this.crystalState.enteredSequence.length}/3`,
+                '#a5f3fc',
+              );
+            }
+            return true;
+          }
+        }
+      }
+      if (Math.hypot(dino.x - this.frostResetPos.x, dino.z - this.frostResetPos.z) <= 2.9) {
+        this.crystalState = resetFrostCubes(this.crystalState);
+        audioSystem.playUiClick();
+        this.callbacks.onFloatingText(this.frostResetPos.x, 2.2, this.frostResetPos.z, 'CUBOS REINICIADOS', '#fda4af');
+        return true;
+      }
+      for (let i = 0; i < 2; i++) {
+        const cm = this.frostCubeMeshes[i];
+        if (Math.hypot(dino.x - cm.position.x, dino.z - cm.position.z) <= 2.8) {
+          const dx = cm.position.x - dino.x;
+          const dz = cm.position.z - dino.z;
+          const dCol: -1 | 0 | 1 = Math.abs(dx) >= Math.abs(dz) ? (dx >= 0 ? 1 : -1) : 0;
+          const dRow: -1 | 0 | 1 = Math.abs(dz) > Math.abs(dx) ? (dz >= 0 ? 1 : -1) : 0;
+          const slideRes = slideFrostCube(this.crystalState, i as 0 | 1, dCol, dRow);
+          this.crystalState = slideRes.nextState;
+          if (slideRes.moved) {
+            audioSystem.playCrystalChime(1.1);
+            this.particles.emitBurst(cm.position.x, 0.9, cm.position.z, 0xa5f3fc, 10, 3.2);
+          }
+          if (slideRes.vaultJustOpened) {
+            this.onConquerCrystalCavern(dino);
+          }
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  onFlameUsedInRealm(dino: DinoController3D): void {
+    if (this.activeRealm !== 'MAGMA_SANCTUARY') return;
+    for (let i = 0; i < 3; i++) {
+      const b = this.magmaBraziers[i];
+      if (Math.hypot(dino.x - b.wx, dino.z - b.wz) <= 4.2) {
+        this.igniteBrazier(i as 0 | 1 | 2);
+      }
+    }
+  }
+
+  private igniteBrazier(idx: 0 | 1 | 2): void {
+    const res = lightMagmaBrazier(this.magmaState, idx);
+    this.magmaState = res.nextState;
+    if (res.newlyLit) {
+      const b = this.magmaBraziers[idx];
+      b.flame.visible = true;
+      audioSystem.playFlame();
+      this.particles.emitBurst(b.wx, 2.0, b.wz, 0xf97316, 16, 4.5);
+    }
+    if (res.stage1JustCompleted) {
+      this.magmaBarrierMesh.visible = false;
+      this.physics.removeStaticCollider('magma_stage1_barrier');
+      audioSystem.playPuzzleUnlock();
+      this.callbacks.onScreenShake(0.3);
+      this.callbacks.onFloatingText(MAGMA_CENTER.x, 2.6, 0, '¡PUENTE DESBLOQUEADO!', '#fdba74');
+    }
+  }
+
+  update(deltaSec: number, timeSec: number, dinos: DinoController3D[]): void {
+    // Animate Overworld portals
+    for (const p of this.portals) {
+      p.vortexMesh.rotation.z += deltaSec * 1.4;
+      p.crownGem.visible = this.getConqueredMap()[p.realm];
+      p.crownGem.rotation.y += deltaSec * 2.2;
+    }
+
+    if (this.activeRealm === 'MAGMA_SANCTUARY') {
+      const orbA = this.physics.getNamedBoulderTransform('magma_orb_a');
+      const orbB = this.physics.getNamedBoulderTransform('magma_orb_b');
+      if (orbA) {
+        this.magmaOrbAMesh.position.set(orbA.x, orbA.y, orbA.z);
+        this.magmaOrbAMesh.quaternion.set(orbA.qx, orbA.qy, orbA.qz, orbA.qw);
+      }
+      if (orbB) {
+        this.magmaOrbBMesh.position.set(orbB.x, orbB.y, orbB.z);
+        this.magmaOrbBMesh.quaternion.set(orbB.qx, orbB.qy, orbB.qz, orbB.qw);
+      }
+
+      // Shove orbs when dinos move/charge into them
+      for (const d of dinos) {
+        for (const [id, tr] of [
+          ['magma_orb_a', orbA],
+          ['magma_orb_b', orbB],
+        ] as const) {
+          if (!tr) continue;
+          const dist = Math.hypot(tr.x - d.x, tr.z - d.z);
+          if ((d.isCharging && dist <= 2.6) || (d.isMoving && dist <= 1.65)) {
+            const nx = (tr.x - d.x) / Math.max(0.01, dist);
+            const nz = (tr.z - d.z) / Math.max(0.01, dist);
+            this.physics.shoveNamedBoulder(id, nx, nz, d.isCharging ? 185 : 44);
+          }
+        }
+      }
+
+      const swHeld = dinos.some(
+        (d) => Math.hypot(d.x - this.magmaSwitchPos.x, d.z - this.magmaSwitchPos.z) <= 1.9,
+      );
+      if (swHeld && !this.magmaChuteGateOpen) {
+        this.magmaChuteGateOpen = true;
+        this.physics.removeStaticCollider('magma_chute_gate');
+        audioSystem.playPuzzleUnlock();
+        this.callbacks.onFloatingText(this.magmaSwitchPos.x, 2.4, this.magmaSwitchPos.z, '¡COMPUERTA ABIERTA!', '#4ade80');
+      }
+      if (this.magmaChuteGateOpen) {
+        this.magmaChuteGateMesh.position.y = THREE.MathUtils.lerp(this.magmaChuteGateMesh.position.y, -1.5, deltaSec * 5);
+      }
+      this.magmaSwitchMat.color.setHex(swHeld || this.magmaChuteGateOpen ? 0x4ade80 : 0x64748b);
+
+      const onA =
+        !!orbA && Math.hypot(orbA.x - this.magmaPadA.x, orbA.z - this.magmaPadA.z) <= 1.95;
+      const onB =
+        !!orbB && Math.hypot(orbB.x - this.magmaPadB.x, orbB.z - this.magmaPadB.z) <= 1.95;
+      this.magmaPadAMat.color.setHex(onA ? 0x4ade80 : 0x64748b);
+      this.magmaPadBMat.color.setHex(onB ? 0x4ade80 : 0x64748b);
+
+      const eval2 = evaluateMagmaStage2(this.magmaState, onA, onB, swHeld);
+      this.magmaState = eval2.nextState;
+      if (eval2.vaultJustOpened) {
+        audioSystem.playPuzzleUnlock();
+        this.callbacks.onScreenShake(0.35);
+        this.callbacks.onAlertBanner('¡SANTUARIO DE MAGMA CONQUISTADO!', '#fdba74');
+        this.callbacks.onRescueMiniDino();
+        this.callbacks.onGrantRelicItem(
+          { type: 'MAGMA_CHILI', state: 'READY' },
+          dinos[0],
+          MAGMA_CENTER.x,
+          -15.5,
+        );
+      }
+      return;
+    }
+
+    if (this.activeRealm === 'SUN_TEMPLE') {
+      if (this.sunState.bridgeExtended) {
+        this.sunBridgeMesh.position.y = THREE.MathUtils.lerp(this.sunBridgeMesh.position.y, -0.28, deltaSec * 5);
+      }
+
+      const sphereT = this.physics.getNamedBoulderTransform('sun_sphere');
+      if (sphereT) {
+        this.sunSphereMesh.position.set(sphereT.x, sphereT.y, sphereT.z);
+        this.sunSphereMesh.quaternion.set(sphereT.qx, sphereT.qy, sphereT.qz, sphereT.qw);
+        for (const d of dinos) {
+          const dist = Math.hypot(sphereT.x - d.x, sphereT.z - d.z);
+          if ((d.isCharging && dist <= 2.6) || (d.isMoving && dist <= 1.65)) {
+            const nx = (sphereT.x - d.x) / Math.max(0.01, dist);
+            const nz = (sphereT.z - d.z) / Math.max(0.01, dist);
+            this.physics.shoveNamedBoulder('sun_sphere', nx, nz, d.isCharging ? 190 : 48);
+          }
+        }
+      }
+
+      const onAltar =
+        !!sphereT &&
+        Math.hypot(sphereT.x - this.sunAltarPos.x, sphereT.z - this.sunAltarPos.z) <= 2.05;
+      const innerHeld = dinos.some(
+        (d) => Math.hypot(d.x - this.sunSwitchPos.x, d.z - this.sunSwitchPos.z) <= 1.9,
+      );
+      this.sunAltarMat.color.setHex(onAltar ? 0x4ade80 : 0x64748b);
+      this.sunSwitchMat.color.setHex(innerHeld ? 0x4ade80 : 0x64748b);
+
+      const tickRes = tickSunTemple(this.sunState, deltaSec, onAltar, innerHeld);
+      this.sunState = tickRes.nextState;
+
+      // Sync Solar Portcullis collider strictly on state edges
+      const shouldBeOpen = this.sunState.gongTimer > 0 || this.sunState.vaultOpen;
+      if (shouldBeOpen && !this.sunPortcullisOpen) {
+        this.sunPortcullisOpen = true;
+        this.physics.removeStaticCollider('sun_portcullis');
+      } else if (!shouldBeOpen && this.sunPortcullisOpen) {
+        this.sunPortcullisOpen = false;
+        this.physics.addRemovableStaticBox('sun_portcullis', SUN_CENTER.x, -13.5, 3.4, 0.35, 2.5);
+      }
+      this.sunPortcullisMesh.position.y = THREE.MathUtils.lerp(
+        this.sunPortcullisMesh.position.y,
+        this.sunPortcullisOpen ? 3.5 : 1.1,
+        deltaSec * 8,
+      );
+
+      if (tickRes.vaultJustOpened) {
+        audioSystem.playPuzzleUnlock();
+        this.callbacks.onScreenShake(0.35);
+        this.callbacks.onAlertBanner('¡TEMPLO SOLAR CONQUISTADO! (+25% COCCIÓN)', '#fef08a');
+        this.callbacks.onGrantSunBlessing();
+        this.callbacks.onRescueMiniDino();
+        this.callbacks.onGrantRelicItem(
+          { type: 'SUN_TACO_RELIC', state: 'READY' },
+          dinos[0],
+          SUN_CENTER.x,
+          -11.5,
+        );
+      }
+      return;
+    }
+
+    if (this.activeRealm === 'CRYSTAL_CAVERN') {
+      // Maestro crystal pulses the 3 target colors cleanly [Cyan -> Gold -> Emerald]
+      const cycle = Math.floor((timeSec * 0.9) % 4);
+      const hintColor = cycle === 0 ? 0x22d3ee : cycle === 1 ? 0xfacc15 : cycle === 2 ? 0x4ade80 : 0x0f172a;
+      const mat = this.crystalMaestroGem.material as THREE.MeshStandardMaterial;
+      mat.color.setHex(hintColor);
+      mat.emissive.setHex(hintColor);
+      this.crystalMaestroGem.rotation.y += deltaSec * 1.8;
+
+      // Smoothly glide Frost Cubes to their grid target coordinates
+      for (let i = 0; i < 2; i++) {
+        const gp = this.crystalState.cubes[i];
+        const tx = FROST_ORIGIN_X + gp.col * FROST_CELL_SIZE;
+        const tz = FROST_ORIGIN_Z + gp.row * FROST_CELL_SIZE;
+        const mesh = this.frostCubeMeshes[i];
+        mesh.position.x = THREE.MathUtils.lerp(mesh.position.x, tx, Math.min(1, deltaSec * 10));
+        mesh.position.z = THREE.MathUtils.lerp(mesh.position.z, tz, Math.min(1, deltaSec * 10));
+      }
+    }
+  }
+
+  private onConquerCrystalCavern(dino: DinoController3D): void {
+    audioSystem.playPuzzleUnlock();
+    this.callbacks.onScreenShake(0.35);
+    this.callbacks.onAlertBanner('¡CAVERNA CONQUISTADA! FUEGOS EXTINGUIDOS', '#67e8f9');
+    this.callbacks.onCrystalExtinguishAllFires();
+    this.callbacks.onRescueMiniDino();
+    this.callbacks.onGrantRelicItem(
+      { type: 'CRYO_CRYSTAL', state: 'READY' },
+      dino,
+      CRYSTAL_CENTER.x,
+      -15.5,
+    );
+  }
+
+  getRealmObjectives(): { title: string; steps: { label: string; done: boolean }[] } | null {
+    if (this.activeRealm === 'MAGMA_SANCTUARY') {
+      return {
+        title: '🔥 Santuario de Magma',
+        steps: [
+          {
+            label: `Enciende 3 braseros (${this.magmaState.braziersLit.filter(Boolean).length}/3)`,
+            done: this.magmaState.stage1Complete,
+          },
+          { label: 'Abre compuerta (placa)', done: this.magmaChuteGateOpen },
+          { label: 'Coloca los 2 Orbes en altares', done: this.magmaState.vaultOpen },
+        ],
+      };
+    }
+    if (this.activeRealm === 'SUN_TEMPLE') {
+      const aligned = this.sunState.pillarAngles.filter(
+        (a, i) => a === this.sunState.targetAngles[i],
+      ).length;
+      return {
+        title: '☀️ Templo del Sol',
+        steps: [
+          { label: `Alinea Pilares (${aligned}/3) ▼►◄`, done: this.sunState.bridgeExtended },
+          {
+            label:
+              this.sunState.gongTimer > 0
+                ? `Reja Gong: ${this.sunState.gongTimer.toFixed(1)}s`
+                : 'Toca Gong (E) y saca Esfera',
+            done: this.sunState.sphereOnAltar,
+          },
+          { label: 'Esfera en altar + Dino en placa', done: this.sunState.vaultOpen },
+        ],
+      };
+    }
+    if (this.activeRealm === 'CRYSTAL_CAVERN') {
+      return {
+        title: '❄️ Caverna de Cristales',
+        steps: [
+          { label: 'Melodía: Cian → Oro → Verde', done: this.crystalState.iceWallShattered },
+          { label: 'Desliza Cubos de Hielo (E)', done: this.crystalState.vaultOpen },
+        ],
+      };
+    }
+    return null;
+  }
+
+  getProjectedLabels(): ProjectedLabel[] {
+    const out: ProjectedLabel[] = [];
+    if (this.activeRealm === 'OVERWORLD') {
+      for (const p of this.portals) {
+        const done = this.getConqueredMap()[p.realm];
+        out.push({
+          id: `portal_${p.realm}`,
+          wx: p.wx,
+          wy: 4.3,
+          wz: p.wz,
+          text: done ? `✓ ${p.title}` : p.title,
+          color: done ? '#4ade80' : '#fef08a',
+        });
+      }
+      return out;
+    }
+
+    if (this.activeRealm === 'MAGMA_SANCTUARY') {
+      out.push({ id: 'm_ret', wx: this.magmaReturnPos.x, wy: 3.6, wz: this.magmaReturnPos.z, text: 'VOLVER AL VALLE (E)', color: '#fdba74' });
+      out.push({ id: 'm_forge', wx: this.magmaForgePos.x, wy: 1.9, wz: this.magmaForgePos.z, text: 'BRASA MAGMA (E)', color: '#fb923c' });
+      this.magmaBraziers.forEach((b, i) => {
+        out.push({
+          id: `m_b_${i}`,
+          wx: b.wx,
+          wy: 2.3,
+          wz: b.wz,
+          text: this.magmaState.braziersLit[i] ? '🔥 ENCENDIDO' : 'BRASERO (E/F)',
+          color: this.magmaState.braziersLit[i] ? '#4ade80' : '#fef08a',
+        });
+      });
+      out.push({ id: 'm_sw', wx: this.magmaSwitchPos.x, wy: 1.4, wz: this.magmaSwitchPos.z, text: 'COMPUERTA ORBE B', color: '#a5f3fc' });
+    } else if (this.activeRealm === 'SUN_TEMPLE') {
+      out.push({ id: 's_ret', wx: this.sunReturnPos.x, wy: 3.6, wz: this.sunReturnPos.z, text: 'VOLVER AL VALLE (E)', color: '#fef08a' });
+      this.sunPillars.forEach((p, i) => {
+        const ok = this.sunState.pillarAngles[i] === this.sunState.targetAngles[i];
+        out.push({
+          id: `s_pil_${i}`,
+          wx: p.wx,
+          wy: 2.7,
+          wz: p.wz,
+          text: ok ? '✓ ALINEADO' : 'ROTAR PILAR (E)',
+          color: ok ? '#4ade80' : '#fef08a',
+        });
+      });
+      out.push({ id: 's_gong', wx: this.sunGongPos.x, wy: 2.8, wz: this.sunGongPos.z, text: 'GONG SOLAR (E)', color: '#facc15' });
+      out.push({ id: 's_alt', wx: this.sunAltarPos.x, wy: 1.5, wz: this.sunAltarPos.z, text: 'ALTAR ESFERA', color: '#fdba74' });
+      out.push({ id: 's_sw', wx: this.sunSwitchPos.x, wy: 1.5, wz: this.sunSwitchPos.z, text: 'PLACA EQUIPO', color: '#a5f3fc' });
+    } else if (this.activeRealm === 'CRYSTAL_CAVERN') {
+      out.push({ id: 'c_ret', wx: this.crystalReturnPos.x, wy: 3.6, wz: this.crystalReturnPos.z, text: 'VOLVER AL VALLE (E)', color: '#67e8f9' });
+      const names = ['CIAN (E)', 'VERDE (E)', 'DORADO (E)', 'VIOLETA (E)'];
+      this.crystalNodes.forEach((n) => {
+        out.push({ id: `c_n_${n.idx}`, wx: n.wx, wy: 2.9, wz: n.wz, text: names[n.idx], color: '#e0f2fe' });
+      });
+      out.push({ id: 'c_rst', wx: this.frostResetPos.x, wy: 2.3, wz: this.frostResetPos.z, text: 'REINICIAR CUBOS (E)', color: '#fda4af' });
+      this.frostCubeMeshes.forEach((m, i) => {
+        out.push({
+          id: `c_cube_${i}`,
+          wx: m.position.x,
+          wy: 2.4,
+          wz: m.position.z,
+          text: 'DESLIZAR CUBO (E)',
+          color: '#67e8f9',
+        });
+      });
+    }
+    return out;
+  }
+}

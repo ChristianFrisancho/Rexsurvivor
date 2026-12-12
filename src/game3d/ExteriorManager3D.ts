@@ -387,14 +387,10 @@ export class ExteriorManager3D {
             r.collected = true;
             r.mesh.visible = false;
             this.relicsCollected += 1;
-            kitchen.laserCharge = Math.min(100, kitchen.laserCharge + 8);
             audioSystem.playRelicPickup();
             this.particles.emitBurst(r.wx, 1.2, r.wz, 0xfacc15, 22, 5.5);
             onFloatingText(r.wx, 2.4, r.wz, '+RELIQUIA +8% LÁSER', '#facc15');
-            if (kitchen.laserCharge >= 100) {
-              // Trigger win via interact callback path if mission reaches 100%
-              kitchen.spawnGroundItem(d.x, d.z, { type: 'TACO_CLASSIC', state: 'READY' });
-            }
+            kitchen.addBonusLaserCharge(8);
             break;
           }
         }

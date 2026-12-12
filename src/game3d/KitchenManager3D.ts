@@ -129,6 +129,13 @@ export class KitchenManager3D {
     return true;
   }
 
+  addBonusLaserCharge(amount: number): void {
+    this.laserCharge = Math.min(100, this.laserCharge + amount);
+    if (this.laserCharge >= 100) {
+      this.callbacks.onLaserReachedMax();
+    }
+  }
+
   getCookedComalForMiniDino(): { id: string; wx: number; wz: number; lx: number; ly: number } | null {
     const s = this.stations.find((st) => st.type === 'COMAL' && st.grill.phase === 'COOKED');
     if (!s) return null;
