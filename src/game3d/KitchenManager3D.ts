@@ -313,6 +313,9 @@ export class KitchenManager3D {
     if (!dur) return;
     board.chopDuration = dur;
     board.chopElapsed += deltaSec;
+    if (Math.floor((board.chopElapsed - deltaSec) * 4) !== Math.floor(board.chopElapsed * 4)) {
+      dino.triggerChopAnim();
+    }
     if (board.chopElapsed >= board.chopDuration) {
       board.boardItem = { type: board.boardItem.type, state: 'CHOPPED' };
       board.chopElapsed = 0;

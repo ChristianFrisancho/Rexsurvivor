@@ -380,10 +380,18 @@ export class ExteriorManager3D {
         m.wz += (dz / dist) * speed * deltaSec;
         m.rig.root.rotation.y = Math.atan2(dx, dz);
         m.walkPhase += deltaSec * 16;
-        m.rig.legL.rotation.x = Math.sin(m.walkPhase) * 0.7;
-        m.rig.legR.rotation.x = -Math.sin(m.walkPhase) * 0.7;
+        const s = Math.sin(m.walkPhase);
+        m.rig.legL.rotation.x = s * 0.72;
+        m.rig.kneeL.rotation.x = Math.max(0.05, -s * 0.48 + 0.16);
+        m.rig.legR.rotation.x = -s * 0.72;
+        m.rig.kneeR.rotation.x = Math.max(0.05, s * 0.48 + 0.16);
+        m.rig.pelvisGroup.position.y = m.rig.pelvisRestY + Math.abs(s) * 0.09;
+        m.rig.tail1.rotation.y = Math.sin(m.walkPhase * 0.8) * 0.22;
       } else {
-        m.rig.bodyGroup.position.y = Math.sin(timeSec * 4) * 0.04;
+        m.rig.legL.rotation.x = THREE.MathUtils.lerp(m.rig.legL.rotation.x, 0, 0.2);
+        m.rig.legR.rotation.x = THREE.MathUtils.lerp(m.rig.legR.rotation.x, 0, 0.2);
+        m.rig.pelvisGroup.position.y = m.rig.pelvisRestY + Math.sin(timeSec * 4) * 0.03;
+        m.rig.tail1.rotation.y = Math.sin(timeSec * 2.5) * 0.16;
       }
       m.rig.root.position.set(m.wx, 0, m.wz);
     }

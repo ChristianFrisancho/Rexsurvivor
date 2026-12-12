@@ -288,6 +288,7 @@ export class GameApp3D {
       start1.z,
       'VELOCIRAPTOR',
       true,
+      this.particles,
     );
     this.dino2 = new DinoController3D(
       this.scene,
@@ -298,9 +299,10 @@ export class GameApp3D {
       start2.z,
       'TRICERATOPS',
       mode === '2P',
+      this.particles,
     );
     this.activeDino = this.dino1;
-    this.chefHat = new ChefHat3D(this.scene, this.factory, this.dino1);
+    this.chefHat = new ChefHat3D(this.scene, this.factory, this.dino1, this.particles);
 
     if (mode === '2P') {
       this.secondHatMesh = this.factory.createChefHatMesh();
@@ -491,15 +493,18 @@ export class GameApp3D {
     );
     this.checkChargeBoulderShove();
 
+    const hatCdRatio = this.chefHat.getCooldownRatio();
     this.dino1.animate(
       dt,
       this.totalTimeSec,
       this.mode === '2P' || this.activeDino === this.dino1,
+      this.mode === '1P' ? hatCdRatio : 0,
     );
     this.dino2.animate(
       dt,
       this.totalTimeSec,
       this.mode === '2P' || this.activeDino === this.dino2,
+      this.mode === '1P' ? hatCdRatio : 0,
     );
 
     // Update Laser Core PointLight intensity
@@ -711,20 +716,22 @@ export class GameApp3D {
     }
 
     if (!dino.triggerCooldownOnly()) return;
+    dino.triggerFlameAnim();
     audioSystem.playFlame();
+    const mouth = dino.getMouthWorldPos(new THREE.Vector3());
     this.particles.emitDirectional(
-      dino.x + dino.facingX * 0.9,
-      1.0,
-      dino.z + dino.facingZ * 0.9,
+      mouth.x + dino.facingX * 0.2,
+      Math.max(0.8, mouth.y),
+      mouth.z + dino.facingZ * 0.2,
       dino.facingX,
       dino.facingZ,
       0xf97316,
-      24,
+      26,
       0.45,
-      10,
-      -2,
-      0.4,
-      1.3,
+      10.5,
+      -1.8,
+      0.42,
+      1.35,
     );
 
     const hitComal = this.kitchen.instantCookComalesInCone(
@@ -920,11 +927,17 @@ export class GameApp3D {
   private updatePlayingCamera(dt: number): void {
     const smooth = Math.min(1, dt * 6.5);
     if (this.mode === '1P') {
-      this.camTarget.x = THREE.MathUtils.lerp(this.camTarget.x, this.activeDino.x, smooth);
-      this.camTarget.z = THREE.MathUtils.lerp(this.camTarget.z, this.activeDino.z, smooth);
+      const hatFocus = new THREE.Vector3();
+      const hasHatFocus = this.chefHat.getCameraFocusPoint(hatFocus);
+      const goalX = hasHatFocus ? hatFocus.x : this.activeDino.x;
+      const goalZ = hasHatFocus ? hatFocus.z : this.activeDino.z;
+      const goalLookY = hasHatFocus ? hatFocus.y : 0.9;
+      this.camTarget.x = THREE.MathUtils.lerp(this.camTarget.x, goalX, smooth);
+      this.camTarget.y = THREE.MathUtils.lerp(this.camTarget.y, goalLookY, smooth);
+      this.camTarget.z = THREE.MathUtils.lerp(this.camTarget.z, goalZ, smooth);
       this.camZoom = THREE.MathUtils.lerp(this.camZoom, 0, smooth);
       this.camera.position.set(this.camTarget.x, 16.0, this.camTarget.z + 14.2);
-      this.camera.lookAt(this.camTarget.x, 0.9, this.camTarget.z);
+      this.camera.lookAt(this.camTarget.x, this.camTarget.y, this.camTarget.z);
       this.worldEnv.updateLightsTarget(this.camTarget.x, this.camTarget.z);
       return;
     }

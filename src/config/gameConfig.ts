@@ -27,7 +27,7 @@ export const GAME_CONFIG = {
     meteorSeconds: 240,
     meteorUrgentThresholdSeconds: 45,
     hatFlightSeconds: 0.45,
-    hatBounceSeconds: 0.15,
+    hatBounceSeconds: 0.26,
     hatCooldownSeconds: 1.5,
     nodeRegenSeconds: 6.0,
     playerHarvestSeconds: 1.2,

@@ -66,7 +66,11 @@ class HybridAudioSystem {
     this.muted = value;
   }
 
-  private playBufferOrFallback(key: SoundKey, fallback: (ctx: AudioContext) => void): void {
+  private playBufferOrFallback(
+    key: SoundKey,
+    fallback: (ctx: AudioContext) => void,
+    playbackRate = 1.0,
+  ): void {
     if (this.muted) return;
     this.unlock();
     const ctx = this.ctx;
@@ -78,6 +82,7 @@ class HybridAudioSystem {
       const gain = ctx.createGain();
       gain.gain.value = 0.42;
       src.buffer = buf;
+      src.playbackRate.value = playbackRate;
       src.connect(gain);
       gain.connect(ctx.destination);
       src.start();
@@ -104,6 +109,34 @@ class HybridAudioSystem {
 
   playHatThrow(): void {
     this.playBufferOrFallback('hat_throw', (c) => this.synthSweep(c, 280, 840, 0.24));
+  }
+
+  playHatKick(): void {
+    this.playBufferOrFallback('hat_kick', (c) => this.synthSweep(c, 420, 1180, 0.14, 0.18));
+  }
+
+  playPortalWarp(): void {
+    this.playBufferOrFallback('portal_warp', (c) => this.synthSweep(c, 290, 990, 0.48, 0.18));
+  }
+
+  playRelicPickup(): void {
+    this.playBufferOrFallback('relic_pickup', (c) => this.synthSweep(c, 523, 1046, 0.36, 0.18));
+  }
+
+  playBoulderSmash(): void {
+    this.playBufferOrFallback('boulder_smash', (c) => this.synthSweep(c, 160, 42, 0.28, 0.22));
+  }
+
+  playCrystalChime(pitchRate = 1.0): void {
+    this.playBufferOrFallback(
+      'crystal_chime',
+      (c) => this.synthSweep(c, 740 * pitchRate, 1120 * pitchRate, 0.32, 0.16),
+      pitchRate,
+    );
+  }
+
+  playGeyserBoost(): void {
+    this.playBufferOrFallback('geyser_boost', (c) => this.synthSweep(c, 240, 1120, 0.3, 0.16));
   }
 
   playChop(): void {

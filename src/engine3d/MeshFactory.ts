@@ -1,21 +1,9 @@
 import * as THREE from 'three';
 import type { CarriedItem, DinoClass, StationType } from '../types/gameTypes';
 import type { AssetRegistry } from './AssetRegistry';
+import { DinoRigBuilder, type DinoRig } from './DinoRigBuilder';
 
-export interface DinoRig {
-  root: THREE.Group;
-  bodyGroup: THREE.Group;
-  headGroup: THREE.Group;
-  tailGroup: THREE.Group;
-  legL: THREE.Group;
-  legR: THREE.Group;
-  armL: THREE.Group;
-  armR: THREE.Group;
-  carryAnchor: THREE.Group;
-  hatAnchor: THREE.Group;
-  ringMesh: THREE.Mesh;
-  bodyMat: THREE.MeshStandardMaterial;
-}
+export type { DinoRig };
 
 export interface PterodactylRig {
   root: THREE.Group;
@@ -29,9 +17,11 @@ export interface PterodactylRig {
 export class MeshFactory {
   private readonly assets: AssetRegistry;
   private readonly solidMats = new Map<string, THREE.MeshStandardMaterial>();
+  private readonly dinoRigBuilder: DinoRigBuilder;
 
   constructor(assets: AssetRegistry) {
     this.assets = assets;
+    this.dinoRigBuilder = new DinoRigBuilder(assets);
   }
 
   private getSharedMat(
@@ -47,217 +37,7 @@ export class MeshFactory {
   }
 
   createDinoRig(dinoClass: DinoClass): DinoRig {
-    const root = new THREE.Group();
-    const bodyGroup = new THREE.Group();
-    root.add(bodyGroup);
-
-    const colorMap: Record<DinoClass, { main: number; belly: number; accent: number }> = {
-      VELOCIRAPTOR: { main: 0x38b000, belly: 0xbef264, accent: 0x70e000 },
-      TRICERATOPS: { main: 0x2563eb, belly: 0x93c5fd, accent: 0xfef3c7 },
-      PYRORAPTOR: { main: 0xef4444, belly: 0xfca5a5, accent: 0xf97316 },
-    };
-    const palette = colorMap[dinoClass];
-
-    const bodyMat = this.assets.getPbrMaterial(`dino_${dinoClass}`, {
-      key: 'scales',
-      color: palette.main,
-      roughness: 0.48,
-      metalness: 0.06,
-      hasNormal: true,
-      hasRoughness: true,
-      repeatX: 2,
-      repeatY: 2,
-    }).clone();
-    bodyMat.color.setHex(palette.main);
-
-    const bellyMat = this.getSharedMat(
-      `dino_belly_${dinoClass}`,
-      () => new THREE.MeshStandardMaterial({ color: palette.belly, roughness: 0.6 }),
-    );
-    const accentMat = this.getSharedMat(
-      `dino_accent_${dinoClass}`,
-      () => new THREE.MeshStandardMaterial({ color: palette.accent, roughness: 0.4 }),
-    );
-    const whiteMat = this.getSharedMat(
-      'eye_white',
-      () => new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.25 }),
-    );
-    const pupilMat = this.getSharedMat(
-      'eye_pupil',
-      () => new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.15 }),
-    );
-
-    // Torso
-    const isTri = dinoClass === 'TRICERATOPS';
-    const torso = new THREE.Mesh(
-      new THREE.CapsuleGeometry(isTri ? 0.44 : 0.36, isTri ? 0.46 : 0.4, 8, 16),
-      bodyMat,
-    );
-    torso.position.set(0, 0.88, 0);
-    torso.rotation.x = isTri ? Math.PI * 0.36 : Math.PI * 0.18;
-    torso.castShadow = true;
-    torso.receiveShadow = true;
-    bodyGroup.add(torso);
-
-    const belly = new THREE.Mesh(
-      new THREE.SphereGeometry(isTri ? 0.34 : 0.28, 12, 10),
-      bellyMat,
-    );
-    belly.position.set(0, 0.82, 0.14);
-    belly.scale.set(0.95, 0.95, 0.85);
-    bodyGroup.add(belly);
-
-    // Legs (pivot at hip y = 0.54, foot sole touches y = 0)
-    const makeLeg = (side: -1 | 1): THREE.Group => {
-      const leg = new THREE.Group();
-      leg.position.set(side * 0.24, 0.54, 0);
-
-      const thigh = new THREE.Mesh(new THREE.CapsuleGeometry(0.11, 0.28, 6, 10), bodyMat);
-      thigh.position.set(0, -0.24, 0);
-      thigh.castShadow = true;
-      leg.add(thigh);
-
-      const foot = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.12, 0.32), bodyMat);
-      foot.position.set(0, -0.48, 0.06);
-      foot.castShadow = true;
-      leg.add(foot);
-      return leg;
-    };
-    const legL = makeLeg(-1);
-    const legR = makeLeg(1);
-    bodyGroup.add(legL, legR);
-
-    // Arms
-    const makeArm = (side: -1 | 1): THREE.Group => {
-      const arm = new THREE.Group();
-      arm.position.set(side * 0.34, 0.94, 0.28);
-      const limb = new THREE.Mesh(new THREE.CapsuleGeometry(0.065, 0.22, 4, 8), accentMat);
-      limb.rotation.x = Math.PI * 0.35;
-      limb.position.set(0, -0.06, 0.12);
-      limb.castShadow = true;
-      arm.add(limb);
-      return arm;
-    };
-    const armL = makeArm(-1);
-    const armR = makeArm(1);
-    bodyGroup.add(armL, armR);
-
-    // Tail
-    const tailGroup = new THREE.Group();
-    tailGroup.position.set(0, 0.78, -0.35);
-    const tailCone = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.82, 10), bodyMat);
-    tailCone.rotation.x = -Math.PI * 0.44;
-    tailCone.position.set(0, 0.04, -0.36);
-    tailCone.castShadow = true;
-    tailGroup.add(tailCone);
-
-    if (dinoClass === 'PYRORAPTOR') {
-      const feather = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.4, 6), accentMat);
-      feather.rotation.x = -Math.PI * 0.45;
-      feather.position.set(0, 0.12, -0.68);
-      tailGroup.add(feather);
-    }
-    bodyGroup.add(tailGroup);
-
-    // Head Group
-    const headGroup = new THREE.Group();
-    headGroup.position.set(0, 1.38, 0.24);
-    const cranium = new THREE.Mesh(new THREE.SphereGeometry(0.32, 14, 12), bodyMat);
-    cranium.castShadow = true;
-    headGroup.add(cranium);
-
-    const snout = new THREE.Mesh(
-      new THREE.CapsuleGeometry(0.18, 0.26, 6, 10),
-      bodyMat,
-    );
-    snout.rotation.x = Math.PI / 2;
-    snout.position.set(0, -0.04, 0.28);
-    snout.castShadow = true;
-    headGroup.add(snout);
-
-    // Expressive eyes
-    for (const side of [-1, 1] as const) {
-      const eyeW = new THREE.Mesh(new THREE.SphereGeometry(0.085, 10, 8), whiteMat);
-      eyeW.position.set(side * 0.19, 0.1, 0.22);
-      const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.048, 8, 8), pupilMat);
-      pupil.position.set(side * 0.22, 0.1, 0.28);
-      headGroup.add(eyeW, pupil);
-    }
-
-    // Species-specific silhouette features
-    if (dinoClass === 'VELOCIRAPTOR') {
-      const crest = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.22, 0.34), accentMat);
-      crest.position.set(0, 0.28, -0.05);
-      crest.rotation.x = -0.25;
-      headGroup.add(crest);
-    } else if (dinoClass === 'TRICERATOPS') {
-      const frill = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.42, 0.1, 14), bodyMat);
-      frill.rotation.x = Math.PI * 0.38;
-      frill.position.set(0, 0.14, -0.22);
-      frill.castShadow = true;
-      headGroup.add(frill);
-
-      // 3 Horns
-      const noseHorn = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.24, 8), accentMat);
-      noseHorn.rotation.x = Math.PI * 0.42;
-      noseHorn.position.set(0, 0.08, 0.46);
-      headGroup.add(noseHorn);
-
-      for (const side of [-1, 1] as const) {
-        const browHorn = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.36, 8), accentMat);
-        browHorn.rotation.x = Math.PI * 0.34;
-        browHorn.rotation.z = -side * 0.16;
-        browHorn.position.set(side * 0.18, 0.24, 0.34);
-        headGroup.add(browHorn);
-      }
-    } else {
-      // Pyroraptor fiery plume
-      for (let i = 0; i < 3; i++) {
-        const plume = new THREE.Mesh(
-          new THREE.ConeGeometry(0.08, 0.28, 6),
-          i % 2 === 0 ? accentMat : bellyMat,
-        );
-        plume.position.set(0, 0.28 + i * 0.04, -0.02 - i * 0.1);
-        plume.rotation.x = -0.35 - i * 0.1;
-        headGroup.add(plume);
-      }
-    }
-    bodyGroup.add(headGroup);
-
-    // Hat anchor atop head
-    const hatAnchor = new THREE.Group();
-    hatAnchor.position.set(0, 1.72, 0.22);
-    bodyGroup.add(hatAnchor);
-
-    // Carried item anchor in front of arms
-    const carryAnchor = new THREE.Group();
-    carryAnchor.position.set(0, 0.88, 0.72);
-    bodyGroup.add(carryAnchor);
-
-    // Ground selection ring
-    const ringMat = new THREE.MeshBasicMaterial({
-      color: 0xfacc15,
-      side: THREE.DoubleSide,
-    });
-    const ringMesh = new THREE.Mesh(new THREE.RingGeometry(0.58, 0.72, 28), ringMat);
-    ringMesh.rotation.x = -Math.PI / 2;
-    ringMesh.position.y = 0.03;
-    root.add(ringMesh);
-
-    return {
-      root,
-      bodyGroup,
-      headGroup,
-      tailGroup,
-      legL,
-      legR,
-      armL,
-      armR,
-      carryAnchor,
-      hatAnchor,
-      ringMesh,
-      bodyMat,
-    };
+    return this.dinoRigBuilder.build(dinoClass);
   }
 
   createChefHatMesh(): THREE.Group {
@@ -267,22 +47,70 @@ export class MeshFactory {
       () =>
         new THREE.MeshStandardMaterial({
           color: 0xffffff,
-          roughness: 0.55,
-          emissive: 0x1e293b,
-          emissiveIntensity: 0.15,
+          roughness: 0.48,
+          emissive: 0x334155,
+          emissiveIntensity: 0.22,
         }),
     );
-    const band = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.23, 0.2, 16), whiteMat);
-    band.position.y = 0.1;
+    const trimMat = this.getSharedMat(
+      'chef_hat_gold_trim',
+      () =>
+        new THREE.MeshStandardMaterial({
+          color: 0xfacc15,
+          metalness: 0.65,
+          roughness: 0.28,
+          emissive: 0xca8a04,
+          emissiveIntensity: 0.25,
+        }),
+    );
+    const badgeMat = this.getSharedMat(
+      'chef_hat_chili_badge',
+      () =>
+        new THREE.MeshStandardMaterial({
+          color: 0xef4444,
+          emissive: 0xdc2626,
+          emissiveIntensity: 0.3,
+          roughness: 0.35,
+        }),
+    );
+
+    // Lower headband with golden chef ribbon & tiny red chili crest
+    const band = new THREE.Mesh(new THREE.CylinderGeometry(0.255, 0.238, 0.16, 18), whiteMat);
+    band.position.y = 0.08;
     band.castShadow = true;
     hat.add(band);
 
+    const ribbon = new THREE.Mesh(new THREE.TorusGeometry(0.246, 0.02, 8, 22), trimMat);
+    ribbon.rotation.x = Math.PI / 2;
+    ribbon.position.y = 0.035;
+    hat.add(ribbon);
+
+    const badge = new THREE.Mesh(new THREE.SphereGeometry(0.042, 8, 8), badgeMat);
+    badge.scale.set(1.2, 0.75, 0.7);
+    badge.position.set(0, 0.09, 0.25);
+    hat.add(badge);
+
+    // Vertical pleated flutes forming the toque column
+    const pleatCount = 10;
+    for (let i = 0; i < pleatCount; i++) {
+      const a = (i / pleatCount) * Math.PI * 2;
+      const flute = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.048, 0.22, 8), whiteMat);
+      flute.position.set(Math.cos(a) * 0.205, 0.23, Math.sin(a) * 0.205);
+      flute.rotation.z = -Math.cos(a) * 0.18;
+      flute.rotation.x = Math.sin(a) * 0.18;
+      flute.castShadow = true;
+      hat.add(flute);
+    }
+
+    // Layered billowy crown puffs
     const puffPositions: [number, number, number, number][] = [
-      [0, 0.28, 0, 0.23],
-      [-0.14, 0.24, 0.08, 0.16],
-      [0.14, 0.24, 0.08, 0.16],
-      [0, 0.24, -0.14, 0.16],
-      [0, 0.24, 0.14, 0.16],
+      [0, 0.39, 0, 0.26],
+      [-0.16, 0.35, 0.09, 0.18],
+      [0.16, 0.35, 0.09, 0.18],
+      [-0.14, 0.35, -0.11, 0.17],
+      [0.14, 0.35, -0.11, 0.17],
+      [0, 0.36, 0.17, 0.17],
+      [0, 0.36, -0.17, 0.17],
     ];
     for (const [px, py, pz, r] of puffPositions) {
       const puff = new THREE.Mesh(new THREE.SphereGeometry(r, 12, 10), whiteMat);

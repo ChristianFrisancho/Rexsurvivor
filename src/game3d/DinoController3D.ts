@@ -5,8 +5,11 @@ import {
   getDinoSpeed,
 } from '../config/gameConfig';
 import { WORLD_UNITS_PER_METER } from '../domain/worldCoordinates';
+import { DinoAnimator3D } from '../engine3d/DinoAnimator3D';
 import type { DinoRig, MeshFactory } from '../engine3d/MeshFactory';
+import type { ParticlePool } from '../engine3d/ParticlePool';
 import type { PhysicsWorld } from '../engine3d/PhysicsWorld';
+import { audioSystem } from '../systems/AudioSystem';
 import type { CarriedItem, DinoClass, DinobotState } from '../types/gameTypes';
 
 function lerpAngle(current: number, target: number, t: number): number {
@@ -20,8 +23,10 @@ export class DinoController3D {
   private readonly scene: THREE.Scene;
   private readonly factory: MeshFactory;
   private readonly physics: PhysicsWorld;
+  private readonly particles?: ParticlePool;
 
   rig: DinoRig;
+  private animator: DinoAnimator3D;
   dinoClass: DinoClass;
   hasHat: boolean;
   carriedItem: CarriedItem | null = null;
@@ -32,7 +37,7 @@ export class DinoController3D {
   facingX = 0;
   facingZ = 1;
   private yaw = 0;
-  private walkPhase = 0;
+  private yawVelocity = 0;
   isMoving = false;
 
   abilityCooldownRemaining = 0;
@@ -44,6 +49,7 @@ export class DinoController3D {
   isCharging = false;
 
   slowTimer = 0;
+  boostTimer = 0;
   isChanneling = false;
   channelProgress = 0;
 
@@ -61,11 +67,13 @@ export class DinoController3D {
     startZ: number,
     dinoClass: DinoClass,
     hasHat: boolean,
+    particles?: ParticlePool,
   ) {
     this.id = id;
     this.scene = scene;
     this.factory = factory;
     this.physics = physics;
+    this.particles = particles;
     this.x = startX;
     this.z = startZ;
     this.dinoClass = dinoClass;
@@ -75,6 +83,7 @@ export class DinoController3D {
     this.rig = this.factory.createDinoRig(dinoClass);
     this.rig.root.position.set(startX, 0, startZ);
     this.scene.add(this.rig.root);
+    this.animator = new DinoAnimator3D(this.rig, id);
 
     this.physics.createDinoController(id, startX, startZ);
   }
@@ -92,13 +101,22 @@ export class DinoController3D {
     this.rig = this.factory.createDinoRig(newClass);
     this.rig.root.position.copy(oldPos);
     this.rig.root.rotation.y = oldRot;
+    this.animator = new DinoAnimator3D(this.rig, this.id);
     for (const child of prevHat) {
       this.rig.hatAnchor.add(child);
     }
     if (this.carriedItem) {
       this.setCarriedItem(this.carriedItem);
     }
+    this.animator.triggerRoar(0.6);
     this.scene.add(this.rig.root);
+  }
+
+  setWorldPosition(wx: number, wz: number): void {
+    this.x = wx;
+    this.z = wz;
+    this.rig.root.position.set(wx, 0, wz);
+    this.rig.root.updateMatrixWorld(true);
   }
 
   setCarriedItem(item: CarriedItem | null): void {
@@ -118,9 +136,35 @@ export class DinoController3D {
     this.channelProgress = Math.max(0, Math.min(1, progress));
   }
 
+  triggerChopAnim(): void {
+    this.animator.triggerChop(0.28);
+  }
+
+  triggerFlameAnim(): void {
+    this.animator.triggerFlame(0.55);
+  }
+
+  triggerRoarAnim(): void {
+    this.animator.triggerRoar(0.6);
+  }
+
+  triggerHatThrowAnim(): void {
+    this.animator.triggerHatThrow(0.3);
+  }
+
+  triggerHatFootCatchAnim(duration = 0.52): void {
+    this.animator.triggerHatFootCatch(duration);
+  }
+
+  getMouthWorldPos(out: THREE.Vector3): THREE.Vector3 {
+    this.rig.root.updateMatrixWorld(true);
+    return this.rig.mouthAnchor.getWorldPosition(out);
+  }
+
   applyMove(vxDir: number, vzDir: number, deltaSec: number): void {
     this.abilityCooldownRemaining = Math.max(0, this.abilityCooldownRemaining - deltaSec);
     this.slowTimer = Math.max(0, this.slowTimer - deltaSec);
+    this.boostTimer = Math.max(0, this.boostTimer - deltaSec);
 
     let desiredDx = 0;
     let desiredDz = 0;
@@ -147,8 +191,10 @@ export class DinoController3D {
         this.facingX = nx;
         this.facingZ = nz;
         const slowFactor = this.slowTimer > 0 ? 0.55 : 1;
-        desiredDx = nx * speedMeters * slowFactor * deltaSec;
-        desiredDz = nz * speedMeters * slowFactor * deltaSec;
+        const boostFactor = this.boostTimer > 0 ? 1.55 : 1;
+        const effSpeed = speedMeters * slowFactor * boostFactor;
+        desiredDx = nx * effSpeed * deltaSec;
+        desiredDz = nz * effSpeed * deltaSec;
         this.isMoving = true;
       } else {
         this.isMoving = false;
@@ -160,36 +206,66 @@ export class DinoController3D {
     this.z = next.z;
     this.rig.root.position.set(this.x, 0, this.z);
 
-    // Smooth yaw toward facing vector
+    // Smooth yaw toward facing vector and track turn angular speed for banking
     const targetYaw = Math.atan2(this.facingX, this.facingZ);
-    this.yaw = lerpAngle(this.yaw, targetYaw, Math.min(1, deltaSec * 14));
+    const nextYaw = lerpAngle(this.yaw, targetYaw, Math.min(1, deltaSec * 14));
+    let deltaYaw = nextYaw - this.yaw;
+    if (deltaYaw > Math.PI) deltaYaw -= Math.PI * 2;
+    if (deltaYaw < -Math.PI) deltaYaw += Math.PI * 2;
+    this.yawVelocity = deltaSec > 0.0005 ? deltaYaw / deltaSec : 0;
+    this.yaw = nextYaw;
     this.rig.root.rotation.y = this.yaw;
   }
 
-  animate(deltaSec: number, timeSec: number, isHighlighted: boolean): void {
+  animate(
+    deltaSec: number,
+    timeSec: number,
+    isHighlighted: boolean,
+    hatCooldownRatio = 0,
+  ): void {
     const ringMat = this.rig.ringMesh.material as THREE.MeshBasicMaterial;
     ringMat.color.setHex(
       isHighlighted ? (this.id === 1 ? 0xfacc15 : 0x38bdf8) : 0x64748b,
     );
     ringMat.opacity = isHighlighted ? 0.92 : 0.4;
 
-    if (this.isMoving) {
-      this.walkPhase += deltaSec * (this.burstTimer > 0 ? 24 : 13);
-      const stride = Math.sin(this.walkPhase) * 0.65;
-      this.rig.legL.rotation.x = stride;
-      this.rig.legR.rotation.x = -stride;
-      this.rig.armL.rotation.x = -stride * 0.45;
-      this.rig.armR.rotation.x = stride * 0.45;
-      this.rig.bodyGroup.position.y = Math.abs(Math.sin(this.walkPhase)) * 0.08;
-      this.rig.tailGroup.rotation.y = Math.sin(this.walkPhase * 0.7) * 0.25;
-      this.rig.headGroup.rotation.x = this.isCharging ? 0.28 : 0.04;
+    if (hatCooldownRatio > 0.02 && this.hasHat) {
+      this.rig.cooldownRingMesh.visible = true;
+      const scale = 0.85 + (1 - hatCooldownRatio) * 0.22;
+      this.rig.cooldownRingMesh.scale.setScalar(scale);
+      (this.rig.cooldownRingMesh.material as THREE.MeshBasicMaterial).opacity =
+        0.35 + hatCooldownRatio * 0.55;
     } else {
-      this.rig.legL.rotation.x = THREE.MathUtils.lerp(this.rig.legL.rotation.x, 0, 0.2);
-      this.rig.legR.rotation.x = THREE.MathUtils.lerp(this.rig.legR.rotation.x, 0, 0.2);
-      this.rig.bodyGroup.position.y = Math.sin(timeSec * 3.5 + this.id) * 0.025;
-      this.rig.tailGroup.rotation.y = Math.sin(timeSec * 2.5 + this.id) * 0.14;
-      this.rig.headGroup.rotation.x = Math.sin(timeSec * 2.2) * 0.04;
+      this.rig.cooldownRingMesh.visible = false;
     }
+
+    this.animator.update({
+      deltaSec,
+      timeSec,
+      dinoClass: this.dinoClass,
+      isMoving: this.isMoving,
+      isBursting: this.burstTimer > 0 || this.boostTimer > 0,
+      isCharging: this.isCharging,
+      isCarrying: this.carriedItem !== null,
+      isChanneling: this.isChanneling,
+      yawVelocity: this.yawVelocity,
+      worldX: this.x,
+      worldZ: this.z,
+      onFootstep: (fx, fz, heavy) => {
+        if (!this.particles) return;
+        this.particles.emitBurst(
+          fx,
+          0.08,
+          fz,
+          heavy ? 0xd6d3d1 : 0xe7e5e4,
+          heavy ? 3 : 2,
+          1.4,
+          -2.5,
+          0.26,
+          heavy ? 0.65 : 0.45,
+        );
+      },
+    });
   }
 
   triggerDashOrCharge(durationSec: number, multiplier: number, isCharge: boolean): boolean {
@@ -201,6 +277,9 @@ export class DinoController3D {
     const len = Math.hypot(this.facingX, this.facingZ) || 1;
     this.burstDirX = this.facingX / len;
     this.burstDirZ = this.facingZ / len;
+    if (isCharge) {
+      this.animator.triggerRoar(durationSec + 0.15);
+    }
     return true;
   }
 
@@ -217,32 +296,44 @@ export class DinoController3D {
 
 export class ChefHat3D {
   private readonly scene: THREE.Scene;
+  private readonly particles?: ParticlePool;
   readonly mesh: THREE.Group;
   private readonly shadowMesh: THREE.Mesh;
 
   private isInFlight = false;
+  private launchElapsed = 0;
   private flightElapsed = 0;
   private bounceElapsed = 0;
-  private phase: 'ATTACHED' | 'FLYING' | 'BOUNCING' = 'ATTACHED';
+  private settleElapsed = 0;
+  private trailTimer = 0;
+  private kickAnimTriggered = false;
+  private phase: 'ATTACHED' | 'LAUNCH' | 'FLYING' | 'BOUNCING' = 'ATTACHED';
   private startPos = new THREE.Vector3();
+  private kickImpactPos = new THREE.Vector3();
   private fromDino!: DinoController3D;
   private toDino!: DinoController3D;
   private onLandCallback?: () => void;
   cooldownRemaining = 0;
 
-  constructor(scene: THREE.Scene, factory: MeshFactory, owner: DinoController3D) {
+  constructor(
+    scene: THREE.Scene,
+    factory: MeshFactory,
+    owner: DinoController3D,
+    particles?: ParticlePool,
+  ) {
     this.scene = scene;
+    this.particles = particles;
     this.mesh = factory.createChefHatMesh();
     owner.rig.hatAnchor.add(this.mesh);
     this.fromDino = owner;
     this.toDino = owner;
 
     this.shadowMesh = new THREE.Mesh(
-      new THREE.CircleGeometry(0.42, 16),
+      new THREE.CircleGeometry(0.46, 20),
       new THREE.MeshBasicMaterial({
         color: 0x000000,
         transparent: true,
-        opacity: 0.4,
+        opacity: 0.42,
       }),
     );
     this.shadowMesh.rotation.x = -Math.PI / 2;
@@ -255,11 +346,39 @@ export class ChefHat3D {
     return this.isInFlight;
   }
 
+  getPhase(): string {
+    return this.phase;
+  }
+
   getCooldownRatio(): number {
     return Math.min(
       1,
       Math.max(0, this.cooldownRemaining / GAME_CONFIG.timers.hatCooldownSeconds),
     );
+  }
+
+  getCameraFocusPoint(out: THREE.Vector3): boolean {
+    if (!this.isInFlight) return false;
+    if (this.phase === 'LAUNCH') {
+      out.set(this.fromDino.x, 1.4, this.fromDino.z);
+      return true;
+    }
+    if (this.phase === 'FLYING') {
+      const t = THREE.MathUtils.clamp(
+        this.flightElapsed / Math.max(0.05, GAME_CONFIG.timers.hatFlightSeconds),
+        0,
+        1,
+      );
+      const smooth = t * t * (3 - 2 * t);
+      out.set(
+        THREE.MathUtils.lerp(this.fromDino.x, this.toDino.x, smooth),
+        1.1,
+        THREE.MathUtils.lerp(this.fromDino.z, this.toDino.z, smooth),
+      );
+      return true;
+    }
+    out.set(this.toDino.x, 1.3, this.toDino.z);
+    return true;
   }
 
   throwTo(
@@ -276,16 +395,23 @@ export class ChefHat3D {
     this.fromDino = fromDino;
     this.toDino = toDino;
     this.onLandCallback = onLand;
+    this.launchElapsed = 0;
     this.flightElapsed = 0;
     this.bounceElapsed = 0;
-    this.phase = 'FLYING';
+    this.trailTimer = 0;
+    this.kickAnimTriggered = false;
+    this.phase = 'LAUNCH';
 
-    // Detach into world space cleanly
+    fromDino.triggerHatThrowAnim();
+    fromDino.rig.root.updateMatrixWorld(true);
     fromDino.rig.hatAnchor.getWorldPosition(this.startPos);
     fromDino.rig.hatAnchor.remove(this.mesh);
     this.scene.add(this.mesh);
     this.mesh.position.copy(this.startPos);
+    this.mesh.rotation.set(0, 0, 0);
+    this.mesh.scale.setScalar(1.08);
     this.shadowMesh.visible = true;
+    this.particles?.emitBurst(this.startPos.x, this.startPos.y, this.startPos.z, 0xfef08a, 10, 3.6, -4, 0.35, 0.8);
     return true;
   }
 
@@ -293,6 +419,26 @@ export class ChefHat3D {
     this.cooldownRemaining = Math.max(0, this.cooldownRemaining - deltaSec);
 
     if (this.phase === 'ATTACHED') {
+      if (this.settleElapsed > 0) {
+        this.settleElapsed = Math.max(0, this.settleElapsed - deltaSec);
+        const s = Math.sin((this.settleElapsed / 0.22) * Math.PI);
+        this.mesh.scale.set(1 + s * 0.28, 1 - s * 0.24, 1 + s * 0.28);
+      } else {
+        this.mesh.scale.setScalar(1);
+      }
+      return;
+    }
+
+    if (this.phase === 'LAUNCH') {
+      this.launchElapsed += deltaSec;
+      const p = Math.min(1, this.launchElapsed / 0.07);
+      this.mesh.position.set(this.startPos.x, this.startPos.y + p * 0.55, this.startPos.z);
+      this.mesh.rotation.x = -p * 0.35;
+      this.shadowMesh.position.set(this.startPos.x, 0.04, this.startPos.z);
+      if (p >= 1) {
+        this.startPos.copy(this.mesh.position);
+        this.phase = 'FLYING';
+      }
       return;
     }
 
@@ -301,51 +447,86 @@ export class ChefHat3D {
       this.flightElapsed += deltaSec;
       const t = Math.min(1, this.flightElapsed / dur);
 
-      const footX = this.toDino.x + this.toDino.facingX * 0.35;
-      const footZ = this.toDino.z + this.toDino.facingZ * 0.35;
-      const gx = THREE.MathUtils.lerp(this.startPos.x, footX, t);
-      const gz = THREE.MathUtils.lerp(this.startPos.z, footZ, t);
-      const baseY = THREE.MathUtils.lerp(this.startPos.y, 0.25, t);
-      const arcLift = Math.sin(Math.PI * t) * 3.8;
+      if (t >= 0.55 && !this.kickAnimTriggered) {
+        this.kickAnimTriggered = true;
+        this.toDino.triggerHatFootCatchAnim(0.55);
+      }
+
+      const footWorld = new THREE.Vector3();
+      this.toDino.rig.root.updateMatrixWorld(true);
+      this.toDino.rig.footCatchAnchor.getWorldPosition(footWorld);
+
+      const gx = THREE.MathUtils.lerp(this.startPos.x, footWorld.x, t);
+      const gz = THREE.MathUtils.lerp(this.startPos.z, footWorld.z, t);
+      const baseY = THREE.MathUtils.lerp(this.startPos.y, Math.max(0.28, footWorld.y), t);
+      const travelDist = Math.hypot(footWorld.x - this.startPos.x, footWorld.z - this.startPos.z);
+      const peakLift = Math.min(6.4, 3.2 + travelDist * 0.14);
+      const arcLift = Math.sin(Math.PI * t) * peakLift;
 
       this.mesh.position.set(gx, baseY + arcLift, gz);
-      this.mesh.rotation.y = t * Math.PI * 4;
+      this.mesh.rotation.y = t * Math.PI * 5;
+      this.mesh.rotation.z = Math.sin(t * Math.PI * 2) * 0.25;
       this.shadowMesh.position.set(gx, 0.04, gz);
-      this.shadowMesh.scale.setScalar(1.0 - Math.sin(Math.PI * t) * 0.45);
+      this.shadowMesh.scale.setScalar(Math.max(0.42, 1.05 - Math.sin(Math.PI * t) * 0.52));
+
+      this.trailTimer -= deltaSec;
+      if (this.trailTimer <= 0 && this.particles) {
+        this.trailTimer = 0.028;
+        this.particles.emitBurst(gx, baseY + arcLift, gz, 0xfef08a, 2, 1.2, -1.5, 0.28, 0.65);
+      }
 
       if (t >= 1) {
+        this.kickImpactPos.copy(footWorld);
         this.phase = 'BOUNCING';
         this.bounceElapsed = 0;
         this.shadowMesh.visible = false;
+        audioSystem.playHatKick();
+        this.particles?.emitBurst(
+          footWorld.x,
+          Math.max(0.3, footWorld.y),
+          footWorld.z,
+          0xfacc15,
+          14,
+          4.2,
+          -6.0,
+          0.36,
+          0.85,
+        );
       }
       return;
     }
 
-    // BOUNCING from paw up onto target head
+    // BOUNCING from kicked paw up onto target head anchor
     const bDur = GAME_CONFIG.timers.hatBounceSeconds;
     this.bounceElapsed += deltaSec;
     const bt = Math.min(1, this.bounceElapsed / bDur);
+
     const headWorld = new THREE.Vector3();
+    this.toDino.rig.root.updateMatrixWorld(true);
     this.toDino.rig.hatAnchor.getWorldPosition(headWorld);
 
-    const startPawX = this.toDino.x + this.toDino.facingX * 0.35;
-    const startPawZ = this.toDino.z + this.toDino.facingZ * 0.35;
     this.mesh.position.set(
-      THREE.MathUtils.lerp(startPawX, headWorld.x, bt),
-      THREE.MathUtils.lerp(0.25, headWorld.y, bt) + Math.sin(Math.PI * bt) * 0.65,
-      THREE.MathUtils.lerp(startPawZ, headWorld.z, bt),
+      THREE.MathUtils.lerp(this.kickImpactPos.x, headWorld.x, bt),
+      THREE.MathUtils.lerp(Math.max(0.28, this.kickImpactPos.y), headWorld.y, bt) +
+        Math.sin(Math.PI * bt) * 1.18,
+      THREE.MathUtils.lerp(this.kickImpactPos.z, headWorld.z, bt),
     );
     this.mesh.rotation.y = THREE.MathUtils.lerp(this.mesh.rotation.y, 0, bt);
+    this.mesh.rotation.z = Math.sin(bt * Math.PI) * 0.2;
+    this.mesh.rotation.x = 0;
 
     if (bt >= 1) {
       this.scene.remove(this.mesh);
       this.mesh.position.set(0, 0, 0);
       this.mesh.rotation.set(0, 0, 0);
+      this.mesh.scale.setScalar(1);
       this.toDino.rig.hatAnchor.add(this.mesh);
       this.phase = 'ATTACHED';
       this.isInFlight = false;
+      this.settleElapsed = 0.22;
       this.fromDino.hasHat = false;
       this.toDino.hasHat = true;
+      this.particles?.emitBurst(headWorld.x, headWorld.y + 0.25, headWorld.z, 0xffffff, 10, 3.2, -3.5, 0.3, 0.7);
       this.onLandCallback?.();
       this.onLandCallback = undefined;
     }
