@@ -23,6 +23,10 @@ export const GAME_CONFIG = {
       east: { x: 1325, y: 750 } as Point2D,
     },
   },
+  openWorld: {
+    halfWidth: 68,
+    halfDepth: 54,
+  },
   timers: {
     meteorSeconds: 240,
     meteorUrgentThresholdSeconds: 45,
@@ -36,13 +40,13 @@ export const GAME_CONFIG = {
     cookRawMeatSeconds: 4.5,
     cookChoppedMeatSeconds: 2.5,
     burnGraceSeconds: 4.0,
-    fireSpreadSeconds: 8.0,
+    fireSpreadSeconds: 16.0,
     extinguishSeconds: 0.9,
     totemChannelSeconds: 2.5,
     miniDinoDurationSeconds: 45,
     puzzleResetCooldownSeconds: 4.0,
     pterodactylIntervalSeconds: 28,
-    wildfireIntervalSeconds: 32,
+    wildfireIntervalSeconds: 45,
   },
   stocks: {
     meatInitial: 5,
@@ -72,7 +76,7 @@ export const GAME_CONFIG = {
     interactRangePx: 86,
   } as const,
   hazards: {
-    maxActiveFires: 12,
+    maxActiveFires: 8,
     extinguishRangePx: 120,
     pterodactylSpeed: 245,
     pterodactylFleeSpeed: 340,

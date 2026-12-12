@@ -32,6 +32,32 @@ export interface ResourceNode3D {
   fruitOrMeatGroup: THREE.Group;
 }
 
+export interface GoldenRelic3D {
+  id: string;
+  wx: number;
+  wz: number;
+  collected: boolean;
+  mesh: THREE.Group;
+}
+
+interface BreakableBoulder3D {
+  id: string;
+  wx: number;
+  wz: number;
+  broken: boolean;
+  mesh: THREE.Mesh;
+  stashMesh: THREE.Group;
+}
+
+interface SteamGeyser3D {
+  id: string;
+  wx: number;
+  wz: number;
+  mesh: THREE.Group;
+  cooldown: number;
+  emitTimer: number;
+}
+
 interface MiniDino3D {
   rig: DinoRig;
   wx: number;
@@ -45,12 +71,16 @@ interface MiniDino3D {
 }
 
 export class ExteriorManager3D {
-  private readonly scene: THREE.Scene;
+  private readonly scene: THREE.Object3D;
   private readonly factory: MeshFactory;
   private readonly physics: PhysicsWorld;
   private readonly particles: ParticlePool;
 
   readonly resourceNodes: ResourceNode3D[] = [];
+  readonly relics: GoldenRelic3D[] = [];
+  readonly breakables: BreakableBoulder3D[] = [];
+  readonly geysers: SteamGeyser3D[] = [];
+
   readonly totemPos = logicalToWorld(1540, 480);
   private totemCrystal!: THREE.Mesh;
 
@@ -68,6 +98,8 @@ export class ExteriorManager3D {
   private chestOpenAnim = false;
   private puzzleState: PuzzleState = createInitialPuzzleState();
 
+  relicsCollected = 0;
+  readonly totalRelics = 6;
   readonly miniDinos: MiniDino3D[] = [];
 
   constructor(
@@ -75,14 +107,16 @@ export class ExteriorManager3D {
     factory: MeshFactory,
     physics: PhysicsWorld,
     particles: ParticlePool,
+    parentGroup?: THREE.Object3D,
   ) {
-    this.scene = scene;
+    this.scene = parentGroup ?? scene;
     this.factory = factory;
     this.physics = physics;
     this.particles = particles;
 
     this.buildWestNodes();
     this.buildEastRuins();
+    this.buildOpenWorldFeatures();
   }
 
   private buildWestNodes(): void {
@@ -93,22 +127,7 @@ export class ExteriorManager3D {
       { id: 'chili_4', lx: 475, ly: 1030 },
     ];
     for (const c of chilis) {
-      const { x: wx, z: wz } = logicalToWorld(c.lx, c.ly);
-      const { root, fruitsGroup } = this.factory.createChiliBushMesh();
-      root.position.set(wx, 0, wz);
-      this.scene.add(root);
-      this.resourceNodes.push({
-        id: c.id,
-        kind: 'CHILI',
-        lx: c.lx,
-        ly: c.ly,
-        wx,
-        wz,
-        ready: true,
-        regenElapsed: 0,
-        root,
-        fruitOrMeatGroup: fruitsGroup,
-      });
+      this.addResourceNode(c.id, 'CHILI', c.lx, c.ly);
     }
 
     const meats = [
@@ -117,15 +136,47 @@ export class ExteriorManager3D {
       { id: 'meat_3', lx: 330, ly: 1140 },
     ];
     for (const m of meats) {
-      const { x: wx, z: wz } = logicalToWorld(m.lx, m.ly);
+      this.addResourceNode(m.id, 'MEAT', m.lx, m.ly);
+    }
+
+    // 4 Bonus Outer Open-World Resource Nodes (beyond river bridge & in south canyon)
+    const outerChili5 = worldToLogical(-45, 10);
+    const outerChili6 = worldToLogical(-49, -26);
+    const outerMeat4 = worldToLogical(-7, 30);
+    const outerMeat5 = worldToLogical(7, 38);
+    this.addResourceNode('chili_5', 'CHILI', outerChili5.x, outerChili5.y);
+    this.addResourceNode('chili_6', 'CHILI', outerChili6.x, outerChili6.y);
+    this.addResourceNode('meat_4', 'MEAT', outerMeat4.x, outerMeat4.y);
+    this.addResourceNode('meat_5', 'MEAT', outerMeat5.x, outerMeat5.y);
+  }
+
+  private addResourceNode(id: string, kind: 'CHILI' | 'MEAT', lx: number, ly: number): void {
+    const { x: wx, z: wz } = logicalToWorld(lx, ly);
+    if (kind === 'CHILI') {
+      const { root, fruitsGroup } = this.factory.createChiliBushMesh();
+      root.position.set(wx, 0, wz);
+      this.scene.add(root);
+      this.resourceNodes.push({
+        id,
+        kind,
+        lx,
+        ly,
+        wx,
+        wz,
+        ready: true,
+        regenElapsed: 0,
+        root,
+        fruitOrMeatGroup: fruitsGroup,
+      });
+    } else {
       const { root, meatGroup } = this.factory.createMeatNestMesh();
       root.position.set(wx, 0, wz);
       this.scene.add(root);
       this.resourceNodes.push({
-        id: m.id,
-        kind: 'MEAT',
-        lx: m.lx,
-        ly: m.ly,
+        id,
+        kind,
+        lx,
+        ly,
         wx,
         wz,
         ready: true,
@@ -140,7 +191,7 @@ export class ExteriorManager3D {
     const { root: totemRoot, crystal } = this.factory.createMutationTotem();
     totemRoot.position.set(this.totemPos.x, 0, this.totemPos.z);
     this.scene.add(totemRoot);
-    this.physics.addStaticBox(this.totemPos.x, this.totemPos.z, 0.72, 0.72, 2.8);
+    this.physics.addStaticBox(this.totemPos.x, this.totemPos.z, 0.9, 0.9, 3.0);
     this.totemCrystal = crystal;
 
     this.plateA = this.factory.createPressurePlate();
@@ -166,6 +217,104 @@ export class ExteriorManager3D {
     this.chest = this.factory.createGoldenChest();
     this.chest.root.position.set(chestPos.x, 0, chestPos.z);
     this.scene.add(this.chest.root);
+  }
+
+  private buildOpenWorldFeatures(): void {
+    // 6 Golden Fossil Relics hidden across the outer open-world valley
+    const relicSpots: [string, number, number][] = [
+      ['relic_nw', -54, -36],
+      ['relic_sw', -54, 34],
+      ['relic_se', 54, 28],
+      ['relic_ne', 56, -34],
+      ['relic_north', 8, -44],
+      ['relic_south', 0, 47],
+    ];
+    const goldMat = new THREE.MeshStandardMaterial({
+      color: 0xfacc15,
+      emissive: 0xd97706,
+      emissiveIntensity: 0.72,
+      metalness: 0.85,
+      roughness: 0.18,
+    });
+    for (const [id, wx, wz] of relicSpots) {
+      const g = new THREE.Group();
+      const ammonite = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.15, 10, 20), goldMat);
+      ammonite.position.y = 1.05;
+      ammonite.castShadow = true;
+      const coreGem = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.24, 0),
+        new THREE.MeshBasicMaterial({ color: 0xfef08a }),
+      );
+      coreGem.position.y = 1.05;
+      const halo = new THREE.Mesh(
+        new THREE.RingGeometry(0.7, 0.84, 24),
+        new THREE.MeshBasicMaterial({ color: 0xfacc15, side: THREE.DoubleSide }),
+      );
+      halo.rotation.x = -Math.PI / 2;
+      halo.position.y = 0.04;
+      g.add(ammonite, coreGem, halo);
+      g.position.set(wx, 0, wz);
+      this.scene.add(g);
+      this.relics.push({ id, wx, wz, collected: false, mesh: g });
+    }
+
+    // 3 Cracked Breakable Obsidian/Sandstone Boulders (Triceratops Charge shatters them!)
+    const breakSpots: [string, number, number][] = [
+      ['break_nw', -25, -32],
+      ['break_se', 42, 22],
+      ['break_south', -6, 42],
+    ];
+    const crackedMat = new THREE.MeshStandardMaterial({
+      color: 0xb45309,
+      emissive: 0xf97316,
+      emissiveIntensity: 0.35,
+      roughness: 0.72,
+    });
+    for (const [id, wx, wz] of breakSpots) {
+      const mesh = new THREE.Mesh(new THREE.DodecahedronGeometry(1.15, 0), crackedMat);
+      mesh.position.set(wx, 1.0, wz);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      this.scene.add(mesh);
+      this.physics.addRemovableStaticBox(id, wx, wz, 1.15, 1.15, 2.4);
+
+      const stashMesh = this.factory.createItemMesh({ type: 'GOLDEN_CHILI', state: 'READY' });
+      stashMesh.position.set(wx, 0.3, wz);
+      stashMesh.visible = false;
+      this.scene.add(stashMesh);
+
+      this.breakables.push({ id, wx, wz, broken: false, mesh, stashMesh });
+    }
+
+    // 3 Pressurized Steam Geysers granting speed boosts across biomes
+    const geyserSpots: [string, number, number][] = [
+      ['geyser_west', -24, 0],
+      ['geyser_east', 25, -3],
+      ['geyser_south', 0, 17],
+    ];
+    const ventMat = new THREE.MeshStandardMaterial({
+      color: 0x334155,
+      roughness: 0.78,
+    });
+    const steamRingMat = new THREE.MeshBasicMaterial({
+      color: 0x67e8f9,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.85,
+    });
+    for (const [id, wx, wz] of geyserSpots) {
+      const g = new THREE.Group();
+      const rim = new THREE.Mesh(new THREE.TorusGeometry(0.88, 0.18, 8, 18), ventMat);
+      rim.rotation.x = Math.PI / 2;
+      rim.position.y = 0.08;
+      const core = new THREE.Mesh(new THREE.CircleGeometry(0.72, 16), steamRingMat);
+      core.rotation.x = -Math.PI / 2;
+      core.position.y = 0.05;
+      g.add(rim, core);
+      g.position.set(wx, 0, wz);
+      this.scene.add(g);
+      this.geysers.push({ id, wx, wz, mesh: g, cooldown: 0, emitTimer: 0 });
+    }
   }
 
   consumeNode(node: ResourceNode3D): CarriedItem | null {
@@ -199,16 +348,21 @@ export class ExteriorManager3D {
     return this.miniDinos.reduce((m, d) => Math.max(m, d.remainingSeconds), 0);
   }
 
+  spawnMiniDinoAtKitchen(): void {
+    this.spawnMiniDino(0, 3.6);
+  }
+
   update(
     deltaSec: number,
     timeSec: number,
     dinos: DinoController3D[],
     kitchen: KitchenManager3D,
     onFloatingText: (wx: number, wy: number, wz: number, text: string, color: string) => void,
+    isOverworldActive = true,
   ): void {
     // Animate totem crystal & resource regeneration
     this.totemCrystal.rotation.y += deltaSec * 2.0;
-    this.totemCrystal.position.y = 3.05 + Math.sin(timeSec * 2.6) * 0.16;
+    this.totemCrystal.position.y = 3.35 + Math.sin(timeSec * 2.6) * 0.16;
 
     for (const n of this.resourceNodes) {
       if (!n.ready) {
@@ -221,6 +375,71 @@ export class ExteriorManager3D {
       }
     }
 
+    if (isOverworldActive) {
+      // Relics collection & spinning animation
+      for (const r of this.relics) {
+        if (r.collected) continue;
+        r.mesh.rotation.y += deltaSec * 2.4;
+        r.mesh.children[0].position.y = 1.05 + Math.sin(timeSec * 3.4 + r.wx) * 0.18;
+        r.mesh.children[1].position.y = r.mesh.children[0].position.y;
+        for (const d of dinos) {
+          if (Math.hypot(d.x - r.wx, d.z - r.wz) <= 2.15) {
+            r.collected = true;
+            r.mesh.visible = false;
+            this.relicsCollected += 1;
+            kitchen.laserCharge = Math.min(100, kitchen.laserCharge + 8);
+            audioSystem.playRelicPickup();
+            this.particles.emitBurst(r.wx, 1.2, r.wz, 0xfacc15, 22, 5.5);
+            onFloatingText(r.wx, 2.4, r.wz, '+RELIQUIA +8% LÁSER', '#facc15');
+            if (kitchen.laserCharge >= 100) {
+              // Trigger win via interact callback path if mission reaches 100%
+              kitchen.spawnGroundItem(d.x, d.z, { type: 'TACO_CLASSIC', state: 'READY' });
+            }
+            break;
+          }
+        }
+      }
+
+      // Breakable Obsidian Boulders broken by Triceratops Charge (F)
+      for (const b of this.breakables) {
+        if (b.broken) continue;
+        for (const d of dinos) {
+          if (d.isCharging && Math.hypot(d.x - b.wx, d.z - b.wz) <= 2.9) {
+            b.broken = true;
+            b.mesh.visible = false;
+            this.physics.removeStaticCollider(b.id);
+            audioSystem.playBoulderSmash();
+            this.particles.emitBurst(b.wx, 1.2, b.wz, 0xf97316, 26, 7.0);
+            onFloatingText(b.wx, 2.5, b.wz, '¡ROCA DESTROZADA!', '#fb923c');
+            kitchen.spawnGroundItem(b.wx, b.wz, { type: 'GOLDEN_CHILI', state: 'READY' });
+            break;
+          }
+        }
+      }
+
+      // Steam Geyser speed boost pads
+      for (const g of this.geysers) {
+        g.cooldown = Math.max(0, g.cooldown - deltaSec);
+        g.emitTimer -= deltaSec;
+        if (g.emitTimer <= 0) {
+          g.emitTimer = 0.25;
+          this.particles.emitBurst(g.wx, 0.2, g.wz, 0xa5f3fc, 2, 1.8, 3.2, 0.45, 0.75);
+        }
+        if (g.cooldown <= 0) {
+          for (const d of dinos) {
+            if (Math.hypot(d.x - g.wx, d.z - g.wz) <= 1.75) {
+              g.cooldown = 4.0;
+              d.boostTimer = 3.2;
+              audioSystem.playGeyserBoost();
+              this.particles.emitBurst(g.wx, 0.8, g.wz, 0x67e8f9, 16, 6.0, 2.5, 0.55, 1.0);
+              onFloatingText(d.x, 2.4, d.z, '¡GEYSER TURBO!', '#67e8f9');
+              break;
+            }
+          }
+        }
+      }
+    }
+
     // Sync rolling boulder from Rapier3D physics
     const bT = this.physics.getBoulderTransform();
     if (bT) {
@@ -228,7 +447,7 @@ export class ExteriorManager3D {
       this.boulderMesh.quaternion.set(bT.qx, bT.qy, bT.qz, bT.qw);
     }
 
-    // Check pressure plates
+    // Check courtyard pressure plates
     const isPressed = (px: number, pz: number): boolean => {
       const r = 1.9;
       if (bT && Math.hypot(bT.x - px, bT.z - pz) <= r) return true;
@@ -402,7 +621,7 @@ export class ExteriorManager3D {
     out.push({
       id: 'totem',
       wx: this.totemPos.x,
-      wy: 3.8,
+      wy: 4.1,
       wz: this.totemPos.z,
       text: 'TÓTEM MUTACIÓN (E 2.5s)',
       color: '#ddd6fe',
@@ -418,6 +637,32 @@ export class ExteriorManager3D {
         : `PUZLE PLACAS (${activeCount}/2)`,
       color: '#bbf7d0',
     });
+
+    for (const r of this.relics) {
+      if (!r.collected) {
+        out.push({
+          id: r.id,
+          wx: r.wx,
+          wy: 2.2,
+          wz: r.wz,
+          text: 'RELIQUIA +8%',
+          color: '#fef08a',
+        });
+      }
+    }
+
+    for (const b of this.breakables) {
+      if (!b.broken) {
+        out.push({
+          id: b.id,
+          wx: b.wx,
+          wy: 2.5,
+          wz: b.wz,
+          text: 'ROCA FRÁGIL (Embestida F)',
+          color: '#fdba74',
+        });
+      }
+    }
 
     for (const n of this.resourceNodes) {
       out.push({

@@ -73,7 +73,7 @@ export interface GroundItem3D {
 }
 
 export class KitchenManager3D {
-  private readonly scene: THREE.Scene;
+  private readonly scene: THREE.Object3D;
   private readonly factory: MeshFactory;
   private readonly particles: ParticlePool;
   private readonly callbacks: Kitchen3DCallbacks;
@@ -93,8 +93,9 @@ export class KitchenManager3D {
     physics: PhysicsWorld,
     particles: ParticlePool,
     callbacks: Kitchen3DCallbacks,
+    parentGroup?: THREE.Object3D,
   ) {
-    this.scene = scene;
+    this.scene = parentGroup ?? scene;
     this.factory = factory;
     this.particles = particles;
     this.callbacks = callbacks;

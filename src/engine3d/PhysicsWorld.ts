@@ -1,5 +1,5 @@
 import RAPIER from '@dimforge/rapier3d-compat';
-import { WORLD_DEPTH_METERS, WORLD_WIDTH_METERS } from '../domain/worldCoordinates';
+import { GAME_CONFIG } from '../config/gameConfig';
 
 let rapierReadyPromise: Promise<void> | null = null;
 
@@ -27,6 +27,8 @@ export class PhysicsWorld {
   readonly world: RAPIER.World;
   private readonly dinos = new Map<1 | 2, DinoPhysicsHandle>();
   private boulder: BoulderPhysicsHandle | null = null;
+  private readonly namedBoulders = new Map<string, BoulderPhysicsHandle>();
+  private readonly removableStaticBodies = new Map<string, RAPIER.RigidBody>();
   private accumulator = 0;
   private readonly fixedDt = 1 / 60;
 
@@ -45,19 +47,30 @@ export class PhysicsWorld {
   }
 
   private buildWorldBoundaries(): void {
-    const hw = WORLD_WIDTH_METERS / 2; // 40m
-    const hd = WORLD_DEPTH_METERS / 2; // 30m
+    const hw = GAME_CONFIG.openWorld.halfWidth; // 68m -> 136m playable width
+    const hd = GAME_CONFIG.openWorld.halfDepth; // 54m -> 108m playable depth
 
-    // Ground slab top surface at y = 0
+    // Overworld valley ground slab (top at y = 0)
     const groundBody = this.world.createRigidBody(
       RAPIER.RigidBodyDesc.fixed().setTranslation(0, -0.5, 0),
     );
     this.world.createCollider(
-      RAPIER.ColliderDesc.cuboid(hw + 4, 0.5, hd + 4).setFriction(0.85),
+      RAPIER.ColliderDesc.cuboid(hw + 6, 0.5, hd + 6).setFriction(0.85),
       groundBody,
     );
 
-    // Outer perimeter invisible barriers keeping dinos & boulders inside 80m x 60m valley
+    // Three isolated Dimensional World floor slabs + boundaries at x = 220, 360, 500
+    for (const realmCenterX of [220, 360, 500]) {
+      const rFloor = this.world.createRigidBody(
+        RAPIER.RigidBodyDesc.fixed().setTranslation(realmCenterX, -0.5, 0),
+      );
+      this.world.createCollider(
+        RAPIER.ColliderDesc.cuboid(32, 0.5, 32).setFriction(0.85),
+        rFloor,
+      );
+    }
+
+    // Outer Overworld perimeter invisible barriers
     this.addStaticBox(0, -hd - 0.5, hw + 2, 0.5, 6);
     this.addStaticBox(0, hd + 0.5, hw + 2, 0.5, 6);
     this.addStaticBox(-hw - 0.5, 0, 0.5, hd + 2, 6);
@@ -78,6 +91,33 @@ export class PhysicsWorld {
       RAPIER.ColliderDesc.cuboid(halfW, height / 2, halfD).setFriction(0.5),
       body,
     );
+  }
+
+  addRemovableStaticBox(
+    id: string,
+    cx: number,
+    cz: number,
+    halfW: number,
+    halfD: number,
+    height = 2.0,
+  ): void {
+    this.removeStaticCollider(id);
+    const body = this.world.createRigidBody(
+      RAPIER.RigidBodyDesc.fixed().setTranslation(cx, height / 2, cz),
+    );
+    this.world.createCollider(
+      RAPIER.ColliderDesc.cuboid(halfW, height / 2, halfD).setFriction(0.5),
+      body,
+    );
+    this.removableStaticBodies.set(id, body);
+  }
+
+  removeStaticCollider(id: string): boolean {
+    const body = this.removableStaticBodies.get(id);
+    if (!body) return false;
+    this.world.removeRigidBody(body);
+    this.removableStaticBodies.delete(id);
+    return true;
   }
 
   addStaticCylinder(
@@ -118,6 +158,13 @@ export class PhysicsWorld {
     const handle: DinoPhysicsHandle = { id, body, collider, controller };
     this.dinos.set(id, handle);
     return handle;
+  }
+
+  teleportDino(id: 1 | 2, x: number, z: number): void {
+    const handle = this.dinos.get(id);
+    if (!handle) return;
+    handle.body.setTranslation({ x, y: 0.96, z }, true);
+    handle.body.setNextKinematicTranslation({ x, y: 0.96, z });
   }
 
   moveDino(id: 1 | 2, desiredDx: number, desiredDz: number): { x: number; z: number } {
@@ -200,6 +247,55 @@ export class PhysicsWorld {
     };
   }
 
+  createNamedDynamicBoulder(id: string, x: number, z: number, radius = 0.85): BoulderPhysicsHandle {
+    const existing = this.namedBoulders.get(id);
+    if (existing) {
+      this.world.removeRigidBody(existing.body);
+      this.namedBoulders.delete(id);
+    }
+    const body = this.world.createRigidBody(
+      RAPIER.RigidBodyDesc.dynamic()
+        .setTranslation(x, radius + 0.02, z)
+        .setLinearDamping(1.9)
+        .setAngularDamping(1.55)
+        .setCcdEnabled(true),
+    );
+    const collider = this.world.createCollider(
+      RAPIER.ColliderDesc.ball(radius)
+        .setMass(12)
+        .setFriction(0.72)
+        .setRestitution(0.22),
+      body,
+    );
+    const handle: BoulderPhysicsHandle = { body, collider, radius };
+    this.namedBoulders.set(id, handle);
+    return handle;
+  }
+
+  shoveNamedBoulder(id: string, dirX: number, dirZ: number, impulse = 160): void {
+    const b = this.namedBoulders.get(id);
+    if (!b) return;
+    const len = Math.hypot(dirX, dirZ) || 1;
+    b.body.wakeUp();
+    b.body.applyImpulse({ x: (dirX / len) * impulse, y: 12, z: (dirZ / len) * impulse }, true);
+  }
+
+  getNamedBoulderTransform(id: string): {
+    x: number;
+    y: number;
+    z: number;
+    qx: number;
+    qy: number;
+    qz: number;
+    qw: number;
+  } | null {
+    const b = this.namedBoulders.get(id);
+    if (!b) return null;
+    const t = b.body.translation();
+    const r = b.body.rotation();
+    return { x: t.x, y: t.y, z: t.z, qx: r.x, qy: r.y, qz: r.z, qw: r.w };
+  }
+
   step(deltaSec: number): void {
     this.accumulator = Math.min(this.accumulator + deltaSec, this.fixedDt * 4);
     while (this.accumulator >= this.fixedDt) {
@@ -215,6 +311,8 @@ export class PhysicsWorld {
   dispose(): void {
     this.dinos.clear();
     this.boulder = null;
+    this.namedBoulders.clear();
+    this.removableStaticBodies.clear();
     this.world.free();
   }
 }

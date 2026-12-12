@@ -268,6 +268,7 @@ export class GameApp3D {
           this.finishMatch(true);
         },
       },
+      this.worldEnv.overworldGroup,
     );
 
     this.exterior = new ExteriorManager3D(
@@ -275,6 +276,7 @@ export class GameApp3D {
       this.factory,
       this.physics,
       this.particles,
+      this.worldEnv.overworldGroup,
     );
 
     const start1 = logicalToWorld(920, 750);
