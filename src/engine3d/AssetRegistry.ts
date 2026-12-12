@@ -43,15 +43,17 @@ export class AssetRegistry {
 
     const rx = spec.repeatX ?? 1;
     const ry = spec.repeatY ?? 1;
+    const rawBase = import.meta.env.BASE_URL ?? '/';
+    const baseUrl = rawBase.endsWith('/') ? rawBase : `${rawBase}/`;
 
     if (spec.hasAlbedo) {
-      this.loadTexture(`/textures/${spec.key}_albedo.png`, true, rx, ry, (tex) => {
+      this.loadTexture(`${baseUrl}textures/${spec.key}_albedo.png`, true, rx, ry, (tex) => {
         mat.map = tex;
         mat.needsUpdate = true;
       });
     }
     if (spec.hasNormal) {
-      this.loadTexture(`/textures/${spec.key}_normal.png`, false, rx, ry, (tex) => {
+      this.loadTexture(`${baseUrl}textures/${spec.key}_normal.png`, false, rx, ry, (tex) => {
         mat.normalMap = tex;
         mat.normalScale.set(0.85, 0.85);
         mat.needsUpdate = true;
@@ -59,7 +61,7 @@ export class AssetRegistry {
     }
     if (spec.hasRoughness) {
       this.loadTexture(
-        `/textures/${spec.key}_roughness.png`,
+        `${baseUrl}textures/${spec.key}_roughness.png`,
         false,
         rx,
         ry,
