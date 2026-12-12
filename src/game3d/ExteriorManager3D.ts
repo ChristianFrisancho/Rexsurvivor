@@ -110,8 +110,8 @@ export class ExteriorManager3D {
     }
 
     const meats = [
-      { id: 'meat_1', lx: 210, ly: 690 },
-      { id: 'meat_2', lx: 425, ly: 745 },
+      { id: 'meat_1', lx: 215, ly: 615 },
+      { id: 'meat_2', lx: 430, ly: 895 },
       { id: 'meat_3', lx: 330, ly: 1140 },
     ];
     for (const m of meats) {
