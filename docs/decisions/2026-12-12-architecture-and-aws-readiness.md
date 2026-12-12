@@ -1,7 +1,7 @@
 # ADR 001: Game Architecture, Pinned Toolchain, and AWS Readiness
 
 - **Date:** 2026-12-12
-- **Status:** Accepted
+- **Status:** Partially Superseded (Domain/AWS SAM decisions remain active; 2D Phaser runtime superseded by [ADR 002](./2026-12-12-3d-engine-physics-and-asset-pipeline.md))
 
 ## Context
 

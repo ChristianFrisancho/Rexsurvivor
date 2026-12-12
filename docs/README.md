@@ -4,13 +4,14 @@ Entry point to current project documentation.
 
 ## Core Documents
 
-- [Root README](../README.md) — Quickstart, controls, project structure, and AWS deployment overview.
-- [Game Design Document](../GDD.md) — Complete mechanics, world quadrants, recipes, abilities, and audio/AWS design.
+- [Root README](../README.md) — Quickstart, controls, 3D modules, and AWS deployment overview.
+- [Game Design Document](../GDD.md) — Complete 3D mechanics, world quadrants, recipes, abilities, physics, and audio/AWS design.
 - [Implementation Checklist](../TASKS.md) — Milestone progress tracker.
 
 ## Sections
 
 - [Architectural Decisions](./decisions/README.md)
-  - [ADR 001: Game Architecture, Pinned Toolchain, and AWS Readiness](./decisions/2026-12-12-architecture-and-aws-readiness.md)
+  - [ADR 002: Three.js r187 3D Engine, Rapier3D Physics, Zod Schemas & NumPy/Pillow Asset Pipeline](./decisions/2026-12-12-3d-engine-physics-and-asset-pipeline.md) *(Current engine & asset architecture)*
+  - [ADR 001: Game Architecture, Pinned Toolchain, and AWS Readiness](./decisions/2026-12-12-architecture-and-aws-readiness.md) *(Initial AWS & repo structure baseline; 2D Phaser runtime superseded by ADR 002)*
 - [Reference](./reference/aws-deployment-guide.md)
   - [AWS Deployment Guide](./reference/aws-deployment-guide.md) — Amplify, SAM, API Gateway, Lambda, DynamoDB, and Bedrock instructions.

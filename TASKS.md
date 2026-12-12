@@ -2,48 +2,42 @@
 
 ## Phase 0: Toolchain, Documentation & Core Contracts
 - [x] Initialize `package.json`, `tsconfig.json`, `vite.config.ts`, `vitest.config.ts`, `index.html`, `.env.example`, and `amplify.yml`
-- [x] Pin Phaser `^3.90.0` (Phaser 3), Vite `^6.4.6`, TypeScript `^5.9.3`, Vitest `^3.2.7`
-- [x] Author `GDD.md`, `TASKS.md`, and ADR `docs/decisions/2026-12-12-architecture-and-aws-readiness.md`
-- [x] Create `src/types/gameTypes.ts`, `src/config/gameConfig.ts`, `src/systems/EventBus.ts`, and `src/main.ts`
+- [x] Configure `Three.js` (`0.187.0`), `@dimforge/rapier3d-compat` (`0.21.0`), `zod` (`4.6.7`), `simplex-noise` (`4.0.3`), Vite (`6.4.6`), TypeScript (`5.9.3`), and Vitest (`3.2.7`)
+- [x] Author `GDD.md`, `TASKS.md`, ADR 001 (`2026-12-12-architecture-and-aws-readiness.md`), and ADR 002 (`2026-12-12-3d-engine-physics-and-asset-pipeline.md`)
+- [x] Create `src/types/gameTypes.ts`, `src/config/gameConfig.ts`, `src/domain/worldCoordinates.ts`, and `src/main.ts`
 
 ## Phase 1: Procedural Graphics, World Map, Dinosaurs & Chef Hat
-- [x] Implement `src/scenes/BootScene.ts` with 100% procedural textures
-- [x] Implement `src/entities/Dinosaur.ts` with smooth movement, collisions, animations, and item slot
-- [x] Implement `src/entities/ChefHat.ts` with parabolic throw, shadow, foot bounce, and `1.5s` cooldown arc
-- [x] Build `2000x1500` 4-quadrant world and kitchen boundaries in `src/scenes/GameScene.ts`
-- [x] Verify Phase 1 build (`npm run build`)
+- [x] Build [`scripts/generate_assets.py`](./scripts/generate_assets.py) using NumPy `2.5.5` + Pillow `13.0.0` to synthesize 23 seamless PBR textures (`public/textures/`) and 14 embedded 16-bit WAV audio assets (`src/generated/audioData.ts`)
+- [x] Implement [`src/engine3d/AssetRegistry.ts`](./src/engine3d/AssetRegistry.ts) and [`src/engine3d/MeshFactory.ts`](./src/engine3d/MeshFactory.ts) (articulated 3D Velociraptor, Triceratops, Pyroraptor, Chef Hat, stations, items, props, pooled materials)
+- [x] Implement [`src/engine3d/PhysicsWorld.ts`](./src/engine3d/PhysicsWorld.ts) (`KinematicCharacterController` wall sliding + CCD dynamic puzzle boulder)
+- [x] Implement [`src/game3d/DinoController3D.ts`](./src/game3d/DinoController3D.ts) (`ChefHat3D` parabolic throw, projected shadow, foot bounce, `1.5s` cooldown)
+- [x] Build `80m x 60m` 4-quadrant world with symmetric instanced stone kitchen walls, grounded gate pillars, lintels, braziers, torches, and perimeter boulders in [`src/engine3d/WorldBuilder.ts`](./src/engine3d/WorldBuilder.ts)
 
-## Phase 2: Kitchen Stations, Recipes, Laser Core, HUD & EndScene
-- [x] Implement pure `src/domain/recipeLogic.ts` and unit tests
-- [x] Implement `src/systems/KitchenSystem.ts` (crates, chopping boards, comales, assembly, trash, extinguisher stand, Laser Core)
-- [x] Implement parallel `src/scenes/UIScene.ts` (laser bar, `240s` meteor countdown, stocks, dino cards, alerts, edge arrows)
-- [x] Implement `src/scenes/EndScene.ts` (victory laser animation + defeat meteor impact)
-- [x] Verify Phase 2 tests and build (`npm test && npm run build`)
+## Phase 2: Kitchen Stations, Recipes, Laser Core, HUD & End Screen
+- [x] Implement pure [`src/domain/recipeLogic.ts`](./src/domain/recipeLogic.ts) and unit tests
+- [x] Implement [`src/game3d/KitchenManager3D.ts`](./src/game3d/KitchenManager3D.ts) (crates, chopping boards, comales, assembly counters, trash, extinguisher stand, Laser Core)
+- [x] Implement DOM [`src/ui/HudOverlay.ts`](./src/ui/HudOverlay.ts) & [`src/ui/styles.css`](./src/ui/styles.css) (10Hz throttled laser bar, `240s` meteor countdown, stocks, dino cards, zero-lag projected tags, off-screen directional arrows)
+- [x] Implement Victory Laser Blast + Defeat Meteor Impact 3D cutscenes and AWS Top 5 leaderboard screen in [`src/game3d/GameApp3D.ts`](./src/game3d/GameApp3D.ts) and `HudOverlay`
 
 ## Phase 3: Exterior World, Dinobot AI, Mutation Totem, Puzzle & Mini-Dino
-- [x] Implement pure `src/domain/dinobotBrain.ts` and `src/domain/puzzleLogic.ts` with unit tests
-- [x] Implement `src/entities/ResourceNode.ts` (West chili bushes & meat nests with `6s` regen)
-- [x] Implement `src/entities/PushableRock.ts`, Mutation Totem (`2.5s` channel), and 2-plate pressure puzzle
-- [x] Implement `src/entities/MiniDino.ts` (`45s` automated cooked-meat transfer)
-- [x] Wire Dinobot autonomous AI + smooth hat interruption in `Dinosaur.ts` and `GameScene.ts`
-- [x] Verify Phase 3 tests and build (`npm test && npm run build`)
+- [x] Implement pure [`src/domain/dinobotBrain.ts`](./src/domain/dinobotBrain.ts) and [`src/domain/puzzleLogic.ts`](./src/domain/puzzleLogic.ts) with unit tests
+- [x] Implement [`src/game3d/ExteriorManager3D.ts`](./src/game3d/ExteriorManager3D.ts): West chili bushes & meat nests (`6s` regen, clear of walkways), Mutation Totem (`2.5s` channel), 2-plate puzzle (`0/2`..`2/2`), rolling CCD boulder, cage/chest unlock animations, and Mini-Dino (`45s` automated meat carrier)
+- [x] Wire Dinobot autonomous AI + instant hat-throw interruption in [`src/game3d/GameApp3D.ts`](./src/game3d/GameApp3D.ts)
 
 ## Phase 4: Unique Abilities, Fires, Extinguisher & Pterodactyls
-- [x] Implement Velociraptor Dash, Triceratops `2.2x` chop + Charge, and Pyroraptor Flame Cone
-- [x] Implement `src/systems/FireSystem.ts` (`8s` fire spread, path blocking, foam extinguisher, danger-zone wildfires)
-- [x] Implement `src/entities/Pterodactyl.ts` (>30% laser threshold, `28s` raids, loot theft, ability repel)
-- [x] Verify Phase 4 tests and build (`npm test && npm run build`)
+- [x] Implement Velociraptor Dash, Triceratops `2.2x` chop + boulder-shoving Charge (`F`), and Pyroraptor Flame Cone
+- [x] Implement [`src/game3d/HazardsManager3D.ts`](./src/game3d/HazardsManager3D.ts) (`8s` fire propagation, foam extinguisher suppression, danger-zone wildfires)
+- [x] Implement 3D Pterodactyl (>30% laser charge threshold, `28s` raids, swoop loot theft, ability repel)
 
-## Phase 5: Procedural Audio, MenuScene, 2P Local Co-op & AWS Client
-- [x] Implement `src/systems/AudioSystem.ts` using Web Audio API
-- [x] Implement `src/scenes/MenuScene.ts` (`1P` vs `2P` selector, controls guide, recipe banner)
-- [x] Complete `2P` Local Co-op inputs and dynamic zoom camera in `GameScene.ts`
-- [x] Implement `src/domain/leaderboardValidation.ts`, `src/services/awsService.ts`, and `EndScene.ts` leaderboard UI
-- [x] Verify Phase 5 tests and build (`npm test && npm run build`)
+## Phase 5: Procedural Audio, 3D Menu Showcase, 2P Local Co-op & AWS Client
+- [x] Implement [`src/systems/AudioSystem.ts`](./src/systems/AudioSystem.ts) backed by embedded NumPy WAV buffers + Web Audio fallback
+- [x] Implement 3D orbiting taqueria Menu showcase + mode selector (`1P` vs `2P`) in `HudOverlay` & `GameApp3D`
+- [x] Complete `2P` Local Co-op controls and dynamic zoom camera (`camTarget` + `camZoom`)
+- [x] Implement Zod schemas in [`src/domain/schemas.ts`](./src/domain/schemas.ts), [`src/domain/leaderboardValidation.ts`](./src/domain/leaderboardValidation.ts), and [`src/services/awsService.ts`](./src/services/awsService.ts)
 
-## Phase 6: AWS Infrastructure, Juice Polish, Docs & End-to-End Browser QA
-- [x] Create `infra/aws/template.yaml`, `infra/aws/lambdas/scores/index.mjs`, and `infra/aws/README.md`
-- [x] Add unit tests for AWS Lambda handler (`tests/infra/scoresLambda.test.ts`)
-- [x] Audit screen-shake, floating texts, and off-screen directional edge arrows
-- [x] Update `README.md`, `docs/README.md`, and `docs/reference/aws-deployment-guide.md`
-- [x] Run full `tsc`, `vitest`, `vite build`, and live browser verification
+## Phase 6: AWS Infrastructure, Visual/Physics Audit, Optimization & QA
+- [x] Create [`infra/aws/template.yaml`](./infra/aws/template.yaml), [`infra/aws/lambdas/scores/index.mjs`](./infra/aws/lambdas/scores/index.mjs), and [`infra/aws/README.md`](./infra/aws/README.md)
+- [x] Add unit tests for domain, AWS service, Lambda handler, and Rapier3D physics (`tests/engine3d/physicsWorld.test.ts` — 8 test files, 25 tests passing)
+- [x] Optimize draw calls (`InstancedMesh` batching, pooled materials), adaptive software WebGL scaling, HUD/telemetry throttling, parallel camera glide, and zero-lag `updateMatrixWorld` label projections
+- [x] Complete multi-pass visual/physics frame audit and live browser verification (`0` console errors, `0` failed requests, `23/23` PBR textures verified)
+- [x] Update documentation and verify `tsc --noEmit`, `vitest run`, and `vite build` (`dist/`)
