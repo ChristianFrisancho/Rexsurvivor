@@ -1193,7 +1193,6 @@ export class GameApp3D {
     this.disposeSessionEntities();
     this.particles.dispose();
     this.assets.dispose();
-    this.renderer.forceContextLoss();
     this.renderer.dispose();
   }
 }
