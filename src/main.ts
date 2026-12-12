@@ -1,21 +1,8 @@
 import Phaser from 'phaser';
 import { GAME_CONFIG } from './config/gameConfig';
-
-class BootstrapPlaceholderScene extends Phaser.Scene {
-  constructor() {
-    super('BootstrapPlaceholderScene');
-  }
-
-  create(): void {
-    this.add
-      .text(GAME_CONFIG.viewport.width / 2, GAME_CONFIG.viewport.height / 2, 'RexSurvivor', {
-        fontSize: '40px',
-        color: '#facc15',
-        fontStyle: 'bold',
-      })
-      .setOrigin(0.5);
-  }
-}
+import { BootScene } from './scenes/BootScene';
+import { GameScene } from './scenes/GameScene';
+import { MenuScene } from './scenes/MenuScene';
 
 const phaserConfig: Phaser.Types.Core.GameConfig = {
   type: Phaser.AUTO,
@@ -35,7 +22,7 @@ const phaserConfig: Phaser.Types.Core.GameConfig = {
       debug: false,
     },
   },
-  scene: [BootstrapPlaceholderScene],
+  scene: [BootScene, MenuScene, GameScene],
 };
 
 export const game = new Phaser.Game(phaserConfig);

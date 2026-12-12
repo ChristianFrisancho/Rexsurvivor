@@ -7,11 +7,11 @@
 - [x] Create `src/types/gameTypes.ts`, `src/config/gameConfig.ts`, `src/systems/EventBus.ts`, and `src/main.ts`
 
 ## Phase 1: Procedural Graphics, World Map, Dinosaurs & Chef Hat
-- [ ] Implement `src/scenes/BootScene.ts` with 100% procedural textures
-- [ ] Implement `src/entities/Dinosaur.ts` with smooth movement, collisions, animations, and item slot
-- [ ] Implement `src/entities/ChefHat.ts` with parabolic throw, shadow, foot bounce, and `1.5s` cooldown arc
-- [ ] Build `2000x1500` 4-quadrant world and kitchen boundaries in `src/scenes/GameScene.ts`
-- [ ] Verify Phase 1 build (`npm run build`)
+- [x] Implement `src/scenes/BootScene.ts` with 100% procedural textures
+- [x] Implement `src/entities/Dinosaur.ts` with smooth movement, collisions, animations, and item slot
+- [x] Implement `src/entities/ChefHat.ts` with parabolic throw, shadow, foot bounce, and `1.5s` cooldown arc
+- [x] Build `2000x1500` 4-quadrant world and kitchen boundaries in `src/scenes/GameScene.ts`
+- [x] Verify Phase 1 build (`npm run build`)
 
 ## Phase 2: Kitchen Stations, Recipes, Laser Core, HUD & EndScene
 - [ ] Implement pure `src/domain/recipeLogic.ts` and unit tests
