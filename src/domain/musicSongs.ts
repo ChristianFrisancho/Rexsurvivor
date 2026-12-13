@@ -103,6 +103,47 @@ export const GUIDED_SONGS: readonly GuidedSong[] = [
       { midi: 62, beats: 1.5 }, // D4
     ],
   },
+  {
+    id: 'duelo_jefe_final',
+    title: '🧠 Duelo de Jefe Final',
+    originNote: 'Original 100% libre de copyright · Estilo Boss Retro',
+    bpm: 148,
+    instrument: 'SYNTH',
+    notes: [
+      // Driving retro-arcade minor boss riff (100% original melody in C minor)
+      { midi: 60, beats: 0.5 }, // C4
+      { midi: 67, beats: 0.5 }, // G4
+      { midi: 63, beats: 0.5 }, // D#4
+      { midi: 67, beats: 0.5 }, // G4
+      { midi: 68, beats: 0.5 }, // G#4
+      { midi: 67, beats: 0.5 }, // G4
+      { midi: 65, beats: 0.5 }, // F4
+      { midi: 63, beats: 0.5 }, // D#4
+      { midi: 62, beats: 0.5 }, // D4
+      { midi: 67, beats: 0.5 }, // G4
+      { midi: 71, beats: 0.5 }, // B4
+      { midi: 74, beats: 0.5 }, // D5
+      { midi: 72, beats: 1.0 }, // C5
+      { midi: 71, beats: 0.5 }, // B4
+      { midi: 67, beats: 0.5 }, // G4
+      // High heroic boss chorus
+      { midi: 72, beats: 0.5 }, // C5
+      { midi: 75, beats: 0.5 }, // D#5
+      { midi: 79, beats: 0.5 }, // G5
+      { midi: 77, beats: 0.5 }, // F5
+      { midi: 75, beats: 0.5 }, // D#5
+      { midi: 74, beats: 0.5 }, // D5
+      { midi: 72, beats: 0.5 }, // C5
+      { midi: 74, beats: 0.5 }, // D5
+      { midi: 75, beats: 0.5 }, // D#5
+      { midi: 77, beats: 0.5 }, // F5
+      { midi: 79, beats: 0.5 }, // G5
+      { midi: 80, beats: 0.5 }, // G#5
+      { midi: 79, beats: 0.5 }, // G5
+      { midi: 83, beats: 0.5 }, // B5
+      { midi: 84, beats: 1.5 }, // C6
+    ],
+  },
 ];
 
 export function getGuidedSongById(id: string): GuidedSong | null {
