@@ -7,6 +7,10 @@ import {
 
 let rapierReadyPromise: Promise<void> | null = null;
 
+const MAGMA_ORBS = ['magma_orb_a', 'magma_orb_b'];
+const MAGMA_PUSH_SPEED = 2.4;
+const MAGMA_CHARGE_SPEED = 3.6;
+
 export async function ensureRapierInitialized(): Promise<void> {
   if (!rapierReadyPromise) {
     rapierReadyPromise = RAPIER.init();
@@ -32,6 +36,7 @@ export class PhysicsWorld {
   private readonly dinos = new Map<1 | 2, DinoPhysicsHandle>();
   private boulder: BoulderPhysicsHandle | null = null;
   private readonly namedBoulders = new Map<string, BoulderPhysicsHandle>();
+  private readonly chargingOrbs = new Set<string>();
   private readonly removableStaticBodies = new Map<string, RAPIER.RigidBody>();
   private readonly fixedDt = 1 / 60;
   private dirtyBroadphase = true;
@@ -395,6 +400,26 @@ export class PhysicsWorld {
     b.body.applyImpulse({ x: (dirX / len) * impulse, y: 12, z: (dirZ / len) * impulse }, true);
   }
 
+  pushMagmaOrb(id: string, dx: number, dz: number, charging: boolean, dt: number): void {
+    const orb = this.namedBoulders.get(id);
+    if (!orb || !MAGMA_ORBS.includes(id) || !Number.isFinite(dt) || dt <= 0) return;
+    const length = Math.hypot(dx, dz);
+    if (!Number.isFinite(length) || length < 1e-6) return;
+    if (orb.body.translation().y > orb.radius + 0.05) return;
+
+    // Steer from the actual contact velocity, without stacking impulses or adding lift.
+    const v = orb.body.linvel();
+    if (charging) this.chargingOrbs.add(id);
+    const speed = charging ? MAGMA_CHARGE_SPEED : MAGMA_PUSH_SPEED;
+    const scale = speed / Math.max(speed, Math.hypot(v.x, v.z));
+    const blend = 1 - Math.exp(-10 * Math.min(dt, this.fixedDt * 4));
+    orb.body.setLinvel({
+      x: v.x * scale * (1 - blend) + (dx / length) * speed * blend,
+      y: v.y,
+      z: v.z * scale * (1 - blend) + (dz / length) * speed * blend,
+    }, true);
+  }
+
   getNamedBoulderTransform(id: string): {
     x: number;
     y: number;
@@ -414,6 +439,19 @@ export class PhysicsWorld {
   step(deltaSec: number): void {
     const clamped = Math.max(0, Math.min(deltaSec, this.fixedDt * 4));
     if (clamped <= 0) return;
+    // The character controller applies impulses before step, ahead of realm updates.
+    for (const id of MAGMA_ORBS) {
+      const orb = this.namedBoulders.get(id);
+      if (!orb) continue;
+      const v = orb.body.linvel();
+      const speed = Math.hypot(v.x, v.z);
+      const limit = this.chargingOrbs.has(id) ? MAGMA_CHARGE_SPEED : MAGMA_PUSH_SPEED;
+      if (speed > limit) {
+        const scale = limit / speed;
+        orb.body.setLinvel({ x: v.x * scale, y: v.y, z: v.z * scale }, true);
+      }
+    }
+    this.chargingOrbs.clear();
     const substeps = Math.max(1, Math.ceil(clamped / this.fixedDt));
     this.world.timestep = clamped / substeps;
     for (let i = 0; i < substeps; i++) {

@@ -1,16 +1,59 @@
 import * as THREE from 'three';
+import { softBox } from './organicGeometry';
 import { buildChromaticKeyboard, type PianoKeySpec } from '../domain/musicStudioLogic';
 import type { ParticlePool } from './ParticlePool';
 import type { PhysicsWorld } from './PhysicsWorld';
 
 export const MUSIC_WORLD_CENTER = { x: 640, z: 0 } as const;
 
+type StagePhysics = Pick<PhysicsWorld, 'addStaticCylinder' | 'addStaticOrientedBox'>;
+
+// Sample from elapsed seconds so short attacks also work at low frame rates.
+class Pulse {
+  level = 0;
+  private start = 0;
+  private peak = 0;
+  private elapsed = 0;
+
+  trigger(peak = 1): void {
+    if (peak < this.level || peak <= this.peak) return;
+    this.start = this.level;
+    this.peak = peak;
+    this.elapsed = 0;
+  }
+
+  advance(dt: number, attack: number, release: number): number {
+    if (!this.peak && !this.level) return 0;
+    this.elapsed += dt;
+    if (this.elapsed < attack) {
+      const t = this.elapsed / attack;
+      this.level = this.start + (this.peak - this.start) * t * t * (3 - 2 * t);
+    } else {
+      if (this.peak) {
+        this.start = this.peak;
+        this.peak = 0;
+      }
+      const t = Math.min(1, (this.elapsed - attack) / release);
+      this.level = this.start * (1 - t) * (1 - t) * (1 + 2 * t);
+    }
+    return this.level;
+  }
+}
+
+interface EqualizerBar {
+  mesh: THREE.Mesh;
+  mat: THREE.MeshStandardMaterial;
+  pulse: Pulse;
+}
+
 interface PianoKey3D {
   spec: PianoKeySpec;
   mesh: THREE.Mesh;
   mat: THREE.MeshStandardMaterial;
   restY: number;
-  pressTimer: number;
+  pulse: Pulse;
+  noteColor: THREE.Color;
+  restColor: THREE.Color;
   wx: number;
   wz: number;
   halfW: number;
@@ -29,14 +72,17 @@ const KEY_COLORS = [
 
 export class MusicWorld3D {
   readonly group = new THREE.Group();
-  private readonly particles: ParticlePool;
+  private readonly particles: Pick<ParticlePool, 'emitBurst'>;
   private readonly ownedGeos: THREE.BufferGeometry[] = [];
   private readonly ownedMats: THREE.Material[] = [];
 
   private readonly keys3D: PianoKey3D[] = [];
-  private readonly eqBars: { mesh: THREE.Mesh; mat: THREE.MeshStandardMaterial; level: number }[] = [];
+  private readonly eqBars: EqualizerBar[] = [];
+  private readonly stagePulse = new Pulse();
+  private energyTarget = 0.25;
+  private podium!: THREE.Mesh<THREE.CylinderGeometry, THREE.MeshStandardMaterial>;
   private danceRing!: THREE.Mesh;
-  private danceSpotRing!: THREE.Mesh;
+  private danceSpotRing!: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>;
 
   private lastSteppedMidi: number | null = null;
   danceEnergy = 0.25;
@@ -44,8 +90,8 @@ export class MusicWorld3D {
 
   constructor(
     scene: THREE.Scene,
-    physics: PhysicsWorld,
-    particles: ParticlePool,
+    physics: StagePhysics,
+    particles: Pick<ParticlePool, 'emitBurst'>,
   ) {
     this.particles = particles;
     scene.add(this.group);
@@ -61,7 +107,7 @@ export class MusicWorld3D {
     return { x: MUSIC_WORLD_CENTER.x + 5.2, z: -4.8 };
   }
 
-  private buildStage(physics: PhysicsWorld): void {
+  private buildStage(physics: StagePhysics): void {
     const cx = MUSIC_WORLD_CENTER.x;
     const cz = MUSIC_WORLD_CENTER.z;
 
@@ -105,11 +151,12 @@ export class MusicWorld3D {
     this.ownedGeos.push(podGeo);
     this.ownedMats.push(podMat);
     const podium = new THREE.Mesh(podGeo, podMat);
+    this.podium = podium;
     podium.position.set(comp.x, 0.17, comp.z);
     podium.receiveShadow = true;
     this.group.add(podium);
 
-    const danceRingGeo = new THREE.TorusGeometry(2.65, 0.1, 8, 32);
+    const danceRingGeo = new THREE.TorusGeometry(2.65, 0.1, 8, 64);
     const danceRingMat = new THREE.MeshBasicMaterial({ color: 0xf472b6 });
     this.ownedGeos.push(danceRingGeo);
     this.ownedMats.push(danceRingMat);
@@ -118,10 +165,11 @@ export class MusicWorld3D {
     this.danceRing.position.set(comp.x, 0.36, comp.z);
     this.group.add(this.danceRing);
 
-    const spotGeo = new THREE.RingGeometry(1.5, 2.3, 24);
+    const spotGeo = new THREE.RingGeometry(1.5, 2.3, 64);
     const spotMat = new THREE.MeshBasicMaterial({
       color: 0xfacc15,
       transparent: true,
+      depthWrite: false,
       opacity: 0.55,
       side: THREE.DoubleSide,
     });
@@ -133,7 +181,7 @@ export class MusicWorld3D {
     this.group.add(this.danceSpotRing);
 
     // 3. 12 Equalizer Pillars arranged in a grand arc behind the stage
-    const eqGeo = new THREE.BoxGeometry(1.3, 1.0, 1.3);
+    const eqGeo = softBox(1.3, 1, 1.3, 0.08);
     this.ownedGeos.push(eqGeo);
     for (let i = 0; i < 12; i++) {
       const a = -Math.PI * 0.85 + (i / 11) * (Math.PI * 0.7);
@@ -149,11 +197,13 @@ export class MusicWorld3D {
       });
       this.ownedMats.push(mat);
       const bar = new THREE.Mesh(eqGeo, mat);
-      bar.position.set(ex, 1.5, ez);
-      bar.scale.y = 3.0;
+      const idle = 0.18 + Math.sin(i) * 0.08;
+      bar.scale.y = 1.6 + idle * 5.8;
+      bar.position.set(ex, bar.scale.y * 0.5, ez);
+      mat.emissiveIntensity = 0.45 + idle * 0.9;
       bar.castShadow = true;
       this.group.add(bar);
-      this.eqBars.push({ mesh: bar, mat, level: 0.3 });
+      this.eqBars.push({ mesh: bar, mat, pulse: new Pulse() });
       physics.addStaticCylinder(ex, ez, 0.95, 6.0);
     }
 
@@ -190,8 +240,8 @@ export class MusicWorld3D {
     const startX = MUSIC_WORLD_CENTER.x - totalWhiteSpan * 0.5 + whiteWidth * 0.5;
     const centerZ = MUSIC_WORLD_CENTER.z + 3.4;
 
-    const whiteGeo = new THREE.BoxGeometry(whiteWidth - 0.08, 0.18, whiteDepth);
-    const blackGeo = new THREE.BoxGeometry(blackWidth, 0.28, blackDepth);
+    const whiteGeo = softBox(whiteWidth - 0.08, 0.18, whiteDepth, 0.045);
+    const blackGeo = softBox(blackWidth, 0.28, blackDepth, 0.06);
     this.ownedGeos.push(whiteGeo, blackGeo);
 
     for (const spec of keys) {
@@ -214,7 +264,9 @@ export class MusicWorld3D {
           mesh,
           mat,
           restY: 0.09,
-          pressTimer: 0,
+          pulse: new Pulse(),
+          noteColor: new THREE.Color(),
+          restColor: mat.emissive.clone(),
           wx,
           wz,
           halfW: whiteWidth * 0.46,
@@ -239,7 +291,9 @@ export class MusicWorld3D {
           mesh,
           mat,
           restY: 0.22,
-          pressTimer: 0,
+          pulse: new Pulse(),
+          noteColor: new THREE.Color(),
+          restColor: mat.emissive.clone(),
           wx,
           wz,
           halfW: blackWidth * 0.5,
@@ -257,15 +311,15 @@ export class MusicWorld3D {
   }
 
   triggerNoteVisual(midi: number): void {
-    this.danceEnergy = 1.0;
+    this.energyTarget = 1;
+    this.stagePulse.trigger();
     const idx = this.keys3D.findIndex((k) => k.spec.midi === midi);
     const colHex = KEY_COLORS[((midi % 12) + 12) % KEY_COLORS.length];
 
     if (idx >= 0) {
       const k = this.keys3D[idx];
-      k.pressTimer = 0.28;
-      k.mat.emissive.setHex(colHex);
-      k.mat.emissiveIntensity = 1.6;
+      k.pulse.trigger();
+      k.noteColor.setHex(colHex);
       this.particles.emitBurst(k.wx, 0.45, k.wz, colHex, 8, 3.8, 3.2, 0.7, 1.0);
     }
 
@@ -273,18 +327,17 @@ export class MusicWorld3D {
     this.particles.emitBurst(comp.x, 2.2, comp.z, colHex, 5, 2.6, 2.5, 0.75, 0.9);
 
     const eqIdx = Math.abs(midi) % this.eqBars.length;
-    this.eqBars[eqIdx].level = 1.0;
-    this.eqBars[(eqIdx + 1) % this.eqBars.length].level = Math.max(
-      this.eqBars[(eqIdx + 1) % this.eqBars.length].level,
-      0.7,
-    );
+    this.eqBars[eqIdx].pulse.trigger();
+    this.eqBars[(eqIdx + 1) % this.eqBars.length].pulse.trigger(0.7);
   }
 
   pulseBeat(step: number): void {
-    this.danceEnergy = Math.max(this.danceEnergy, step % 2 === 0 ? 0.85 : 0.58);
+    const accent = step % 2 === 0 ? 0.85 : 0.58;
+    this.energyTarget = Math.max(this.energyTarget, accent);
+    this.stagePulse.trigger(accent);
     for (let i = 0; i < this.eqBars.length; i++) {
       if ((i + step) % 3 === 0) {
-        this.eqBars[i].level = Math.max(this.eqBars[i].level, 0.78);
+        this.eqBars[i].pulse.trigger(0.78);
       }
     }
   }
@@ -296,25 +349,33 @@ export class MusicWorld3D {
     playerZ: number,
     onStepMidi: (midi: number) => void,
   ): void {
-    this.danceEnergy = Math.max(0.2, this.danceEnergy - dt * 0.55);
+    this.energyTarget = Math.max(0.2, this.energyTarget - dt * 0.55);
+    this.danceEnergy += (this.energyTarget - this.danceEnergy) * (1 - Math.exp(-dt * 24));
     this.dancePhase += dt * (4.2 + this.danceEnergy * 3.8);
 
-    // Rotate & pulse companion dance podium spotlight
-    this.danceRing.rotation.z = timeSec * 1.4;
-    this.danceSpotRing.scale.setScalar(0.92 + Math.sin(this.dancePhase * 2) * 0.1 * this.danceEnergy);
+    const accent = this.stagePulse.advance(dt, 0.065, 0.32);
+    const sway = Math.sin(this.dancePhase) * this.danceEnergy;
+    const lift = 0.035 * accent + 0.012 * sway;
+    this.podium.material.emissiveIntensity = 0.4 + 0.65 * accent + 0.1 * sway;
+    this.podium.scale.set(1 + lift, 1, 1 + lift);
+    this.danceRing.rotation.z = this.dancePhase * 0.24;
+    this.danceRing.scale.setScalar(1 + lift * 1.5);
+    this.danceRing.position.y = 0.36 + lift * 2;
+    this.danceSpotRing.scale.setScalar(0.92 + 0.1 * accent + 0.04 * sway);
+    this.danceSpotRing.material.opacity = 0.48 + 0.34 * accent + 0.08 * sway;
 
     // Update 3D key depressions and glow decay
     let steppedKey: PianoKey3D | null = null;
     for (const k of this.keys3D) {
-      if (k.pressTimer > 0) {
-        k.pressTimer = Math.max(0, k.pressTimer - dt);
-        const t = k.pressTimer / 0.28;
-        k.mesh.position.y = k.restY - t * 0.085;
-        k.mat.emissiveIntensity = (k.spec.isBlack ? 0.14 : 0.08) + t * 1.45;
-      } else {
-        k.mesh.position.y = k.restY;
-        k.mat.emissive.setHex(k.spec.isBlack ? 0xa855f7 : 0x0ea5e9);
-        k.mat.emissiveIntensity = k.spec.isBlack ? 0.14 : 0.08;
+      const previous = k.pulse.level;
+      const stroke = k.pulse.advance(dt, 0.05, 0.23);
+      if (previous || stroke) {
+        // Tip the front edge down while keeping the rear close to its hinge.
+        const travel = stroke * (k.spec.isBlack ? 0.055 : 0.07);
+        k.mesh.position.y = k.restY - travel;
+        k.mesh.rotation.x = travel / k.halfD;
+        k.mat.emissive.lerpColors(k.restColor, k.noteColor, stroke);
+        k.mat.emissiveIntensity = (k.spec.isBlack ? 0.14 : 0.08) + stroke * 1.45;
       }
 
       // Black keys sit on top, check them with priority if overlapping
@@ -340,11 +401,12 @@ export class MusicWorld3D {
     // Equalizer bar bounce
     for (let i = 0; i < this.eqBars.length; i++) {
       const b = this.eqBars[i];
-      b.level = Math.max(0.18 + Math.sin(timeSec * 2.5 + i) * 0.08, b.level - dt * 2.2);
-      const h = 1.6 + b.level * 5.8;
+      const idle = 0.18 + Math.sin(timeSec * 2.5 + i) * 0.08;
+      const level = idle + (1 - idle) * b.pulse.advance(dt, 0.06, 0.42);
+      const h = 1.6 + level * 5.8;
       b.mesh.scale.y = h;
       b.mesh.position.y = h * 0.5;
-      b.mat.emissiveIntensity = 0.45 + b.level * 0.9;
+      b.mat.emissiveIntensity = 0.45 + level * 0.9;
     }
   }
 

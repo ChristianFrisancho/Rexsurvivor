@@ -5,17 +5,12 @@ import {
 } from '../config/gameConfig';
 import { WORLD_UNITS_PER_METER } from '../domain/worldCoordinates';
 import { DinoAnimator3D } from '../engine3d/DinoAnimator3D';
+import { response, turnToward } from '../engine3d/locomotion';
 import { InteractionMotion, type Gesture } from '../engine3d/InteractionMotion';
 import type { DinoRig, MeshFactory } from '../engine3d/MeshFactory';
 import type { ParticlePool } from '../engine3d/ParticlePool';
 import type { PhysicsWorld } from '../engine3d/PhysicsWorld';
 import type { CarriedItem, DinoClass, DinobotState } from '../types/gameTypes';
-
-function lerpAngle(current: number, target: number, t: number): number {
-  let diff = ((target - current + Math.PI) % (Math.PI * 2)) - Math.PI;
-  if (diff < -Math.PI) diff += Math.PI * 2;
-  return current + diff * t;
-}
 
 export class DinoController3D {
   readonly id: 1 | 2;
@@ -40,6 +35,7 @@ export class DinoController3D {
   facingZ = 1;
   private yaw = 0;
   private yawVelocity = 0;
+  private strideSpeed = 0;
   isMoving = false;
 
   abilityCooldownRemaining = 0;
@@ -114,6 +110,8 @@ export class DinoController3D {
   }
 
   setWorldPosition(wx: number, wz: number): void {
+    this.strideSpeed = 0;
+    this.yawVelocity = 0;
     this.x = wx;
     this.z = wz;
     this.rig.root.position.set(wx, 0, wz);
@@ -219,16 +217,16 @@ export class DinoController3D {
     }
 
     const next = this.physics.moveDino(this.id, desiredDx, desiredDz);
+    const distance = Math.hypot(next.x - this.x, next.z - this.z);
+    this.strideSpeed = distance / Math.max(0.001, speedMeters * deltaSec);
     this.x = next.x;
     this.z = next.z;
     this.rig.root.position.set(this.x, 0, this.z);
 
     // Smooth yaw toward facing vector and track turn angular speed for banking
     const targetYaw = Math.atan2(this.facingX, this.facingZ);
-    const nextYaw = lerpAngle(this.yaw, targetYaw, 1 - Math.exp(-16 * deltaSec));
-    let deltaYaw = nextYaw - this.yaw;
-    if (deltaYaw > Math.PI) deltaYaw -= Math.PI * 2;
-    if (deltaYaw < -Math.PI) deltaYaw += Math.PI * 2;
+    const nextYaw = turnToward(this.yaw, targetYaw, deltaSec);
+    const deltaYaw = nextYaw - this.yaw;
     this.yawVelocity = deltaSec > 0.0005 ? deltaYaw / deltaSec : 0;
     this.yaw = nextYaw;
     this.rig.root.rotation.y = this.yaw;
@@ -246,7 +244,7 @@ export class DinoController3D {
     ringMat.color.setHex(
       isHighlighted ? (this.id === 1 ? 0xfacc15 : 0x38bdf8) : 0x64748b,
     );
-    ringMat.opacity = isHighlighted ? 0.92 : 0.4;
+    ringMat.opacity += ((isHighlighted ? 0.92 : 0.4) - ringMat.opacity) * response(14, deltaSec);
 
     if (hatCooldownRatio > 0.02 && this.hasHat) {
       this.rig.cooldownRingMesh.visible = true;
@@ -264,7 +262,7 @@ export class DinoController3D {
       deltaSec,
       timeSec,
       dinoClass: this.dinoClass,
-      isMoving: this.isMoving,
+      strideSpeed: this.strideSpeed,
       isBursting: this.burstTimer > 0 || this.boostTimer > 0,
       isCharging: this.isCharging,
       isCarrying: this.carriedItem !== null,
@@ -294,6 +292,8 @@ export class DinoController3D {
         );
       },
     });
+    this.strideSpeed = 0;
+    this.yawVelocity = 0;
     if (this.carriedMesh) {
       this.interaction.positionItem(this.carriedMesh, this.rig.carryAnchor);
       const snowflake = this.carriedMesh.userData?.snowflakeGroup as

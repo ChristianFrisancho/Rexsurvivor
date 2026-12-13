@@ -33,12 +33,14 @@ export class StationMotion {
   update(dt: number, preview?: Object3D): boolean {
     if (this.pulse > 0) {
       this.pulse = Math.max(0, this.pulse - dt / 0.36);
-      const pop = Math.sin((1 - this.pulse) * Math.PI * 2) * this.pulse;
+      const t = 1 - this.pulse;
+      const pop = Math.sin(MathUtils.smoothstep(t, 0, 1) * Math.PI * 2) * this.pulse;
       if (this.type === 'LASER_CORE' && this.part) {
         this.part.scale.setScalar(1 + pop * 0.42);
       } else if (this.type === 'ASSEMBLY' || this.type === 'COMAL') {
         if (preview) {
-          preview.position.y = Math.max(0, pop) * 0.32;
+          const lift = Math.sin(Math.PI * t);
+          preview.position.y = lift * lift * (this.type === 'COMAL' ? 0.26 : 0.16);
           preview.rotation.z = pop * (this.type === 'COMAL' ? 0.55 : 0.18);
         }
       } else if (this.type !== 'CHOP_BOARD') {

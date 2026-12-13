@@ -477,12 +477,18 @@ export class KitchenManager3D {
     }
 
     for (const g of this.groundItems) {
-      const y = 0.28 + Math.sin(timeSec * 4.0 + g.wx) * 0.08;
+      const phase = timeSec * 3.2 + g.wx + g.wz * 0.7;
+      const y = 0.28 + Math.sin(phase) * 0.08;
       g.mesh.position.set(g.wx, y, g.wz);
+      g.mesh.rotation.z = Math.cos(phase) * 0.055;
       if (g.dropOrigin) {
         g.dropProgress = Math.min(1, g.dropProgress + deltaSec / 0.32);
-        g.mesh.position.lerp(g.dropOrigin, 1 - g.dropProgress);
-        g.mesh.position.y += Math.sin(Math.PI * g.dropProgress) * 0.48;
+        const t = g.dropProgress;
+        const travel = t * t * (3 - 2 * t);
+        g.mesh.position.lerp(g.dropOrigin, 1 - travel);
+        const arc = Math.sin(Math.PI * t) ** 2;
+        g.mesh.position.y += arc * 0.48;
+        g.mesh.rotation.z = g.mesh.rotation.z * travel + arc * (1 - 2 * t) * 0.72;
         if (g.dropProgress === 1) g.dropOrigin = undefined;
       }
       g.mesh.rotation.y += deltaSec * (g.item.type === 'CRYO_S3_CUBE' ? 1.9 : 1.4);

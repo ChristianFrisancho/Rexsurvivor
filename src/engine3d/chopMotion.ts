@@ -13,13 +13,13 @@ export function chopStroke(type: IngredientType) {
 export function sampleChop(type: IngredientType, progress: number) {
   const stroke = chopStroke(type);
   const t = Math.min(1, Math.max(0, progress));
-  const lift = Math.sin(Math.PI * Math.min(1, t / 0.56)) * stroke.lift;
+  const lift = Math.sin(Math.PI * Math.min(1, t / 0.56)) ** 2 * stroke.lift;
   const impact = Math.sin(Math.PI * Math.max(0, (t - 0.4) / 0.6)) ** 2 * stroke.force;
   const swing = impact - lift;
   return {
     impact,
     swing,
     support: swing * stroke.brace,
-    sweep: Math.sin(2 * Math.PI * t) * stroke.sway,
+    sweep: Math.sin(2 * Math.PI * t) * Math.sin(Math.PI * t) * stroke.sway,
   };
 }

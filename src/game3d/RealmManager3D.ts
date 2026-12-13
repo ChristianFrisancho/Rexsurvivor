@@ -1,4 +1,11 @@
 import * as THREE from 'three';
+import { response } from '../engine3d/locomotion';
+import { oval, softBox, teardrop } from '../engine3d/organicGeometry';
+import { ARENAS, buildArena, floorRing, solidBlock } from '../engine3d/realmTerrain';
+import {
+  FROST_CELL_SIZE, FROST_ORIGIN_X, FROST_ORIGIN_Z, FROST_HALF_SIZE, FROST_HEIGHT,
+  frostTarget, nextCubePosition, occupiedByDino,
+} from '../engine3d/frostBoard';
 import {
   activateHarmonicCrystal,
   createInitialCrystalCavernState,
@@ -53,13 +60,15 @@ interface OverworldPortal {
   crownGem: THREE.Mesh;
 }
 
-const MAGMA_CENTER = { x: 220, z: 0 };
+const MAGMA_CENTER = { x: ARENAS.magma.center, z: 0 };
 const SUN_CENTER = { x: 360, z: 0 };
-const CRYSTAL_CENTER = { x: 500, z: 0 };
+const CRYSTAL_CENTER = { x: ARENAS.crystal.center, z: 0 };
 
-const FROST_CELL_SIZE = 2.4;
-const FROST_ORIGIN_X = CRYSTAL_CENTER.x - ((FROST_GRID_COLS - 1) * FROST_CELL_SIZE) / 2;
-const FROST_ORIGIN_Z = -11.5 - ((FROST_GRID_ROWS - 1) * FROST_CELL_SIZE) / 2;
+const ORB_A_COLOR = 0xffb545;
+const ORB_B_COLOR = 0x6dcfff;
+const SWITCH_COLOR = 0xe79bff;
+const PAD_RADIUS = 1.95;
+const SWITCH_RADIUS = 1.9;
 
 export class RealmManager3D {
   private readonly factory: MeshFactory;
@@ -95,7 +104,7 @@ export class RealmManager3D {
   private magmaSwitchMat!: THREE.MeshStandardMaterial;
   private magmaChuteGateMesh!: THREE.Mesh;
   private magmaChuteGateOpen = false;
-  private magmaReturnPos = { x: MAGMA_CENTER.x, z: 14.5 };
+  private magmaReturnPos = { x: MAGMA_CENTER.x - 9, z: 14 };
 
   // Sun Temple refs
   private sunPillars: { wx: number; wz: number; rotator: THREE.Group; beam: THREE.Mesh }[] = [];
@@ -116,8 +125,10 @@ export class RealmManager3D {
   private crystalNodes: { idx: number; wx: number; wz: number; mesh: THREE.Mesh; colorHex: number }[] = [];
   private crystalIceWallMesh!: THREE.Mesh;
   private frostCubeMeshes: [THREE.Mesh, THREE.Mesh] = [new THREE.Mesh(), new THREE.Mesh()];
-  private frostResetPos = { x: CRYSTAL_CENTER.x - 9.5, z: -5.2 };
-  private crystalReturnPos = { x: CRYSTAL_CENTER.x, z: 15.0 };
+  private frostPlayers: readonly DinoController3D[] = [];
+  private frostRewardRecipient?: DinoController3D;
+  private frostResetPos = { x: CRYSTAL_CENTER.x - 11, z: -4.5 };
+  private crystalReturnPos = { x: CRYSTAL_CENTER.x - 10, z: 15 };
 
   constructor(
     scene: THREE.Scene,
@@ -244,6 +255,8 @@ export class RealmManager3D {
       },
     ];
 
+    const pillarGeometry = softBox(0.68, 3.6, 0.68, 0.14);
+    const lintelGeometry = softBox(4.2, 0.62, 0.85, 0.16);
     const archMat = this.assets.getPbrMaterial('portal_arch', {
       key: 'sandstone',
       color: 0x475569,
@@ -263,7 +276,7 @@ export class RealmManager3D {
       plinth.receiveShadow = true;
 
       for (const side of [-1, 1] as const) {
-        const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.68, 3.6, 0.68), archMat);
+        const pillar = new THREE.Mesh(pillarGeometry, archMat);
         pillar.position.set(side * 1.65, 1.8, 0);
         pillar.castShadow = true;
         g.add(pillar);
@@ -271,7 +284,7 @@ export class RealmManager3D {
         const pz = d.wz - Math.sin(d.rotY) * side * 1.65;
         this.physics.addStaticBox(px, pz, 0.4, 0.4, 3.8);
       }
-      const lintel = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.62, 0.85), archMat);
+      const lintel = new THREE.Mesh(lintelGeometry, archMat);
       lintel.position.y = 3.72;
       lintel.castShadow = true;
 
@@ -293,7 +306,7 @@ export class RealmManager3D {
       innerDisc.position.y = 1.95;
 
       const crownGem = new THREE.Mesh(
-        new THREE.OctahedronGeometry(0.45, 0),
+        oval(0.78, 1.02, 0.78),
         new THREE.MeshStandardMaterial({
           color: 0x4ade80,
           emissive: 0x22c55e,
@@ -331,12 +344,12 @@ export class RealmManager3D {
     const pad = new THREE.Mesh(new THREE.CylinderGeometry(1.9, 2.1, 0.2, 14), stone);
     pad.position.y = 0.1;
     for (const s of [-1, 1] as const) {
-      const p = new THREE.Mesh(new THREE.BoxGeometry(0.55, 3.0, 0.55), stone);
+      const p = new THREE.Mesh(softBox(0.55, 3, 0.55, 0.12), stone);
       p.position.set(s * 1.35, 1.5, 0);
       g.add(p);
-      this.physics.addStaticBox(wx + s * 1.35, wz, 0.34, 0.34, 3.2);
+      this.physics.addStaticBox(wx + s * 1.35, wz, 0.275, 0.275, 3);
     }
-    const top = new THREE.Mesh(new THREE.BoxGeometry(3.5, 0.5, 0.7), stone);
+    const top = new THREE.Mesh(softBox(3.5, 0.5, 0.7, 0.14), stone);
     top.position.y = 3.1;
     const disc = new THREE.Mesh(
       new THREE.CircleGeometry(1.05, 20),
@@ -360,7 +373,6 @@ export class RealmManager3D {
 
   private buildMagmaSanctuary(): void {
     const cx = MAGMA_CENTER.x;
-    this.buildRealmBorderWalls(cx);
 
     const floorMat = this.assets.getPbrMaterial('magma_arena_floor', {
       key: 'volcanic',
@@ -375,7 +387,7 @@ export class RealmManager3D {
       key: 'lava',
       color: 0xf97316,
       emissive: 0xea580c,
-      emissiveIntensity: 1.15,
+      emissiveIntensity: 0.48,
       hasAlbedo: true,
       hasNormal: true,
       repeatX: 12,
@@ -388,101 +400,86 @@ export class RealmManager3D {
       hasNormal: true,
     });
 
-    const lavaSea = new THREE.Mesh(new THREE.PlaneGeometry(66, 66), lavaMat);
-    lavaSea.rotation.x = -Math.PI / 2;
-    lavaSea.position.set(cx, -0.45, -2);
-    this.magmaGroup.add(lavaSea);
-
-    const southIsland = new THREE.Mesh(new THREE.BoxGeometry(24, 0.6, 16), floorMat);
-    southIsland.position.set(cx, -0.3, 8);
-    southIsland.receiveShadow = true;
-    const northIsland = new THREE.Mesh(new THREE.BoxGeometry(24, 0.6, 16), floorMat);
-    northIsland.position.set(cx, -0.3, -12);
-    northIsland.receiveShadow = true;
-    const bridge = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.56, 6.0), stoneMat);
-    bridge.position.set(cx, -0.28, -2);
-    bridge.receiveShadow = true;
-    this.magmaGroup.add(southIsland, northIsland, bridge);
-
-    // Chasm barriers flanking bridge sides
-    this.physics.addStaticBox(cx - 7.5, -2, 4.8, 2.0, 3);
-    this.physics.addStaticBox(cx + 7.5, -2, 4.8, 2.0, 3);
+    floorMat.color.setHex(0xd4becb);
+    stoneMat.color.setHex(0xb79993);
+    buildArena('magma', this.magmaGroup, this.physics, floorMat, stoneMat, lavaMat);
 
     // Stage 1 Central Barrier blocking bridge until all 3 braziers are lit
-    this.magmaBarrierMesh = new THREE.Mesh(
-      new THREE.BoxGeometry(5.2, 2.4, 0.45),
-      new THREE.MeshBasicMaterial({ color: 0xf97316, transparent: true, opacity: 0.68 }),
+    this.magmaBarrierMesh = solidBlock(
+      this.magmaGroup, this.physics,
+      new THREE.MeshBasicMaterial({ color: 0xff7136, transparent: true, opacity: 0.58 }),
+      cx, ARENAS.magma.gapEnd, ARENAS.magma.bridge, 2.4, 0.6, 'magma_stage1_barrier',
     );
-    this.magmaBarrierMesh.position.set(cx, 1.2, 0);
-    this.magmaGroup.add(this.magmaBarrierMesh);
-    this.physics.addRemovableStaticBox('magma_stage1_barrier', cx, 0, 2.6, 0.4, 3);
 
     // Forge Ember Cauldron
-    const forge = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.35, 0.9, 12), stoneMat);
+    const forge = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.35, 0.9, 32), stoneMat);
     forge.position.set(this.magmaForgePos.x, 0.45, this.magmaForgePos.z);
     forge.castShadow = true;
-    const molten = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 0.85, 0.12, 12), lavaMat);
+    const molten = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 0.85, 0.12, 32), lavaMat);
     molten.position.set(this.magmaForgePos.x, 0.9, this.magmaForgePos.z);
     this.magmaGroup.add(forge, molten);
-    this.physics.addStaticCylinder(this.magmaForgePos.x, this.magmaForgePos.z, 1.32, 2.2);
+    this.physics.addStaticCylinder(this.magmaForgePos.x, this.magmaForgePos.z, 1.35, 0.96);
+    floorRing(this.magmaGroup, cx, this.magmaForgePos.z, 1.05, 0xffbf63, 0.91);
 
     // 3 Tall Obsidian Braziers
+    const flameGeometry = teardrop(0.42, 1.15);
     const bSpots: [number, number][] = [
       [cx - 6.5, 5.5],
       [cx, 3.0],
       [cx + 6.5, 5.5],
     ];
     for (const [bx, bz] of bSpots) {
-      const ped = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.8, 1.35, 8), stoneMat);
+      const ped = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.8, 1.35, 16), stoneMat);
       ped.position.set(bx, 0.68, bz);
       ped.castShadow = true;
       const flame = new THREE.Mesh(
-        new THREE.ConeGeometry(0.5, 1.15, 8),
+        flameGeometry,
         new THREE.MeshBasicMaterial({ color: 0xf97316 }),
       );
       flame.position.set(bx, 1.85, bz);
       flame.visible = false;
       this.magmaGroup.add(ped, flame);
-      this.physics.addStaticCylinder(bx, bz, 0.82, 2.4);
+      floorRing(this.magmaGroup, bx, bz, 0.63, 0xffbd64, 1.36);
+      this.physics.addStaticCylinder(bx, bz, 0.8, 1.36);
       this.magmaBraziers.push({ wx: bx, wz: bz, flame });
     }
 
     // Stage 2 Twin Pads + Counterweight Switch + Orb B Chute Gate
-    const makePad = (px: number, pz: number) => {
-      const mat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.45 });
-      const m = new THREE.Mesh(new THREE.CylinderGeometry(1.25, 1.35, 0.14, 10), mat);
+    const makePad = (px: number, pz: number, color: number, radius: number) => {
+      const mat = new THREE.MeshStandardMaterial({ color, roughness: 0.45 });
+      const m = new THREE.Mesh(new THREE.CylinderGeometry(1.25, 1.35, 0.14, 32), mat);
       m.position.set(px, 0.07, pz);
       this.magmaGroup.add(m);
+      floorRing(this.magmaGroup, px, pz, radius, color);
       return mat;
     };
-    this.magmaPadAMat = makePad(this.magmaPadA.x, this.magmaPadA.z);
-    this.magmaPadBMat = makePad(this.magmaPadB.x, this.magmaPadB.z);
+    this.magmaPadAMat = makePad(this.magmaPadA.x, this.magmaPadA.z, ORB_A_COLOR, PAD_RADIUS);
+    this.magmaPadBMat = makePad(this.magmaPadB.x, this.magmaPadB.z, ORB_B_COLOR, PAD_RADIUS);
 
-    this.magmaSwitchMat = makePad(this.magmaSwitchPos.x, this.magmaSwitchPos.z);
+    this.magmaSwitchMat = makePad(this.magmaSwitchPos.x, this.magmaSwitchPos.z, SWITCH_COLOR, SWITCH_RADIUS);
     // Stone divider flanking Orb B's southeast alcove so only the Counterweight Gate opens the path
-    const magmaDivider = new THREE.Mesh(new THREE.BoxGeometry(0.65, 2.1, 6.5), stoneMat);
-    magmaDivider.position.set(cx + 3.2, 1.05, -7.25);
-    magmaDivider.castShadow = true;
-    this.magmaGroup.add(magmaDivider);
-    this.physics.addStaticBox(cx + 3.2, -7.25, 0.35, 3.25, 2.5);
-
-    this.magmaChuteGateMesh = new THREE.Mesh(
-      new THREE.BoxGeometry(8.6, 2.0, 0.4),
-      new THREE.MeshStandardMaterial({ color: 0x991b1b, metalness: 0.6, roughness: 0.3 }),
+    const dividerX = cx + ARENAS.magma.bridge / 2;
+    const gateZ = -10.5;
+    const gateWidth = ARENAS.magma.halfWidth - ARENAS.magma.bridge / 2 - 0.7;
+    solidBlock(this.magmaGroup, this.physics, stoneMat, dividerX + 0.35,
+      (ARENAS.magma.gapStart + gateZ) / 2, 0.7, 2.1, ARENAS.magma.gapStart - gateZ);
+    this.magmaChuteGateMesh = solidBlock(
+      this.magmaGroup, this.physics,
+      new THREE.MeshStandardMaterial({ color: 0xa64785, metalness: 0.32, roughness: 0.42 }),
+      dividerX + 0.7 + gateWidth / 2, gateZ, gateWidth, 2, 0.6, 'magma_chute_gate',
     );
-    this.magmaChuteGateMesh.position.set(cx + 7.9, 1.0, -10.5);
-    this.magmaGroup.add(this.magmaChuteGateMesh);
-    this.physics.addRemovableStaticBox('magma_chute_gate', cx + 7.9, -10.5, 4.4, 0.35, 2.5);
 
-    this.magmaOrbAMesh = this.factory.createBoulderMesh(0.85);
-    this.magmaOrbAMesh.position.set(cx - 4.8, 0.85, -8.5);
-    this.magmaGroup.add(this.magmaOrbAMesh);
-    this.physics.createNamedDynamicBoulder('magma_orb_a', cx - 4.8, -8.5, 0.85);
-
-    this.magmaOrbBMesh = this.factory.createBoulderMesh(0.85);
-    this.magmaOrbBMesh.position.set(cx + 6.5, 0.85, -7.2);
-    this.magmaGroup.add(this.magmaOrbBMesh);
-    this.physics.createNamedDynamicBoulder('magma_orb_b', cx + 6.5, -7.2, 0.85);
+    const sphere = new THREE.SphereGeometry(0.85, 24, 16);
+    const makeOrb = (id: string, x: number, z: number, color: number) => {
+      const orb = new THREE.Mesh(sphere, new THREE.MeshStandardMaterial({ color, roughness: 0.42 }));
+      orb.castShadow = true;
+      orb.position.set(x, 0.85, z);
+      this.magmaGroup.add(orb);
+      this.physics.createNamedDynamicBoulder(id, x, z, 0.85);
+      return orb;
+    };
+    this.magmaOrbAMesh = makeOrb('magma_orb_a', this.magmaPadA.x, -8.5, ORB_A_COLOR);
+    this.magmaOrbBMesh = makeOrb('magma_orb_b', this.magmaPadB.x, -7.2, ORB_B_COLOR);
 
     this.createExitPortalArch(this.magmaReturnPos.x, this.magmaReturnPos.z, 0xf97316, this.magmaGroup);
   }
@@ -529,7 +526,7 @@ export class RealmManager3D {
     }
 
     // Bridge gap until 3 sun pillars align
-    this.sunBridgeMesh = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.56, 6.0), goldMat);
+    this.sunBridgeMesh = new THREE.Mesh(softBox(5.6, 0.56, 6, 0.14), goldMat);
     this.sunBridgeMesh.position.set(cx, -2.4, -2);
     this.sunGroup.add(this.sunBridgeMesh);
     this.physics.addStaticBox(cx - 7.5, -2, 4.8, 2.0, 3);
@@ -554,7 +551,7 @@ export class RealmManager3D {
     for (let i = 0; i < 3; i++) {
       const px = cx + (i - 1) * 6.5;
       const pz = 7.2;
-      const col = new THREE.Mesh(new THREE.CylinderGeometry(0.68, 0.85, 1.8, 8), floorMat);
+      const col = new THREE.Mesh(new THREE.CylinderGeometry(0.68, 0.85, 1.8, 16), floorMat);
       col.position.set(px, 0.9, pz);
       col.castShadow = true;
 
@@ -581,7 +578,7 @@ export class RealmManager3D {
     }
 
     // Stage 2: Golden Gong + Timed Portcullis + Solar Sphere + Altar + Inner Switch
-    const gongFrame = new THREE.Mesh(new THREE.BoxGeometry(1.9, 2.2, 0.35), floorMat);
+    const gongFrame = new THREE.Mesh(softBox(1.9, 2.2, 0.35, 0.14), floorMat);
     gongFrame.position.set(this.sunGongPos.x, 1.1, this.sunGongPos.z);
     this.sunGongDisc = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.75, 0.14, 18), goldMat);
     this.sunGongDisc.rotation.x = Math.PI / 2;
@@ -600,7 +597,7 @@ export class RealmManager3D {
 
     // Solar Portcullis guarding the Solar Sphere at z = -13.5
     this.sunPortcullisMesh = new THREE.Mesh(
-      new THREE.BoxGeometry(6.8, 2.2, 0.4),
+      softBox(6.8, 2.2, 0.4, 0.14),
       new THREE.MeshStandardMaterial({ color: 0xca8a04, metalness: 0.72, roughness: 0.3 }),
     );
     this.sunPortcullisMesh.position.set(cx, 1.1, -13.5);
@@ -612,7 +609,7 @@ export class RealmManager3D {
     altar.position.set(this.sunAltarPos.x, 0.07, this.sunAltarPos.z);
 
     this.sunSwitchMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.4 });
-    const innerSw = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.14, 1.9), this.sunSwitchMat);
+    const innerSw = new THREE.Mesh(softBox(1.9, 0.14, 1.9), this.sunSwitchMat);
     innerSw.position.set(this.sunSwitchPos.x, 0.07, this.sunSwitchPos.z);
     this.sunGroup.add(altar, innerSw);
 
@@ -629,63 +626,52 @@ export class RealmManager3D {
 
   private buildCrystalCavern(): void {
     const cx = CRYSTAL_CENTER.x;
-    this.buildRealmBorderWalls(cx);
 
     const floorMat = this.assets.getPbrMaterial('crystal_arena_floor', {
       key: 'ice',
       color: 0x67e8f9,
-      roughness: 0.18,
+      roughness: 0.56,
       hasAlbedo: true,
       hasNormal: true,
       hasRoughness: true,
       repeatX: 6,
       repeatY: 4,
     });
-    const southHall = new THREE.Mesh(new THREE.BoxGeometry(24, 0.6, 15), floorMat);
-    southHall.position.set(cx, -0.3, 8.5);
-    southHall.receiveShadow = true;
-    const bridge = new THREE.Mesh(new THREE.BoxGeometry(14, 0.56, 5), floorMat);
-    bridge.position.set(cx, -0.28, 0);
-    bridge.receiveShadow = true;
-    const northHall = new THREE.Mesh(new THREE.BoxGeometry(24, 0.6, 19), floorMat);
-    northHall.position.set(cx, -0.3, -11.5);
-    northHall.receiveShadow = true;
-    this.crystalGroup.add(southHall, bridge, northHall);
-
-    // Chasm walls flanking the Crystal Cavern bridge
-    this.physics.addStaticBox(cx - 9.8, 0, 2.6, 2.4, 3.2);
-    this.physics.addStaticBox(cx + 9.8, 0, 2.6, 2.4, 3.2);
+    floorMat.color.setHex(0x98b2da);
+    const ice = new THREE.MeshStandardMaterial({ color: 0x5273ab, roughness: 0.64 });
+    const abyss = new THREE.MeshBasicMaterial({ color: 0x292450 });
+    buildArena('crystal', this.crystalGroup, this.physics, floorMat, ice, abyss);
 
     // Giant Ice Wall across z = 1.0 until harmonic melody [0, 2, 1] is played
-    this.crystalIceWallMesh = new THREE.Mesh(
-      new THREE.BoxGeometry(14.2, 3.0, 0.85),
+    this.crystalIceWallMesh = solidBlock(
+      this.crystalGroup, this.physics,
       new THREE.MeshStandardMaterial({
         color: 0x67e8f9,
         emissive: 0x0891b2,
-        emissiveIntensity: 0.6,
+        emissiveIntensity: 0.34,
         transparent: true,
         opacity: 0.72,
         roughness: 0.1,
       }),
+      cx, ARENAS.crystal.gapEnd, ARENAS.crystal.bridge, 3, 0.85, 'crystal_ice_wall',
     );
-    this.crystalIceWallMesh.position.set(cx, 1.5, 1.0);
-    this.crystalGroup.add(this.crystalIceWallMesh);
-    this.physics.addRemovableStaticBox('crystal_ice_wall', cx, 1.0, 7.2, 0.5, 3.2);
 
     // Maestro Singing Gem pulsing the melody hint [Cyan -> Gold -> Emerald]
-    const maestroPed = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 1.1, 1.0, 8), floorMat);
+    const plinth = new THREE.MeshStandardMaterial({ color: 0x343261, roughness: 0.48 });
+    const maestroPed = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 1.1, 1, 24), plinth);
     maestroPed.position.set(cx, 0.5, 5.2);
     this.crystalMaestroGem = new THREE.Mesh(
-      new THREE.OctahedronGeometry(0.65, 0),
+      oval(1.08, 1.48, 1.08),
       new THREE.MeshStandardMaterial({
         color: 0x22d3ee,
         emissive: 0x22d3ee,
-        emissiveIntensity: 1.3,
+        emissiveIntensity: 0.58,
       }),
     );
     this.crystalMaestroGem.position.set(cx, 1.8, 5.2);
     this.crystalGroup.add(maestroPed, this.crystalMaestroGem);
-    this.physics.addStaticCylinder(cx, 5.2, 1.08, 2.4);
+    this.physics.addStaticCylinder(cx, 5.2, 1.1, 2.54);
+    floorRing(this.crystalGroup, cx, 5.2, 0.9, 0xc4b5fd, 1.01);
 
     // 4 Giant Harmonic Singing Crystals
     const nodeDefs: [number, number, number, number][] = [
@@ -694,73 +680,89 @@ export class RealmManager3D {
       [2, cx + 3.2, 10.2, 0xfacc15], // 2 Gold
       [3, cx + 7.5, 8.2, 0xc084fc], // 3 Violet
     ];
+    const nodeBase = new THREE.CylinderGeometry(0.8, 0.92, 0.32, 24);
+    const singingGem = teardrop(0.72, 2.44, 12);
     for (const [idx, nx, nz, colorHex] of nodeDefs) {
+      const base = new THREE.Mesh(nodeBase, plinth);
+      base.position.set(nx, 0.16, nz);
+      this.crystalGroup.add(base);
+      floorRing(this.crystalGroup, nx, nz, 0.8, colorHex, 0.33);
       const m = new THREE.Mesh(
-        new THREE.OctahedronGeometry(0.85, 0),
+        singingGem,
         new THREE.MeshStandardMaterial({
           color: colorHex,
           emissive: colorHex,
-          emissiveIntensity: 0.85,
+          emissiveIntensity: 0.42,
           roughness: 0.14,
         }),
       );
-      m.scale.set(0.85, 1.9, 0.85);
-      m.position.set(nx, 1.45, nz);
+      m.position.set(nx, 1.54, nz);
+      m.castShadow = true;
       this.crystalGroup.add(m);
       this.physics.addStaticCylinder(nx, nz, 0.92, 2.8);
       this.crystalNodes.push({ idx, wx: nx, wz: nz, mesh: m, colorHex });
     }
 
     // Stage 2: 7x5 Glacial Ice Floor Bumpers & Resonance Goal Sockets & Frost Cubes
-    const bumperMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.65 });
+    const tile = softBox(FROST_CELL_SIZE - 0.06, 0.08, FROST_CELL_SIZE - 0.06);
+    const board = new THREE.InstancedMesh(tile, ice, FROST_GRID_COLS * FROST_GRID_ROWS);
+    const matrix = new THREE.Matrix4();
+    for (let row = 0; row < FROST_GRID_ROWS; row++) {
+      for (let col = 0; col < FROST_GRID_COLS; col++) {
+        matrix.makeTranslation(FROST_ORIGIN_X + col * FROST_CELL_SIZE, -0.02, FROST_ORIGIN_Z + row * FROST_CELL_SIZE);
+        board.setMatrixAt(row * FROST_GRID_COLS + col, matrix);
+      }
+    }
+    board.receiveShadow = true;
+    this.crystalGroup.add(board);
+    const bumperMat = new THREE.MeshStandardMaterial({ color: 0x392c69, roughness: 0.65 });
+    const bumperGeometry = softBox(1.9, 1.6, 1.9, 0.19);
     for (const b of FROST_GRID_BUMPERS) {
       const wx = FROST_ORIGIN_X + b.col * FROST_CELL_SIZE;
       const wz = FROST_ORIGIN_Z + b.row * FROST_CELL_SIZE;
-      const pillar = new THREE.Mesh(new THREE.BoxGeometry(1.9, 1.6, 1.9), bumperMat);
+      const pillar = new THREE.Mesh(bumperGeometry, bumperMat);
       pillar.position.set(wx, 0.8, wz);
       pillar.castShadow = true;
       this.crystalGroup.add(pillar);
-      this.physics.addStaticBox(wx, wz, 0.95, 0.95, 2.0);
+      this.physics.addStaticBox(wx, wz, 0.95, 0.95, 1.6);
     }
 
     for (const gPos of FROST_GRID_GOALS) {
       const gx = FROST_ORIGIN_X + gPos.col * FROST_CELL_SIZE;
       const gz = FROST_ORIGIN_Z + gPos.row * FROST_CELL_SIZE;
-      const socket = new THREE.Mesh(
-        new THREE.RingGeometry(0.62, 0.95, 4),
-        new THREE.MeshBasicMaterial({ color: 0xfacc15, side: THREE.DoubleSide }),
-      );
-      socket.rotation.x = -Math.PI / 2;
-      socket.position.set(gx, 0.04, gz);
-      this.crystalGroup.add(socket);
+      floorRing(this.crystalGroup, gx, gz, 1.12, 0xffcc4e, 0.045);
+      floorRing(this.crystalGroup, gx, gz, 0.74, 0xffcc4e, 0.045);
     }
 
     const cubeMat = new THREE.MeshStandardMaterial({
       color: 0x38bdf8,
       emissive: 0x0284c7,
-      emissiveIntensity: 0.65,
+      emissiveIntensity: 0.32,
       roughness: 0.12,
       metalness: 0.2,
     });
+    const cubeGeometry = softBox(FROST_HALF_SIZE * 2, FROST_HEIGHT - 0.02, FROST_HALF_SIZE * 2, 0.17);
     for (let i = 0; i < 2; i++) {
       const cPos = this.crystalState.cubes[i];
       const wx = FROST_ORIGIN_X + cPos.col * FROST_CELL_SIZE;
       const wz = FROST_ORIGIN_Z + cPos.row * FROST_CELL_SIZE;
-      const mesh = new THREE.Mesh(new THREE.BoxGeometry(1.75, 1.65, 1.75), cubeMat);
-      mesh.position.set(wx, 0.825, wz);
+      const mesh = new THREE.Mesh(cubeGeometry, cubeMat);
+      mesh.position.set(wx, 0.845, wz);
       mesh.castShadow = true;
       this.crystalGroup.add(mesh);
       this.frostCubeMeshes[i] = mesh;
-      this.physics.addRemovableStaticBox(`frost_cube_${i}`, wx, wz, 0.86, 0.86, 1.8);
+      this.physics.addRemovableStaticBox(`frost_cube_${i}`, wx, wz, FROST_HALF_SIZE, FROST_HALF_SIZE, FROST_HEIGHT);
     }
 
     // Reset Crystal Stand
     const resetGem = new THREE.Mesh(
-      new THREE.OctahedronGeometry(0.55, 0),
+      oval(0.9, 1.24, 0.9),
       new THREE.MeshStandardMaterial({ color: 0xf43f5e, emissive: 0xe11d48, emissiveIntensity: 0.9 }),
     );
     resetGem.position.set(this.frostResetPos.x, 1.15, this.frostResetPos.z);
-    this.crystalGroup.add(resetGem);
+    const resetPed = new THREE.Mesh(new THREE.CylinderGeometry(0.56, 0.68, 0.56, 24), plinth);
+    resetPed.position.set(this.frostResetPos.x, 0.28, this.frostResetPos.z);
+    this.crystalGroup.add(resetGem, resetPed);
     this.physics.addStaticCylinder(this.frostResetPos.x, this.frostResetPos.z, 0.68, 2.2);
 
     this.createExitPortalArch(this.crystalReturnPos.x, this.crystalReturnPos.z, 0x22d3ee, this.crystalGroup);
@@ -879,35 +881,58 @@ export class RealmManager3D {
           }
         }
       }
+      if (!this.crystalState.iceWallShattered || this.crystalState.vaultOpen) return false;
       if (Math.hypot(dino.x - this.frostResetPos.x, dino.z - this.frostResetPos.z) <= 2.9) {
-        this.crystalState = resetFrostCubes(this.crystalState);
+        const reset = resetFrostCubes(this.crystalState);
+        const targets = reset.cubes.map(frostTarget);
+        if (targets.some(({ x, z }) => occupiedByDino(x, z, this.frostPlayers))) {
+          this.callbacks.onFloatingText(dino.x, 2.2, dino.z, 'Despeja las casillas iniciales', '#fda4af');
+          return true;
+        }
+        this.crystalState = reset;
+        this.frostRewardRecipient = undefined;
+        targets.forEach(({ x, z }, i) => this.placeFrostCube(i, x, z));
         dino.gestureAt('press', this.frostResetPos.x, this.frostResetPos.z);
         audioSystem.playUiClick();
         this.callbacks.onFloatingText(this.frostResetPos.x, 2.2, this.frostResetPos.z, 'CUBOS REINICIADOS', '#fda4af');
         return true;
       }
-      for (let i = 0; i < 2; i++) {
-        const cm = this.frostCubeMeshes[i];
-        if (Math.hypot(dino.x - cm.position.x, dino.z - cm.position.z) <= 2.8) {
-          const dx = cm.position.x - dino.x;
-          const dz = cm.position.z - dino.z;
-          const dCol: -1 | 0 | 1 = Math.abs(dx) >= Math.abs(dz) ? (dx >= 0 ? 1 : -1) : 0;
-          const dRow: -1 | 0 | 1 = Math.abs(dz) > Math.abs(dx) ? (dz >= 0 ? 1 : -1) : 0;
-          const slideRes = slideFrostCube(this.crystalState, i as 0 | 1, dCol, dRow);
-          this.crystalState = slideRes.nextState;
-          if (slideRes.moved) {
-            dino.gestureAt('press', cm.position.x, cm.position.z);
-            audioSystem.playCrystalChime(1.1);
-            this.particles.emitBurst(cm.position.x, 0.9, cm.position.z, 0xa5f3fc, 10, 3.2);
-          }
-          if (slideRes.vaultJustOpened) {
-            this.onConquerCrystalCavern(dino);
-          }
-          return true;
-        }
+      if (this.frostCubesMoving()) return true;
+      const distance = (mesh: THREE.Mesh) => Math.hypot(dino.x - mesh.position.x, dino.z - mesh.position.z);
+      const i = distance(this.frostCubeMeshes[0]) <= distance(this.frostCubeMeshes[1]) ? 0 : 1;
+      const cm = this.frostCubeMeshes[i];
+      if (distance(cm) > 2.8) return false;
+      const dx = cm.position.x - dino.x;
+      const dz = cm.position.z - dino.z;
+      const horizontal = Math.abs(dx) >= Math.abs(dz);
+      const slide = slideFrostCube(this.crystalState, i,
+        horizontal ? (dx >= 0 ? 1 : -1) : 0, horizontal ? 0 : (dz >= 0 ? 1 : -1));
+      if (slide.moved) {
+        // Only publish completion once the visible cube and its collider arrive.
+        this.crystalState = { ...this.crystalState, cubes: slide.nextState.cubes };
+        if (slide.vaultJustOpened) this.frostRewardRecipient = dino;
+        dino.gestureAt('press', cm.position.x, cm.position.z);
+        audioSystem.playCrystalChime(1.1);
+        this.particles.emitBurst(cm.position.x, 0.9, cm.position.z, 0xa5f3fc, 10, 3.2);
       }
+      return true;
     }
     return false;
+  }
+
+  private frostCubesMoving(): boolean {
+    return this.frostCubeMeshes.some(({ position }, i) => {
+      const target = frostTarget(this.crystalState.cubes[i]);
+      return position.x !== target.x || position.z !== target.z;
+    });
+  }
+
+  private placeFrostCube(index: number, x: number, z: number): void {
+    const position = this.frostCubeMeshes[index].position;
+    if (position.x === x && position.z === z) return;
+    position.x = x;
+    position.z = z;
+    this.physics.moveRemovableStaticBox(`frost_cube_${index}`, x, z, FROST_HEIGHT);
   }
 
   onFlameUsedInRealm(dino: DinoController3D): void {
@@ -939,14 +964,29 @@ export class RealmManager3D {
   }
 
   update(deltaSec: number, timeSec: number, dinos: DinoController3D[]): void {
-    // Animate Overworld portals
-    for (const p of this.portals) {
-      p.vortexMesh.rotation.z += deltaSec * 1.4;
-      p.crownGem.visible = this.getConqueredMap()[p.realm];
-      p.crownGem.rotation.y += deltaSec * 2.2;
+    if (this.activeRealm === 'OVERWORLD') {
+      const conquered = this.getConqueredMap();
+      for (let i = 0; i < this.portals.length; i++) {
+        const p = this.portals[i];
+        const pulse = Math.sin(timeSec * 2.4 + i * 2);
+        p.vortexMesh.rotation.z += deltaSec * 1.4;
+        p.vortexMesh.scale.setScalar(1 + pulse * 0.035);
+        p.crownGem.visible = conquered[p.realm];
+        p.crownGem.rotation.y += deltaSec * 2.2;
+        p.crownGem.position.y = 4.6 + pulse * 0.09;
+      }
+      return;
     }
 
     if (this.activeRealm === 'MAGMA_SANCTUARY') {
+      for (const { flame, wx } of this.magmaBraziers) {
+        if (!flame.visible) continue;
+        const flicker = 0.1 * Math.sin(timeSec * 8 + wx) + 0.05 * Math.sin(timeSec * 13 + wx);
+        const width = 1 - flicker * 0.5;
+        flame.scale.set(width, 1 + flicker, width);
+        flame.position.y = 1.85 + 0.575 * flicker;
+        flame.rotation.z = 0.12 * Math.sin(timeSec * 5 + wx);
+      }
       const orbA = this.physics.getNamedBoulderTransform('magma_orb_a');
       const orbB = this.physics.getNamedBoulderTransform('magma_orb_b');
       if (orbA) {
@@ -966,34 +1006,38 @@ export class RealmManager3D {
         ] as const) {
           if (!tr) continue;
           const dist = Math.hypot(tr.x - d.x, tr.z - d.z);
-          if ((d.isCharging && dist <= 2.6) || (d.isMoving && dist <= 1.65)) {
-            const nx = (tr.x - d.x) / Math.max(0.01, dist);
-            const nz = (tr.z - d.z) / Math.max(0.01, dist);
-            this.physics.shoveNamedBoulder(id, nx, nz, d.isCharging ? 185 : 44);
-          }
+          if (!d.isMoving || dist > 1.55 || dist < 0.01) continue;
+          const nx = (tr.x - d.x) / dist;
+          const nz = (tr.z - d.z) / dist;
+          if (nx * d.facingX + nz * d.facingZ < 0.45) continue;
+          this.physics.pushMagmaOrb(id, nx, nz, d.isCharging, deltaSec);
         }
       }
 
       const swHeld = dinos.some(
-        (d) => Math.hypot(d.x - this.magmaSwitchPos.x, d.z - this.magmaSwitchPos.z) <= 1.9,
+        (d) => Math.hypot(d.x - this.magmaSwitchPos.x, d.z - this.magmaSwitchPos.z) <= SWITCH_RADIUS,
       );
       if (swHeld && !this.magmaChuteGateOpen) {
         this.magmaChuteGateOpen = true;
-        this.physics.removeStaticCollider('magma_chute_gate');
         audioSystem.playPuzzleUnlock();
         this.callbacks.onFloatingText(this.magmaSwitchPos.x, 2.4, this.magmaSwitchPos.z, '¡COMPUERTA ABIERTA!', '#4ade80');
       }
-      if (this.magmaChuteGateOpen) {
-        this.magmaChuteGateMesh.position.y = THREE.MathUtils.lerp(this.magmaChuteGateMesh.position.y, -1.5, deltaSec * 5);
+      if (this.magmaChuteGateOpen && this.magmaChuteGateMesh.visible) {
+        const gate = this.magmaChuteGateMesh;
+        gate.position.y = THREE.MathUtils.lerp(gate.position.y, -1.5, response(5, deltaSec));
+        if (gate.position.y <= -1) {
+          gate.visible = false;
+          this.physics.removeStaticCollider('magma_chute_gate');
+        }
       }
-      this.magmaSwitchMat.color.setHex(swHeld || this.magmaChuteGateOpen ? 0x4ade80 : 0x64748b);
+      this.magmaSwitchMat.color.setHex(this.magmaChuteGateOpen ? 0x4ade80 : SWITCH_COLOR);
 
       const onA =
-        !!orbA && Math.hypot(orbA.x - this.magmaPadA.x, orbA.z - this.magmaPadA.z) <= 1.95;
+        !!orbA && Math.hypot(orbA.x - this.magmaPadA.x, orbA.z - this.magmaPadA.z) <= PAD_RADIUS;
       const onB =
-        !!orbB && Math.hypot(orbB.x - this.magmaPadB.x, orbB.z - this.magmaPadB.z) <= 1.95;
-      this.magmaPadAMat.color.setHex(onA ? 0x4ade80 : 0x64748b);
-      this.magmaPadBMat.color.setHex(onB ? 0x4ade80 : 0x64748b);
+        !!orbB && Math.hypot(orbB.x - this.magmaPadB.x, orbB.z - this.magmaPadB.z) <= PAD_RADIUS;
+      this.magmaPadAMat.color.setHex(onA ? 0x4ade80 : ORB_A_COLOR);
+      this.magmaPadBMat.color.setHex(onB ? 0x4ade80 : ORB_B_COLOR);
 
       const eval2 = evaluateMagmaStage2(this.magmaState, onA, onB, swHeld);
       this.magmaState = eval2.nextState;
@@ -1015,14 +1059,14 @@ export class RealmManager3D {
     }
 
     if (this.activeRealm === 'SUN_TEMPLE') {
+      const turn = response(14, deltaSec);
       for (const [i, pillar] of this.sunPillars.entries()) {
         const target = this.sunState.pillarAngles[i] * Math.PI / 2;
         const diff = target - pillar.rotator.rotation.y;
-        pillar.rotator.rotation.y += Math.atan2(Math.sin(diff), Math.cos(diff)) *
-          (1 - Math.exp(-14 * deltaSec));
+        pillar.rotator.rotation.y += Math.atan2(Math.sin(diff), Math.cos(diff)) * turn;
       }
       if (this.sunState.bridgeExtended) {
-        this.sunBridgeMesh.position.y = THREE.MathUtils.lerp(this.sunBridgeMesh.position.y, -0.28, deltaSec * 5);
+        this.sunBridgeMesh.position.y = THREE.MathUtils.lerp(this.sunBridgeMesh.position.y, -0.28, response(5, deltaSec));
       }
 
       const sphereT = this.physics.getNamedBoulderTransform('sun_sphere');
@@ -1063,7 +1107,7 @@ export class RealmManager3D {
       this.sunPortcullisMesh.position.y = THREE.MathUtils.lerp(
         this.sunPortcullisMesh.position.y,
         this.sunPortcullisOpen ? 3.5 : 1.1,
-        deltaSec * 8,
+        response(8, deltaSec),
       );
 
       if (tickRes.vaultJustOpened) {
@@ -1092,20 +1136,17 @@ export class RealmManager3D {
       mat.color.setHex(hintColor);
       mat.emissive.setHex(hintColor);
       this.crystalMaestroGem.rotation.y += deltaSec * 1.8;
+      this.crystalMaestroGem.position.y = 1.8 + 0.09 * Math.sin(timeSec * 2.8);
 
-      // Smoothly glide Frost Cubes to their grid target coordinates & sync solid colliders
+      this.frostPlayers = dinos;
       for (let i = 0; i < 2; i++) {
-        const gp = this.crystalState.cubes[i];
-        const tx = FROST_ORIGIN_X + gp.col * FROST_CELL_SIZE;
-        const tz = FROST_ORIGIN_Z + gp.row * FROST_CELL_SIZE;
-        const mesh = this.frostCubeMeshes[i];
-        const nx = THREE.MathUtils.lerp(mesh.position.x, tx, Math.min(1, deltaSec * 10));
-        const nz = THREE.MathUtils.lerp(mesh.position.z, tz, Math.min(1, deltaSec * 10));
-        if (Math.hypot(nx - mesh.position.x, nz - mesh.position.z) > 0.002) {
-          mesh.position.x = nx;
-          mesh.position.z = nz;
-          this.physics.moveRemovableStaticBox(`frost_cube_${i}`, nx, nz, 1.8);
-        }
+        const { x, z } = nextCubePosition(this.frostCubeMeshes[i].position, this.crystalState.cubes[i], deltaSec, dinos);
+        this.placeFrostCube(i, x, z);
+      }
+      if (this.frostRewardRecipient && !this.frostCubesMoving()) {
+        this.crystalState = { ...this.crystalState, vaultOpen: true, conquered: true };
+        this.onConquerCrystalCavern(this.frostRewardRecipient);
+        this.frostRewardRecipient = undefined;
       }
     }
   }

@@ -5,6 +5,9 @@ import {
 } from '../domain/worldCoordinates';
 import { clampToPlayableValley } from '../domain/worldShape';
 import type { MeshFactory, PterodactylRig } from '../engine3d/MeshFactory';
+import { FlightMotion } from '../engine3d/creatureMotion';
+import { teardrop } from '../engine3d/organicGeometry';
+import { response, turnToward } from '../engine3d/locomotion';
 import type { ParticlePool } from '../engine3d/ParticlePool';
 import { audioSystem } from '../systems/AudioSystem';
 import type { CarriedItem, OffscreenAlert } from '../types/gameTypes';
@@ -54,7 +57,7 @@ interface ActivePtero3D {
   swoopTimer: number;
   escapeX: number;
   escapeZ: number;
-  flapPhase: number;
+  flight: FlightMotion;
 }
 
 export class HazardsManager3D {
@@ -232,7 +235,7 @@ export class HazardsManager3D {
     const outerTongues: THREE.Mesh[] = [];
     for (let i = 0; i < 3; i++) {
       const a = (i / 3) * Math.PI * 2;
-      const tongue = new THREE.Mesh(new THREE.ConeGeometry(0.38, 1.25, 7), this.fireOuterMat);
+      const tongue = new THREE.Mesh(teardrop(0.38, 1.25), this.fireOuterMat);
       tongue.position.set(Math.cos(a) * 0.22, 0.62, Math.sin(a) * 0.22);
       tongue.rotation.z = -Math.cos(a) * 0.14;
       tongue.rotation.x = Math.sin(a) * 0.14;
@@ -240,7 +243,7 @@ export class HazardsManager3D {
       outerTongues.push(tongue);
     }
 
-    const innerCore = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.92, 7), this.fireInnerMat);
+    const innerCore = new THREE.Mesh(teardrop(0.28, 0.92), this.fireInnerMat);
     innerCore.position.y = 0.52;
     fireGroup.add(innerCore);
 
@@ -364,11 +367,17 @@ export class HazardsManager3D {
       f.spreadTimer += deltaSec;
       f.particleTimer -= deltaSec;
 
+      const phase = timeSec * 9 + f.wx * 1.7 + f.wz;
       f.outerTongues.forEach((t, ti) => {
-        t.scale.y = 0.85 + Math.sin(timeSec * 14 + i * 1.7 + ti * 2.1) * 0.28;
-        t.rotation.y += deltaSec * (ti % 2 === 0 ? 2.2 : -2.0);
+        const wave = phase + ti * 2.1;
+        const height = 0.94 + Math.sin(wave) * 0.18 + Math.sin(wave * 1.7) * 0.06;
+        const width = 1 / Math.sqrt(height);
+        t.scale.set(width, height, width);
+        t.position.y = 0.625 * height;
+        t.rotation.z = -t.position.x * 0.65 + Math.sin(wave * 0.68) * 0.15;
       });
-      f.innerCore.scale.y = 0.9 + Math.cos(timeSec * 19 + i) * 0.22;
+      f.innerCore.scale.y = 0.98 + Math.cos(phase * 1.3) * 0.15;
+      f.innerCore.position.y = 0.06 + 0.46 * f.innerCore.scale.y;
 
       if (f.particleTimer <= 0) {
         f.particleTimer = 0.22;
@@ -432,18 +441,7 @@ export class HazardsManager3D {
 
     for (let i = this.pterodactyls.length - 1; i >= 0; i--) {
       const p = this.pterodactyls[i];
-      p.flapPhase += deltaSec * 14;
-      const flap = Math.sin(p.flapPhase) * 0.52;
-      const tipFlap = Math.sin(p.flapPhase - 0.55) * 0.45;
-      p.rig.wingL.rotation.z = flap;
-      p.rig.wingR.rotation.z = -flap;
-      if (p.rig.outerWingL && p.rig.outerWingR) {
-        p.rig.outerWingL.rotation.z = tipFlap;
-        p.rig.outerWingR.rotation.z = -tipFlap;
-      }
-      if (p.rig.jawGroup) {
-        p.rig.jawGroup.rotation.x = p.state === 'SWOOPING' ? 0.52 : 0.08;
-      }
+      p.flight.update(p.rig, deltaSec, p.state === 'SWOOPING');
 
       if (p.state === 'APPROACHING') {
         if (!p.target) {
@@ -453,7 +451,7 @@ export class HazardsManager3D {
           p.state = 'ESCAPING';
         } else {
           const dist = Math.hypot(p.target.wx - p.wx, p.target.wz - p.wz);
-          p.wy = THREE.MathUtils.lerp(p.wy, 3.3, deltaSec * 4);
+          p.wy = THREE.MathUtils.lerp(p.wy, 3.3, response(4, deltaSec));
           if (dist <= 1.4) {
             p.state = 'SWOOPING';
             p.swoopTimer = 0.35;
@@ -464,7 +462,7 @@ export class HazardsManager3D {
         }
       } else if (p.state === 'SWOOPING') {
         p.swoopTimer -= deltaSec;
-        p.wy = THREE.MathUtils.lerp(p.wy, 1.35, deltaSec * 12);
+        p.wy = THREE.MathUtils.lerp(p.wy, 1.35, response(12, deltaSec));
         if (p.swoopTimer <= 0) {
           if (p.target) {
             const stolen = kitchen.stealLootAtTarget(p.target);
@@ -481,7 +479,7 @@ export class HazardsManager3D {
           p.state = 'ESCAPING';
         }
       } else {
-        p.wy = THREE.MathUtils.lerp(p.wy, 4.2, deltaSec * 4);
+        p.wy = THREE.MathUtils.lerp(p.wy, 4.2, response(4, deltaSec));
         const spd = p.state === 'FLEEING' ? fleeSpeed : normalSpeed;
         this.movePteroToward(p, p.escapeX, p.escapeZ, spd, deltaSec);
         if (Math.abs(p.wx) > 62 || Math.abs(p.wz) > 48) {
@@ -511,7 +509,7 @@ export class HazardsManager3D {
     if (len > 0.05) {
       p.wx += (dx / len) * speed * dt;
       p.wz += (dz / len) * speed * dt;
-      p.rig.root.rotation.y = Math.atan2(dx, dz);
+      p.rig.root.rotation.y = turnToward(p.rig.root.rotation.y, Math.atan2(dx, dz), dt);
     }
   }
 
@@ -548,7 +546,7 @@ export class HazardsManager3D {
       swoopTimer: 0,
       escapeX: escape.x,
       escapeZ: escape.z,
-      flapPhase: 0,
+      flight: new FlightMotion(this.pteroCounter * 2.4),
     });
   }
 

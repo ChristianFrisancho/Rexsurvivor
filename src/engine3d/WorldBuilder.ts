@@ -11,6 +11,7 @@ import {
 import type { AssetRegistry } from './AssetRegistry';
 import type { PhysicsWorld } from './PhysicsWorld';
 import { FoliageMotion } from './FoliageMotion';
+import { oval, ridgeGeometry, softBox, teardrop } from './organicGeometry';
 import { SkyDomeBuilder, type SkyPaletteId } from './SkyDomeBuilder';
 
 export interface WorldEnvironmentHandles {
@@ -678,7 +679,7 @@ export class WorldBuilder {
       hasRoughness: true,
     });
     const instancedWalls = new THREE.InstancedMesh(
-      new THREE.BoxGeometry(blockSize, wallHeight, blockSize),
+      softBox(blockSize, wallHeight, blockSize, 0.14),
       wallMat,
       wallCoords.length,
     );
@@ -720,7 +721,7 @@ export class WorldBuilder {
       tower.position.set(cx, 1.1, cz);
       tower.castShadow = true;
       tower.receiveShadow = true;
-      const cap = new THREE.Mesh(new THREE.ConeGeometry(1.48, 0.72, 12), lintelMat);
+      const cap = new THREE.Mesh(oval(2.96, 0.94, 2.96, 18), lintelMat);
       cap.position.set(cx, 2.55, cz);
       cap.castShadow = true;
       group.add(tower, cap);
@@ -763,7 +764,7 @@ export class WorldBuilder {
       [11.84, 0, Math.PI / 2],
     ];
     const instLintels = new THREE.InstancedMesh(
-      new THREE.BoxGeometry(8.2, 0.44, 1.08),
+      softBox(8.2, 0.44, 1.08),
       lintelMat,
       lintelDefs.length,
     );
@@ -874,7 +875,7 @@ export class WorldBuilder {
     });
     // Three sturdy walkable stone bridges at z = -12, 0, and +24 (exact x = -36)
     for (const bz of [-12, 0, 24]) {
-      const deck = new THREE.Mesh(new THREE.BoxGeometry(6.8, 0.14, 5.4), bridgeMat);
+      const deck = new THREE.Mesh(softBox(6.8, 0.14, 5.4), bridgeMat);
       deck.position.set(-36, 0.07, bz);
       deck.castShadow = true;
       deck.receiveShadow = true;
@@ -882,7 +883,7 @@ export class WorldBuilder {
 
       for (const side of [-1, 1] as const) {
         const curbZ = bz + side * 2.55;
-        const curb = new THREE.Mesh(new THREE.BoxGeometry(6.8, 0.36, 0.36), bridgeMat);
+        const curb = new THREE.Mesh(softBox(6.8, 0.36, 0.36), bridgeMat);
         curb.position.set(-36, 0.24, curbZ);
         curb.castShadow = true;
         group.add(curb);
@@ -946,7 +947,7 @@ export class WorldBuilder {
       roughness: 0.16,
     });
     const stoneGeo = new THREE.DodecahedronGeometry(0.55, 1);
-    const reedGeo = new THREE.ConeGeometry(0.11, 0.92, 5);
+    const reedGeo = teardrop(0.11, 0.92, 7);
 
     for (const bx of [-17.5, -13.0, -8.5, -4.8, 4.8, 8.5, 13.0, 17.5]) {
       const cz = getNorthCrystalStreamZ(bx);
@@ -1018,7 +1019,7 @@ export class WorldBuilder {
         const ang = (dirSign > 0 ? 0 : Math.PI) + offsetAng;
         const kx = endX + Math.cos(ang) * 3.65;
         const kz = endZ + Math.sin(ang) * 3.65;
-        const crystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.68, 0), springCrystalMat);
+        const crystal = new THREE.Mesh(teardrop(0.62, 1.36), springCrystalMat);
         crystal.scale.set(0.72, 1.85, 0.72);
         crystal.position.set(kx, 1.05, kz);
         crystal.rotation.z = dirSign * -0.18;
@@ -1037,7 +1038,7 @@ export class WorldBuilder {
       hasRoughness: true,
     });
     for (let i = -3; i <= 3; i++) {
-      const plank = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.12, 0.56), woodMat);
+      const plank = new THREE.Mesh(softBox(5.6, 0.12, 0.56), woodMat);
       plank.position.set(0, 0.085, -24 + i * 0.68);
       plank.castShadow = true;
       plank.receiveShadow = true;
@@ -1045,7 +1046,7 @@ export class WorldBuilder {
     }
     for (const side of [-1, 1] as const) {
       const railX = side * 2.75;
-      const rail = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.36, 5.2), woodMat);
+      const rail = new THREE.Mesh(softBox(0.32, 0.36, 5.2), woodMat);
       rail.position.set(railX, 0.24, -24);
       group.add(rail);
       physics.addStaticBox(railX, -24, 0.22, 2.6, 1.8);
@@ -1177,7 +1178,7 @@ export class WorldBuilder {
       [14.0, -52, 2.1],
     ];
     for (const [kx, kz, sc] of crystalSpots) {
-      const shard = new THREE.Mesh(new THREE.OctahedronGeometry(0.75 * sc, 0), crystalMat);
+      const shard = new THREE.Mesh(teardrop(0.63 * sc, 1.5 * sc), crystalMat);
       shard.scale.set(0.75, 1.85, 0.75);
       shard.position.set(kx, sc * 1.1, kz);
       shard.rotation.z = kx < 0 ? -0.18 : 0.18;
@@ -1237,7 +1238,7 @@ export class WorldBuilder {
     );
     trunks.castShadow = true;
     const crowns = new THREE.InstancedMesh(
-      new THREE.ConeGeometry(1.55, 1.25, 7),
+      oval(2.9, 1.35, 2.7, 16),
       leafMat,
       palmSpots.length,
     );
@@ -1337,7 +1338,7 @@ export class WorldBuilder {
       const botPt = new THREE.Vector3(cos * 50, 4, sin * 50);
       const slopeVec = new THREE.Vector3().subVectors(topPt, botPt);
       const veinLen = slopeVec.length();
-      const vein = new THREE.Mesh(new THREE.BoxGeometry(3.2, veinLen, 1.4), horizonLavaMat);
+      const vein = new THREE.Mesh(oval(3.2, veinLen, 1.4), horizonLavaMat);
       vein.position.addVectors(topPt, botPt).multiplyScalar(0.5);
       vein.position.x += cos * 0.9;
       vein.position.z += sin * 0.9;
@@ -1352,7 +1353,7 @@ export class WorldBuilder {
     const stepWidths = [54, 46, 38, 30, 23, 17, 11];
     const stepHeight = 5.6;
     stepWidths.forEach((w, idx) => {
-      const tier = new THREE.Mesh(new THREE.BoxGeometry(w, stepHeight, w), sandstoneMat);
+      const tier = new THREE.Mesh(softBox(w, stepHeight, w, 0.7), sandstoneMat);
       tier.position.y = idx * stepHeight + stepHeight / 2;
       tier.castShadow = true;
       tier.receiveShadow = true;
@@ -1360,7 +1361,7 @@ export class WorldBuilder {
     });
     const pyramidTopY = stepWidths.length * stepHeight;
     const shrine = new THREE.Mesh(
-      new THREE.BoxGeometry(9.5, 7.5, 9.5),
+      softBox(9.5, 7.5, 9.5, 0.7),
       new THREE.MeshStandardMaterial({
         color: 0xfacc15,
         emissive: 0xd97706,
@@ -1382,7 +1383,7 @@ export class WorldBuilder {
     );
     sunbeam.position.y = pyramidTopY + 39.5;
     for (const obZ of [-26, 26]) {
-      const obelisk = new THREE.Mesh(new THREE.ConeGeometry(3.2, 28, 4), sandstoneMat);
+      const obelisk = new THREE.Mesh(teardrop(3.2, 28), sandstoneMat);
       obelisk.position.set(-16, 14, obZ);
       obelisk.rotation.y = Math.PI / 4;
       pyramidGroup.add(obelisk);
@@ -1399,7 +1400,7 @@ export class WorldBuilder {
       [40, -92, 19, 32],
     ];
     for (const [px, pz, pr, ph] of northPeaks) {
-      const peak = new THREE.Mesh(new THREE.ConeGeometry(pr, ph, 7), volcanicMat);
+      const peak = new THREE.Mesh(ridgeGeometry(pr, ph), volcanicMat);
       peak.position.set(px, ph * 0.5, pz);
       peak.rotation.y = px * 0.05;
       group.add(peak);
@@ -1433,7 +1434,7 @@ export class WorldBuilder {
       [-11, -88, 20],
       [12, -88, 21],
     ]) {
-      const spire = new THREE.Mesh(new THREE.ConeGeometry(4.8, ch, 6), bigCrystalMat);
+      const spire = new THREE.Mesh(teardrop(4.8, ch), bigCrystalMat);
       spire.position.set(cx, ch * 0.48, cz);
       spire.rotation.z = cx < 0 ? -0.15 : 0.15;
       group.add(spire);
@@ -1462,7 +1463,7 @@ export class WorldBuilder {
     // 5. Full 360-degree double-ring distant mountain silhouettes (vivid sunset parallax horizon)
     const dummy = new THREE.Object3D();
     const innerRidgeCount = 40;
-    const innerGeo = new THREE.ConeGeometry(26, 32, 6);
+    const innerGeo = ridgeGeometry(26, 32);
     const innerInst = new THREE.InstancedMesh(innerGeo, volcanicMat, innerRidgeCount);
     for (let i = 0; i < innerRidgeCount; i++) {
       const a = (i / innerRidgeCount) * Math.PI * 2;
@@ -1483,7 +1484,7 @@ export class WorldBuilder {
       roughness: 0.95,
     });
     const outerRidgeCount = 32;
-    const outerGeo = new THREE.ConeGeometry(38, 54, 6);
+    const outerGeo = ridgeGeometry(38, 54);
     const outerInst = new THREE.InstancedMesh(outerGeo, outerPeakMat, outerRidgeCount);
     for (let i = 0; i < outerRidgeCount; i++) {
       const a = ((i + 0.5) / outerRidgeCount) * Math.PI * 2;
@@ -1518,7 +1519,7 @@ export class WorldBuilder {
 
     const addCliffBatch = (items: [number, number, number, number][], mat: THREE.Material) => {
       if (items.length === 0) return;
-      const inst = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1.5, 0), mat, items.length);
+      const inst = new THREE.InstancedMesh(oval(3, 3, 3, 9), mat, items.length);
       inst.castShadow = true;
       inst.receiveShadow = true;
       items.forEach(([rx, rz, sx, sy], idx) => {
