@@ -288,6 +288,13 @@ export class DinoController3D {
     });
     if (this.carriedMesh) {
       this.interaction.positionItem(this.carriedMesh, this.rig.carryAnchor);
+      const snowflake = this.carriedMesh.userData?.snowflakeGroup as
+        | THREE.Object3D
+        | undefined;
+      if (snowflake) {
+        snowflake.rotation.y += deltaSec * 3.6;
+        snowflake.position.y = 0.8 + Math.sin(timeSec * 5.2) * 0.04;
+      }
     }
   }
 

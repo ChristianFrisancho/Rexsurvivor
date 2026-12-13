@@ -7,6 +7,11 @@ import {
   computeNextAtmosphereOverlayState,
   isExtinctionWindowActive,
 } from '../domain/atmosphereAndAudioLogic';
+import {
+  getNorthCrystalStreamZ,
+  getValleyBoundaryPolygon,
+  getWestLavaRiverX,
+} from '../domain/worldShape';
 import { validateScoreSubmission } from '../domain/leaderboardValidation';
 import type { ProjectedLabel } from '../game3d/KitchenManager3D';
 import { getItemSpanishLabel } from '../game3d/itemLabels';
@@ -356,7 +361,7 @@ export class HudOverlay {
     this.laserWrap.classList.toggle('critical', snapshot.isCriticalOverheat);
     this.overheatAlert.style.display = snapshot.isCriticalOverheat ? 'block' : 'none';
     this.overheatAlert.textContent = snapshot.isCriticalOverheat
-      ? `¡LÁSER CRÍTICO! ENFRÍALO CON HIELO: ${Math.ceil(snapshot.meltdownRemaining)}s`
+      ? `🔥 ¡LÁSER CRÍTICO! ENCUENTRA EL BUCKET S3 REAL (❄️): ${Math.ceil(snapshot.meltdownRemaining)}s`
       : '';
     if (pct > this.lastLaser) {
       this.laserWrap.classList.add('pulse');
@@ -469,34 +474,96 @@ export class HudOverlay {
     const h = this.minimapCanvas.height;
     const hw = GAME_CONFIG.openWorld.halfWidth;
     const hd = GAME_CONFIG.openWorld.halfDepth;
+    const spanX = hw * 2.24;
+    const spanZ = hd * 2.24;
 
     const toPx = (wx: number, wz: number): [number, number] => [
-      ((wx + hw) / (hw * 2)) * w,
-      ((wz + hd) / (hd * 2)) * h,
+      (wx / spanX + 0.5) * w,
+      (wz / spanZ + 0.5) * h,
     ];
 
     ctx.clearRect(0, 0, w, h);
 
-    // Biome background quadrants
-    const [kX0, kZ0] = toPx(-12, -10);
-    const [kX1, kZ1] = toPx(12, 10);
-    ctx.fillStyle = '#3b2422'; // West volcanic
-    ctx.fillRect(0, 0, kX0, h);
-    ctx.fillStyle = '#334155'; // East ruins
-    ctx.fillRect(kX1, 0, w - kX1, h);
-    ctx.fillStyle = '#1e3a29'; // North jungle
-    ctx.fillRect(kX0, 0, kX1 - kX0, kZ0);
-    ctx.fillStyle = '#6e3422'; // South canyon
-    ctx.fillRect(kX0, kZ1, kX1 - kX0, h - kZ1);
-    ctx.fillStyle = '#c28b59'; // Kitchen floor
-    ctx.fillRect(kX0, kZ0, kX1 - kX0, kZ1 - kZ0);
+    // Non-square organic oval valley outline
+    const poly = getValleyBoundaryPolygon(48, 0);
+    const traceValley = () => {
+      ctx.beginPath();
+      poly.forEach((pt, idx) => {
+        const [px, py] = toPx(pt.x, pt.z);
+        if (idx === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      });
+      ctx.closePath();
+    };
+
+    ctx.save();
+    traceValley();
+    ctx.clip();
+
+    // Base valley earth
+    ctx.fillStyle = '#3b2d28';
+    ctx.fillRect(0, 0, w, h);
+
+    // Organic overlapping biome washes (zero square quadrants!)
+    const drawBiomePatch = (wx: number, wz: number, rxM: number, rzM: number, color: string) => {
+      const [px, py] = toPx(wx, wz);
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.ellipse(px, py, (rxM / spanX) * w, (rzM / spanZ) * h, 0, 0, Math.PI * 2);
+      ctx.fill();
+    };
+    drawBiomePatch(-40, 0, 34, 44, '#4b2e2b'); // West volcanic cauldron
+    drawBiomePatch(42, 0, 34, 44, '#334155'); // East sun ruins
+    drawBiomePatch(0, -34, 28, 25, '#1e3a29'); // North crystal oasis
+    drawBiomePatch(0, 34, 28, 25, '#6e3422'); // South fossil canyon
+
+    // Curved West lava river + curved North crystal stream
+    ctx.lineWidth = 2.4;
+    ctx.strokeStyle = '#ea580c';
+    ctx.beginPath();
+    for (let z = -45; z <= 45; z += 5) {
+      const [rx, ry] = toPx(getWestLavaRiverX(z), z);
+      if (z === -45) ctx.moveTo(rx, ry);
+      else ctx.lineTo(rx, ry);
+    }
+    ctx.stroke();
+
+    ctx.strokeStyle = '#38bdf8';
+    ctx.beginPath();
+    for (let x = -16; x <= 16; x += 4) {
+      const [sx, sy] = toPx(x, getNorthCrystalStreamZ(x));
+      if (x === -16) ctx.moveTo(sx, sy);
+      else ctx.lineTo(sx, sy);
+    }
+    ctx.stroke();
+
+    // Softened chamfered Taquería hub
+    const chamferCorners: [number, number][] = [
+      [-9, -10],
+      [9, -10],
+      [12, -7],
+      [12, 7],
+      [9, 10],
+      [-9, 10],
+      [-12, 7],
+      [-12, -7],
+    ];
+    ctx.fillStyle = '#c28b59';
+    ctx.beginPath();
+    chamferCorners.forEach(([kx, kz], idx) => {
+      const [px, py] = toPx(kx, kz);
+      if (idx === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    });
+    ctx.closePath();
+    ctx.fill();
 
     // Relics (gold stars)
     ctx.fillStyle = '#facc15';
     for (const r of data.relics) {
       const [rx, ry] = toPx(r.x, r.z);
       ctx.beginPath();
-      ctx.arc(rx, ry, 2.3, 0, Math.PI * 2);
+      ctx.arc(rx, ry, 2.2, 0, Math.PI * 2);
       ctx.fill();
     }
 
@@ -505,7 +572,27 @@ export class HudOverlay {
     for (const f of data.fires) {
       const [fx, fy] = toPx(f.x, f.z);
       ctx.beginPath();
-      ctx.arc(fx, fy, 2.5, 0, Math.PI * 2);
+      ctx.arc(fx, fy, 2.4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Active Cryo S3 Bucket candidate markers (pulsing cyan rings + diamond cores)
+    const cryoPulse = 1 + Math.sin(performance.now() * 0.01) * 0.25;
+    for (const cm of data.cryoMarkers ?? []) {
+      const [cx, cy] = toPx(cm.x, cm.z);
+      ctx.strokeStyle = '#67e8f9';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.arc(cx, cy, 5.2 * cryoPulse, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.fillStyle = '#e0f2fe';
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - 3.6);
+      ctx.lineTo(cx + 3.6, cy);
+      ctx.lineTo(cx, cy + 3.6);
+      ctx.lineTo(cx - 3.6, cy);
+      ctx.closePath();
       ctx.fill();
     }
 
@@ -514,7 +601,7 @@ export class HudOverlay {
       const [px, py] = toPx(p.x, p.z);
       ctx.fillStyle = p.conquered ? '#4ade80' : p.color;
       ctx.beginPath();
-      ctx.arc(px, py, 4.2, 0, Math.PI * 2);
+      ctx.arc(px, py, 4.0, 0, Math.PI * 2);
       ctx.fill();
       ctx.strokeStyle = '#ffffff';
       ctx.lineWidth = 1;
@@ -526,12 +613,20 @@ export class HudOverlay {
       const [dx, dy] = toPx(d.x, d.z);
       ctx.fillStyle = d.hasHat ? '#facc15' : '#38bdf8';
       ctx.beginPath();
-      ctx.arc(dx, dy, d.hasHat ? 4.0 : 3.2, 0, Math.PI * 2);
+      ctx.arc(dx, dy, d.hasHat ? 3.8 : 3.0, 0, Math.PI * 2);
       ctx.fill();
       ctx.strokeStyle = '#0f172a';
       ctx.lineWidth = 1.2;
       ctx.stroke();
     }
+
+    ctx.restore();
+
+    // Organic canyon rim border stroke
+    traceValley();
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.72)';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
   }
 
   private lastArrowsKey = '';
@@ -567,11 +662,12 @@ export class HudOverlay {
         el.root.style.setProperty('--ty', `${ry}px`);
         el.root.style.transform = `translate3d(${rx}px, ${ry}px, 0) translate(-50%, -100%)`;
       }
-      const flagsKey = `${item.isGoldReady ? '1' : '0'}:${item.isThreatened ? '1' : '0'}`;
+      const flagsKey = `${item.isGoldReady ? '1' : '0'}:${item.isThreatened ? '1' : '0'}:${item.isCryoMarker ? '1' : '0'}`;
       if (flagsKey !== el.lastFlagsKey) {
         el.lastFlagsKey = flagsKey;
         el.root.classList.toggle('gold-ready', Boolean(item.isGoldReady));
         el.root.classList.toggle('threatened', Boolean(item.isThreatened));
+        el.root.classList.toggle('cryo-marker', Boolean(item.isCryoMarker));
       }
       if (item.text !== el.lastText) {
         el.lastText = item.text;
@@ -649,6 +745,7 @@ export class HudOverlay {
     type Sector = 'LEFT' | 'RIGHT' | 'TOP' | 'BOTTOM';
     const fireBuckets = new Map<Sector, { count: number; ax: number; ay: number }>();
     const pteroAlerts: { id: string; label: string; ax: number; ay: number }[] = [];
+    const cryoAlerts: { id: string; label: string; ax: number; ay: number }[] = [];
 
     const projectEdge = (sx: number, sy: number) => {
       const angle = Math.atan2(sy - cy, sx - cx);
@@ -682,12 +779,19 @@ export class HudOverlay {
         } else {
           cur.count += 1;
         }
+      } else if (a.kind === 'CRYO') {
+        cryoAlerts.push({ id: a.id, label: a.label, ax: e.ax, ay: e.ay });
       } else {
         pteroAlerts.push({ id: a.id, label: a.label, ax: e.ax, ay: e.ay });
       }
     }
 
-    const renderList: { kind: 'FIRE' | 'PTERODACTYL'; label: string; ax: number; ay: number }[] = [];
+    const renderList: {
+      kind: 'FIRE' | 'PTERODACTYL' | 'CRYO';
+      label: string;
+      ax: number;
+      ay: number;
+    }[] = [];
     for (const b of fireBuckets.values()) {
       renderList.push({
         kind: 'FIRE',
@@ -699,8 +803,11 @@ export class HudOverlay {
     for (const p of pteroAlerts) {
       renderList.push({ kind: 'PTERODACTYL', label: p.label, ax: p.ax, ay: p.ay });
     }
+    for (const c of cryoAlerts) {
+      renderList.push({ kind: 'CRYO', label: c.label, ax: c.ax, ay: c.ay });
+    }
 
-    const key = renderList.map((r) => `${r.label}:${r.ax}:${r.ay}`).join('|');
+    const key = renderList.map((r) => `${r.kind}:${r.label}:${r.ax}:${r.ay}`).join('|');
     if (key === this.lastArrowsKey) {
       return;
     }
@@ -709,7 +816,9 @@ export class HudOverlay {
 
     for (const item of renderList) {
       const el = document.createElement('div');
-      el.className = `rex-edge-arrow ${item.kind === 'PTERODACTYL' ? 'ptero' : ''}`;
+      const extraClass =
+        item.kind === 'PTERODACTYL' ? 'ptero' : item.kind === 'CRYO' ? 'cryo' : '';
+      el.className = `rex-edge-arrow ${extraClass}`.trim();
       el.style.left = `${item.ax}px`;
       el.style.top = `${item.ay}px`;
       el.textContent = item.label;
@@ -1026,7 +1135,7 @@ export class HudOverlay {
     this.overheatAlert = document.createElement('div');
     this.overheatAlert.className = 'rex-overheat-alert';
     this.overheatAlert.style.display = 'none';
-    this.root.appendChild(this.overheatAlert);
+    this.playLayer.appendChild(this.overheatAlert);
 
     const progressCamPill = document.createElement('div');
     progressCamPill.className = 'rex-glass-pill rex-progress-cam-pill';

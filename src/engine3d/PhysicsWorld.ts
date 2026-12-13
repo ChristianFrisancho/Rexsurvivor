@@ -1,5 +1,9 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import { GAME_CONFIG } from '../config/gameConfig';
+import {
+  getValleyBoundaryPolygon,
+  VALLEY_BOUNDARY_SEGMENTS,
+} from '../domain/worldShape';
 
 let rapierReadyPromise: Promise<void> | null = null;
 
@@ -29,12 +33,21 @@ export class PhysicsWorld {
   private boulder: BoulderPhysicsHandle | null = null;
   private readonly namedBoulders = new Map<string, BoulderPhysicsHandle>();
   private readonly removableStaticBodies = new Map<string, RAPIER.RigidBody>();
-  private accumulator = 0;
   private readonly fixedDt = 1 / 60;
+  private dirtyBroadphase = true;
 
   private constructor() {
     this.world = new RAPIER.World({ x: 0, y: -18.0, z: 0 });
     this.buildWorldBoundaries();
+  }
+
+  private flushBroadphaseIfDirty(): void {
+    if (!this.dirtyBroadphase) return;
+    const prevDt = this.world.timestep;
+    this.world.timestep = 0;
+    this.world.step();
+    this.world.timestep = prevDt;
+    this.dirtyBroadphase = false;
   }
 
   static async create(): Promise<PhysicsWorld> {
@@ -47,15 +60,15 @@ export class PhysicsWorld {
   }
 
   private buildWorldBoundaries(): void {
-    const hw = GAME_CONFIG.openWorld.halfWidth; // 68m -> 136m playable width
-    const hd = GAME_CONFIG.openWorld.halfDepth; // 54m -> 108m playable depth
+    const hw = GAME_CONFIG.openWorld.halfWidth; // 68m base ellipse rx
+    const hd = GAME_CONFIG.openWorld.halfDepth; // 54m base ellipse rz
 
-    // Overworld valley ground slab (top at y = 0)
+    // Overworld valley ground slab (top at y = 0, oversized to cover organic lobes)
     const groundBody = this.world.createRigidBody(
       RAPIER.RigidBodyDesc.fixed().setTranslation(0, -0.5, 0),
     );
     this.world.createCollider(
-      RAPIER.ColliderDesc.cuboid(hw + 6, 0.5, hd + 6).setFriction(0.85),
+      RAPIER.ColliderDesc.cuboid(hw + 16, 0.5, hd + 16).setFriction(0.85),
       groundBody,
     );
 
@@ -70,11 +83,34 @@ export class PhysicsWorld {
       );
     }
 
-    // Outer Overworld perimeter invisible barriers
-    this.addStaticBox(0, -hd - 0.5, hw + 2, 0.5, 6);
-    this.addStaticBox(0, hd + 0.5, hw + 2, 0.5, 6);
-    this.addStaticBox(-hw - 0.5, 0, 0.5, hd + 2, 6);
-    this.addStaticBox(hw + 0.5, 0, 0.5, hd + 2, 6);
+    // Organic curved 48-segment cliff perimeter matching the non-square oval valley
+    const poly = getValleyBoundaryPolygon(VALLEY_BOUNDARY_SEGMENTS, 0);
+    const halfThick = 1.1;
+    for (let i = 0; i < poly.length; i++) {
+      const p0 = poly[i];
+      const p1 = poly[(i + 1) % poly.length];
+      const dx = p1.x - p0.x;
+      const dz = p1.z - p0.z;
+      const len = Math.hypot(dx, dz);
+      if (len < 0.01) continue;
+      const tx = dx / len;
+      const tz = dz / len;
+      const mx = (p0.x + p1.x) * 0.5;
+      const mz = (p0.z + p1.z) * 0.5;
+      // Pick outward normal (positive dot product with midpoint radial vector)
+      const sign = -tz * mx + tx * mz >= 0 ? 1 : -1;
+      const nx = -tz * sign;
+      const nz = tx * sign;
+      const yawRad = Math.atan2(-tz, tx);
+      this.addStaticOrientedBox(
+        mx + nx * halfThick,
+        mz + nz * halfThick,
+        len * 0.5 + 0.45,
+        halfThick,
+        7.0,
+        yawRad,
+      );
+    }
   }
 
   addStaticBox(
@@ -87,6 +123,32 @@ export class PhysicsWorld {
     const body = this.world.createRigidBody(
       RAPIER.RigidBodyDesc.fixed().setTranslation(cx, height / 2, cz),
     );
+    this.dirtyBroadphase = true;
+    return this.world.createCollider(
+      RAPIER.ColliderDesc.cuboid(halfW, height / 2, halfD).setFriction(0.5),
+      body,
+    );
+  }
+
+  addStaticOrientedBox(
+    cx: number,
+    cz: number,
+    halfW: number,
+    halfD: number,
+    height = 2.0,
+    yawRad = 0,
+  ): RAPIER.Collider {
+    const body = this.world.createRigidBody(
+      RAPIER.RigidBodyDesc.fixed()
+        .setTranslation(cx, height / 2, cz)
+        .setRotation({
+          x: 0,
+          y: Math.sin(yawRad * 0.5),
+          z: 0,
+          w: Math.cos(yawRad * 0.5),
+        }),
+    );
+    this.dirtyBroadphase = true;
     return this.world.createCollider(
       RAPIER.ColliderDesc.cuboid(halfW, height / 2, halfD).setFriction(0.5),
       body,
@@ -110,6 +172,39 @@ export class PhysicsWorld {
       body,
     );
     this.removableStaticBodies.set(id, body);
+    this.dirtyBroadphase = true;
+  }
+
+  addRemovableStaticCylinder(
+    id: string,
+    cx: number,
+    cz: number,
+    radius: number,
+    height = 2.0,
+  ): void {
+    this.removeStaticCollider(id);
+    const body = this.world.createRigidBody(
+      RAPIER.RigidBodyDesc.fixed().setTranslation(cx, height / 2, cz),
+    );
+    this.world.createCollider(
+      RAPIER.ColliderDesc.cylinder(height / 2, radius).setFriction(0.5),
+      body,
+    );
+    this.removableStaticBodies.set(id, body);
+    this.dirtyBroadphase = true;
+  }
+
+  moveRemovableStaticBox(
+    id: string,
+    cx: number,
+    cz: number,
+    height = 2.0,
+  ): void {
+    const body = this.removableStaticBodies.get(id);
+    if (!body) return;
+    body.setTranslation({ x: cx, y: height / 2, z: cz }, true);
+    this.world.propagateModifiedBodyPositionsToColliders();
+    this.dirtyBroadphase = true;
   }
 
   removeStaticCollider(id: string): boolean {
@@ -117,6 +212,7 @@ export class PhysicsWorld {
     if (!body) return false;
     this.world.removeRigidBody(body);
     this.removableStaticBodies.delete(id);
+    this.dirtyBroadphase = true;
     return true;
   }
 
@@ -129,6 +225,7 @@ export class PhysicsWorld {
     const body = this.world.createRigidBody(
       RAPIER.RigidBodyDesc.fixed().setTranslation(cx, height / 2, cz),
     );
+    this.dirtyBroadphase = true;
     return this.world.createCollider(
       RAPIER.ColliderDesc.cylinder(height / 2, radius).setFriction(0.5),
       body,
@@ -143,13 +240,13 @@ export class PhysicsWorld {
     const body = this.world.createRigidBody(
       RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(x, 0.96, z),
     );
-    // Capsule total height ~ 1.86m, bottom at ~0.03m above floor
+    // Capsule total height ~ 1.92m, radius 0.54m so dino snout/shoulders never clip into solid props
     const collider = this.world.createCollider(
-      RAPIER.ColliderDesc.capsule(0.45, 0.48),
+      RAPIER.ColliderDesc.capsule(0.42, 0.54),
       body,
     );
 
-    const controller = this.world.createCharacterController(0.05);
+    const controller = this.world.createCharacterController(0.06);
     controller.setSlideEnabled(true);
     controller.setApplyImpulsesToDynamicBodies(true);
     controller.setCharacterMass(65);
@@ -157,6 +254,7 @@ export class PhysicsWorld {
 
     const handle: DinoPhysicsHandle = { id, body, collider, controller };
     this.dinos.set(id, handle);
+    this.dirtyBroadphase = true;
     return handle;
   }
 
@@ -165,6 +263,7 @@ export class PhysicsWorld {
     if (!handle) return;
     handle.body.setTranslation({ x, y: 0.96, z }, true);
     handle.body.setNextKinematicTranslation({ x, y: 0.96, z });
+    this.world.propagateModifiedBodyPositionsToColliders();
   }
 
   moveDino(id: 1 | 2, desiredDx: number, desiredDz: number): { x: number; z: number } {
@@ -172,22 +271,38 @@ export class PhysicsWorld {
     if (!handle) {
       return { x: 0, z: 0 };
     }
+    this.flushBroadphaseIfDirty();
 
-    handle.controller.computeColliderMovement(handle.collider, {
-      x: desiredDx,
-      y: 0,
-      z: desiredDz,
-    });
-    const corrected = handle.controller.computedMovement();
-    const current = handle.body.translation();
-    const nextX = current.x + corrected.x;
-    const nextZ = current.z + corrected.z;
+    const totalDist = Math.hypot(desiredDx, desiredDz);
+    const substeps = totalDist > 0.30 ? Math.min(8, Math.ceil(totalDist / 0.25)) : 1;
+    const stepDx = desiredDx / substeps;
+    const stepDz = desiredDz / substeps;
+
+    let cur = handle.body.translation();
+    let curX = cur.x;
+    let curZ = cur.z;
+
+    for (let i = 0; i < substeps; i++) {
+      handle.controller.computeColliderMovement(handle.collider, {
+        x: stepDx,
+        y: 0,
+        z: stepDz,
+      });
+      const corrected = handle.controller.computedMovement();
+      curX += corrected.x;
+      curZ += corrected.z;
+      if (i < substeps - 1) {
+        handle.body.setTranslation({ x: curX, y: 0.96, z: curZ }, true);
+        this.world.propagateModifiedBodyPositionsToColliders();
+      }
+    }
+
     handle.body.setNextKinematicTranslation({
-      x: nextX,
+      x: curX,
       y: 0.96,
-      z: nextZ,
+      z: curZ,
     });
-    return { x: nextX, z: nextZ };
+    return { x: curX, z: curZ };
   }
 
   getDinoPosition(id: 1 | 2): { x: number; z: number } {
@@ -297,11 +412,14 @@ export class PhysicsWorld {
   }
 
   step(deltaSec: number): void {
-    this.accumulator = Math.min(this.accumulator + deltaSec, this.fixedDt * 4);
-    while (this.accumulator >= this.fixedDt) {
+    const clamped = Math.max(0, Math.min(deltaSec, this.fixedDt * 4));
+    if (clamped <= 0) return;
+    const substeps = Math.max(1, Math.ceil(clamped / this.fixedDt));
+    this.world.timestep = clamped / substeps;
+    for (let i = 0; i < substeps; i++) {
       this.world.step();
-      this.accumulator -= this.fixedDt;
     }
+    this.dirtyBroadphase = false;
   }
 
   getBodyCount(): number {

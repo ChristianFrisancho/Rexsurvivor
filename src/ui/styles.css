@@ -89,6 +89,12 @@ body {
   animation: rexThreatBlink 0.36s infinite alternate;
 }
 
+.rex-world-tag.cryo-marker {
+  border-color: #38bdf8;
+  background: rgba(8, 47, 73, 0.92);
+  box-shadow: 0 0 14px rgba(56, 189, 248, 0.85);
+}
+
 @keyframes rexThreatBlink {
   from {
     box-shadow: 0 0 6px rgba(239, 68, 68, 0.45);
@@ -663,6 +669,13 @@ body {
 
 .rex-edge-arrow.ptero {
   border-color: #c084fc;
+}
+
+.rex-edge-arrow.cryo {
+  border-color: #38bdf8;
+  background: rgba(8, 47, 73, 0.94);
+  color: #e0f2fe;
+  box-shadow: 0 0 16px rgba(56, 189, 248, 0.85);
 }
 
 /* Menu & End Overlay Modals */

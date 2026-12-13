@@ -14,6 +14,7 @@ import {
   type GrillState,
 } from '../domain/recipeLogic';
 import {
+  coolLaserOverheat,
   createInitialLaserOverheatState,
   recordLaserTacoDelivery,
   tickLaserMeltdown,
@@ -51,6 +52,7 @@ export interface ProjectedLabel {
   progressColor?: string;
   isThreatened?: boolean;
   isGoldReady?: boolean;
+  isCryoMarker?: boolean;
   assemblyBadges?: AssemblySlotBadge[];
 }
 
@@ -60,6 +62,8 @@ export interface Kitchen3DCallbacks {
   onBurnFire: (wx: number, wz: number) => void;
   onLaserReachedMax: () => void;
   onLaserMeltdown: () => void;
+  onLaserOverheatStarted?: () => void;
+  onLaserCooled?: () => void;
   onTacoDelivered?: (
     itemType: IngredientType,
     wx: number,
@@ -96,6 +100,8 @@ export interface GroundItem3D {
   wz: number;
   item: CarriedItem;
   mesh: THREE.Group;
+  isDecoy?: boolean;
+  beaconGroup?: THREE.Group;
 }
 
 export class KitchenManager3D {
@@ -324,6 +330,9 @@ export class KitchenManager3D {
       if (idx === -1) return null;
       const [removed] = this.groundItems.splice(idx, 1);
       this.scene.remove(removed.mesh);
+      if (removed.beaconGroup) {
+        this.scene.remove(removed.beaconGroup);
+      }
       return removed.item;
     }
     const crate = this.stations.find((st) => st.id === target.id);
@@ -335,13 +344,127 @@ export class KitchenManager3D {
     };
   }
 
+  private createCryoBeaconMesh(): THREE.Group {
+    const beacon = new THREE.Group();
+    const beam = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.28, 0.78, 9.5, 14, 1, true),
+      new THREE.MeshBasicMaterial({
+        color: 0x38bdf8,
+        transparent: true,
+        opacity: 0.24,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      }),
+    );
+    beam.position.y = 4.75;
+
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(0.92, 1.32, 28),
+      new THREE.MeshBasicMaterial({
+        color: 0x67e8f9,
+        transparent: true,
+        opacity: 0.75,
+        side: THREE.DoubleSide,
+      }),
+    );
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = 0.05;
+
+    const orbitGroup = new THREE.Group();
+    orbitGroup.position.y = 1.35;
+    const shardMat = new THREE.MeshBasicMaterial({ color: 0xa5f3fc });
+    for (let i = 0; i < 3; i++) {
+      const a = (i / 3) * Math.PI * 2;
+      const shard = new THREE.Mesh(new THREE.OctahedronGeometry(0.14, 0), shardMat);
+      shard.position.set(Math.cos(a) * 0.92, 0, Math.sin(a) * 0.92);
+      orbitGroup.add(shard);
+    }
+
+    beacon.userData.ring = ring;
+    beacon.userData.orbitGroup = orbitGroup;
+    beacon.add(beam, ring, orbitGroup);
+    return beacon;
+  }
+
+  spawnCryoBucket(wx: number, wz: number, isDecoy: boolean): GroundItem3D {
+    const id = `ground_${++this.groundCounter}`;
+    const item: CarriedItem = { type: 'CRYO_S3_CUBE', state: 'READY' };
+    const mesh = this.factory.createItemMesh(item);
+    mesh.position.set(wx, 0.36, wz);
+    mesh.scale.setScalar(1.45);
+    this.scene.add(mesh);
+
+    const beaconGroup = this.createCryoBeaconMesh();
+    beaconGroup.position.set(wx, 0, wz);
+    this.scene.add(beaconGroup);
+
+    const entry: GroundItem3D = {
+      id,
+      wx,
+      wz,
+      item,
+      mesh,
+      dropProgress: 0,
+      isDecoy,
+      beaconGroup,
+    };
+    this.groundItems.push(entry);
+    return entry;
+  }
+
+  clearCryoDecoys(): void {
+    for (let i = this.groundItems.length - 1; i >= 0; i--) {
+      const g = this.groundItems[i];
+      if (!g.isDecoy) continue;
+      this.scene.remove(g.mesh);
+      if (g.beaconGroup) {
+        this.scene.remove(g.beaconGroup);
+      }
+      this.groundItems.splice(i, 1);
+    }
+  }
+
+  clearCryoHuntItems(): void {
+    for (let i = this.groundItems.length - 1; i >= 0; i--) {
+      const g = this.groundItems[i];
+      if (g.item.type !== 'CRYO_S3_CUBE') continue;
+      this.scene.remove(g.mesh);
+      if (g.beaconGroup) {
+        this.scene.remove(g.beaconGroup);
+      }
+      this.groundItems.splice(i, 1);
+    }
+  }
+
+  getCryoMarkerPositions(): { id: string; wx: number; wz: number }[] {
+    return this.groundItems
+      .filter((g) => g.item.type === 'CRYO_S3_CUBE')
+      .map((g) => ({ id: g.id, wx: g.wx, wz: g.wz }));
+  }
+
   spawnGroundItem(wx: number, wz: number, item: CarriedItem): GroundItem3D {
     const id = `ground_${++this.groundCounter}`;
     const mesh = this.factory.createItemMesh(item);
     mesh.position.set(wx, 0.32, wz);
-    mesh.scale.setScalar(1.25);
+    mesh.scale.setScalar(item.type === 'CRYO_S3_CUBE' ? 1.45 : 1.25);
     this.scene.add(mesh);
-    const entry: GroundItem3D = { id, wx, wz, item, mesh, dropProgress: 0 };
+
+    let beaconGroup: THREE.Group | undefined;
+    if (item.type === 'CRYO_S3_CUBE') {
+      beaconGroup = this.createCryoBeaconMesh();
+      beaconGroup.position.set(wx, 0, wz);
+      this.scene.add(beaconGroup);
+    }
+
+    const entry: GroundItem3D = {
+      id,
+      wx,
+      wz,
+      item,
+      mesh,
+      dropProgress: 0,
+      beaconGroup,
+    };
     this.groundItems.push(entry);
     return entry;
   }
@@ -362,7 +485,22 @@ export class KitchenManager3D {
         g.mesh.position.y += Math.sin(Math.PI * g.dropProgress) * 0.48;
         if (g.dropProgress === 1) g.dropOrigin = undefined;
       }
-      g.mesh.rotation.y += deltaSec * 1.4;
+      g.mesh.rotation.y += deltaSec * (g.item.type === 'CRYO_S3_CUBE' ? 1.9 : 1.4);
+
+      const snowflake = g.mesh.userData?.snowflakeGroup as THREE.Object3D | undefined;
+      if (snowflake) {
+        snowflake.rotation.y += deltaSec * 3.8;
+        snowflake.position.y = 0.8 + Math.sin(timeSec * 5.0 + g.wx) * 0.045;
+      }
+      if (g.beaconGroup) {
+        const orbit = g.beaconGroup.userData.orbitGroup as THREE.Object3D | undefined;
+        const ring = g.beaconGroup.userData.ring as THREE.Mesh | undefined;
+        if (orbit) orbit.rotation.y -= deltaSec * 2.4;
+        if (ring) {
+          const s = 0.92 + Math.sin(timeSec * 5.5 + g.wz) * 0.14;
+          ring.scale.setScalar(s);
+        }
+      }
     }
 
     // Highlight nearest station per player dino
@@ -380,11 +518,16 @@ export class KitchenManager3D {
       }
     }
 
-    // Tick comales + emit live grill steam / sparks
+    // Tick comales + emit live grill steam / cryo frost sparkles
     this.steamTimer -= deltaSec;
     const emitSteam = this.steamTimer <= 0;
     if (emitSteam) {
       this.steamTimer = 0.24;
+      for (const g of this.groundItems) {
+        if (g.item.type === 'CRYO_S3_CUBE') {
+          this.particles.emitBurst(g.wx, 0.95, g.wz, 0xa5f3fc, 2, 1.5, 2.6, 0.45, 0.65);
+        }
+      }
     }
 
     for (const s of this.stations) {
@@ -460,16 +603,53 @@ export class KitchenManager3D {
   }
 
   interact(dino: DinoController3D): boolean {
+    const decoyIdx = this.groundItems.findIndex(
+      (g) => g.isDecoy && Math.hypot(dino.x - g.wx, dino.z - g.wz) <= 2.75,
+    );
+    if (decoyIdx !== -1) {
+      const [decoy] = this.groundItems.splice(decoyIdx, 1);
+      this.scene.remove(decoy.mesh);
+      if (decoy.beaconGroup) {
+        this.scene.remove(decoy.beaconGroup);
+      }
+      dino.gestureAt('scoop', decoy.wx, decoy.wz);
+      audioSystem.playCrystalChime(0.62);
+      this.particles.emitBurst(decoy.wx, 0.9, decoy.wz, 0x67e8f9, 26, 6.0);
+      this.callbacks.onFloatingText(
+        decoy.wx,
+        2.4,
+        decoy.wz,
+        '❄️ ¡SEÑUELO FALSO! BUSCA OTRO BUCKET S3',
+        '#fca5a5',
+      );
+      return true;
+    }
+
     if (!dino.carriedItem) {
       const idx = this.groundItems.findIndex(
-        (g) => Math.hypot(dino.x - g.wx, dino.z - g.wz) <= 2.4,
+        (g) => !g.isDecoy && Math.hypot(dino.x - g.wx, dino.z - g.wz) <= 2.6,
       );
       if (idx !== -1) {
         const [picked] = this.groundItems.splice(idx, 1);
         this.scene.remove(picked.mesh);
+        if (picked.beaconGroup) {
+          this.scene.remove(picked.beaconGroup);
+        }
         dino.setCarriedItem(picked.item);
         const { x, y, z } = picked.mesh.position;
         dino.collectFrom(x, y, z);
+        if (picked.item.type === 'CRYO_S3_CUBE') {
+          this.clearCryoDecoys();
+          audioSystem.playRelicPickup();
+          this.particles.emitBurst(picked.wx, 1.0, picked.wz, 0x67e8f9, 28, 6.2);
+          this.callbacks.onFloatingText(
+            picked.wx,
+            2.6,
+            picked.wz,
+            '❄️ ¡BUCKET S3 REAL! ¡CORRE AL LÁSER!',
+            '#67e8f9',
+          );
+        }
         return true;
       }
     }
@@ -659,17 +839,22 @@ export class KitchenManager3D {
         const carriedType = dino.carriedItem?.type;
         if (carriedType === 'CRYO_S3_CUBE') {
           dino.setCarriedItem(null);
-          this.laserOverheatState = createInitialLaserOverheatState();
+          this.laserOverheatState = coolLaserOverheat();
           this.overheatEffectTimer = 0;
           this.restoreLaserCoreMaterials();
-          this.particles.emitBurst(s.wx, 1.8, s.wz, 0x67e8f9, 36, 6.5);
+          this.clearCryoHuntItems();
+          audioSystem.playCrystalChime(1.45);
+          audioSystem.playTacoDeliver();
+          this.particles.emitBurst(s.wx, 1.8, s.wz, 0x67e8f9, 44, 7.2);
+          this.callbacks.onScreenShake(0.26);
           this.callbacks.onFloatingText(
             s.wx,
             3.0,
             s.wz,
-            '¡LÁSER ENFRIADO! (GLACIAL-S3)',
+            '❄️ ¡LÁSER ENFRIADO! (AWS S3)',
             '#67e8f9',
           );
+          this.callbacks.onLaserCooled?.();
           return true;
         }
 
@@ -685,9 +870,12 @@ export class KitchenManager3D {
         if (gain <= 0) return false;
         const type = dino.carriedItem!.type;
         dino.setCarriedItem(null);
+        const wasCritical = this.laserOverheatState.isCriticalOverheat;
         if (this.spicyOverheatEnabled) {
           this.laserOverheatState = recordLaserTacoDelivery(this.laserOverheatState, type);
         }
+        const triggeredOverheat =
+          !wasCritical && this.laserOverheatState.isCriticalOverheat;
         this.laserCharge = Math.min(100, this.laserCharge + gain);
         if (type === 'TACO_CLASSIC' || type === 'TACO_SPICY') {
           this.tacosDelivered += 1;
@@ -721,6 +909,8 @@ export class KitchenManager3D {
         );
         if (this.laserCharge >= 100) {
           this.callbacks.onLaserReachedMax();
+        } else if (triggeredOverheat) {
+          this.callbacks.onLaserOverheatStarted?.();
         }
         return true;
       }
@@ -729,6 +919,19 @@ export class KitchenManager3D {
 
   getProjectedLabels(): ProjectedLabel[] {
     const out: ProjectedLabel[] = [];
+    for (const g of this.groundItems) {
+      if (g.item.type === 'CRYO_S3_CUBE') {
+        out.push({
+          id: g.id,
+          wx: g.wx,
+          wy: 2.35,
+          wz: g.wz,
+          text: '❄️ BUCKET S3? (E)',
+          color: '#67e8f9',
+          isCryoMarker: true,
+        });
+      }
+    }
     for (const s of this.stations) {
       if (s.type === 'CRATE_TORTILLA') {
         out.push({ id: s.id, wx: s.wx, wy: 1.9, wz: s.wz, text: 'TORTILLAS ∞', color: '#fef08a' });
@@ -840,9 +1043,13 @@ export class KitchenManager3D {
       this.scene.add(group);
 
       if (type === 'LASER_CORE') {
-        physics.addStaticCylinder(wx, wz, 1.85, 2.4);
+        physics.addStaticCylinder(wx, wz, 2.05, 3.2);
+      } else if (type === 'TRASH') {
+        physics.addStaticCylinder(wx, wz, 0.72, 2.0);
+      } else if (type === 'EXTINGUISHER_STAND') {
+        physics.addStaticBox(wx, wz, 0.62, 0.62, 2.0);
       } else {
-        physics.addStaticBox(wx, wz, 0.84, 0.84, 2.0);
+        physics.addStaticBox(wx, wz, 0.88, 0.88, 2.2);
       }
 
       this.stations.push({

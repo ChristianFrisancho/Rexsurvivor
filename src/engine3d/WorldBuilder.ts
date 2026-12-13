@@ -2,6 +2,12 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { GAME_CONFIG } from '../config/gameConfig';
 import { logicalSizeToMeters } from '../domain/worldCoordinates';
+import {
+  getNorthCrystalStreamZ,
+  getValleyBoundaryPoint,
+  getValleyBoundaryPolygon,
+  getWestLavaRiverX,
+} from '../domain/worldShape';
 import type { AssetRegistry } from './AssetRegistry';
 import type { PhysicsWorld } from './PhysicsWorld';
 import { FoliageMotion } from './FoliageMotion';
@@ -20,6 +26,122 @@ export interface WorldEnvironmentHandles {
   setMeteorUrgency: (urgency01: number) => void;
   updateAtmosphere: (timeSec: number, camX: number, camZ: number) => void;
   dispose: () => void;
+}
+
+function scaleShapeGeometryUVs(geo: THREE.BufferGeometry, tileMeters: number): void {
+  const uv = geo.attributes.uv;
+  if (!uv) return;
+  const inv = 1 / tileMeters;
+  for (let i = 0; i < uv.count; i++) {
+    uv.setXY(i, uv.getX(i) * inv, uv.getY(i) * inv);
+  }
+  uv.needsUpdate = true;
+}
+
+function createPolygonFloorGeometry(
+  points: readonly { x: number; z: number }[],
+  tileMeters: number,
+): THREE.ShapeGeometry {
+  const shape = new THREE.Shape();
+  shape.moveTo(points[0].x, -points[0].z);
+  for (let i = 1; i < points.length; i++) {
+    shape.lineTo(points[i].x, -points[i].z);
+  }
+  shape.closePath();
+  const geo = new THREE.ShapeGeometry(shape);
+  scaleShapeGeometryUVs(geo, tileMeters);
+  return geo;
+}
+
+function createSplineBiomeGeometry(
+  controlPts: readonly [number, number][],
+  tileMeters: number,
+  segments = 64,
+): THREE.ShapeGeometry {
+  const curve = new THREE.CatmullRomCurve3(
+    controlPts.map(([wx, wz]) => new THREE.Vector3(wx, 0, wz)),
+    true,
+    'catmullrom',
+    0.55,
+  );
+  const sampled = curve.getPoints(segments).map((v) => ({ x: v.x, z: v.z }));
+  return createPolygonFloorGeometry(sampled, tileMeters);
+}
+
+function createChamferedRectPoints(
+  halfW: number,
+  halfD: number,
+  chamfer: number,
+): { x: number; z: number }[] {
+  const c = Math.min(chamfer, halfW * 0.45, halfD * 0.45);
+  return [
+    { x: -halfW + c, z: -halfD },
+    { x: halfW - c, z: -halfD },
+    { x: halfW, z: -halfD + c },
+    { x: halfW, z: halfD - c },
+    { x: halfW - c, z: halfD },
+    { x: -halfW + c, z: halfD },
+    { x: -halfW, z: halfD - c },
+    { x: -halfW, z: -halfD + c },
+  ];
+}
+
+function createRibbonGeometry(
+  points: readonly THREE.Vector3[],
+  width: number,
+  yHeight = 0.026,
+  uvRepeatLength = 4.0,
+): THREE.BufferGeometry {
+  const count = points.length;
+  const positions = new Float32Array(count * 2 * 3);
+  const uvs = new Float32Array(count * 2 * 2);
+  const indices: number[] = [];
+
+  let accumDist = 0;
+  for (let i = 0; i < count; i++) {
+    const p = points[i];
+    if (i > 0) {
+      accumDist += p.distanceTo(points[i - 1]);
+    }
+    const prev = points[Math.max(0, i - 1)];
+    const next = points[Math.min(count - 1, i + 1)];
+    const tx = next.x - prev.x;
+    const tz = next.z - prev.z;
+    const len = Math.hypot(tx, tz) || 1;
+    const nx = -tz / len;
+    const nz = tx / len;
+    const half = width * 0.5;
+
+    const vi = i * 6;
+    positions[vi] = p.x + nx * half;
+    positions[vi + 1] = yHeight;
+    positions[vi + 2] = p.z + nz * half;
+    positions[vi + 3] = p.x - nx * half;
+    positions[vi + 4] = yHeight;
+    positions[vi + 5] = p.z - nz * half;
+
+    const uvi = i * 4;
+    const vCoord = accumDist / uvRepeatLength;
+    uvs[uvi] = 0;
+    uvs[uvi + 1] = vCoord;
+    uvs[uvi + 2] = 1;
+    uvs[uvi + 3] = vCoord;
+
+    if (i < count - 1) {
+      const a = i * 2;
+      const b = i * 2 + 1;
+      const c = (i + 1) * 2;
+      const d = (i + 1) * 2 + 1;
+      indices.push(a, c, b, b, c, d);
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
 }
 
 export class WorldBuilder {
@@ -79,9 +201,9 @@ export class WorldBuilder {
     WorldBuilder.buildKitchenWallsAndGarlands(overworldGroup, assets, physics);
     WorldBuilder.buildWestVolcanicRiverAndBridges(overworldGroup, assets, physics);
     WorldBuilder.buildNorthCrystalStreamAndBridge(overworldGroup, assets, physics);
-    WorldBuilder.buildSouthFossilCanyonArches(overworldGroup, assets);
-    WorldBuilder.buildEastTempleRuinsProps(overworldGroup, assets);
-    const foliage = WorldBuilder.buildTreesAndFoliage(overworldGroup);
+    WorldBuilder.buildSouthFossilCanyonArches(overworldGroup, assets, physics);
+    WorldBuilder.buildEastTempleRuinsProps(overworldGroup, assets, physics);
+    const foliage = WorldBuilder.buildTreesAndFoliage(overworldGroup, physics);
     WorldBuilder.buildHorizonLandmarks(overworldGroup, assets);
 
     const updateLightsTarget = (tx: number, tz: number) => {
@@ -125,88 +247,243 @@ export class WorldBuilder {
   }
 
   private static buildOpenWorldFloors(group: THREE.Group, assets: AssetRegistry): void {
-    const { halfWidth: hw, halfDepth: hd } = GAME_CONFIG.openWorld; // 68m x 54m
-
-    const addFloor = (
-      cx: number,
-      cz: number,
-      w: number,
-      d: number,
-      texKey: string,
-      fallbackColor: number,
-      repX: number,
-      repY: number,
-    ) => {
-      const mat = assets.getPbrMaterial(`floor_${texKey}`, {
-        key: texKey,
-        color: fallbackColor,
+    const getMat = (id: string, key: string, color: number, roughness = 0.85) => {
+      const mat = assets.getPbrMaterial(id, {
+        key,
+        color,
+        roughness,
         hasAlbedo: true,
         hasNormal: true,
         hasRoughness: true,
-        repeatX: repX,
-        repeatY: repY,
+        repeatX: 1,
+        repeatY: 1,
       });
-      if (texKey === 'kitchen_tile') {
+      return mat;
+    };
+
+    // 1. Base organic earth valley extending slightly beneath perimeter cliffs
+    const basePoly = getValleyBoundaryPolygon(64, -14);
+    const baseGeo = createPolygonFloorGeometry(basePoly, 4.6);
+    const baseMat = getMat('floor_organic_base', 'volcanic', 0x3b2d28, 0.92);
+    baseMat.color.setHex(0xb8a398);
+    const baseMesh = new THREE.Mesh(baseGeo, baseMat);
+    baseMesh.rotation.x = -Math.PI / 2;
+    baseMesh.position.y = 0;
+    baseMesh.receiveShadow = true;
+    group.add(baseMesh);
+
+    // 2. Four overlapping organic curved biome islands (staggered y heights prevent Z-fighting)
+    const addBiomeLobe = (
+      id: string,
+      key: string,
+      color: number,
+      controlPts: [number, number][],
+      yLevel: number,
+      tileMeters: number,
+    ) => {
+      const mat = getMat(id, key, color, 0.88);
+      if (key === 'kitchen_tile') {
         mat.color.setHex(0xd6c8b5);
-        mat.roughness = 0.96;
+        mat.roughness = 0.95;
       }
-      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, d), mat);
+      const mesh = new THREE.Mesh(createSplineBiomeGeometry(controlPts, tileMeters), mat);
       mesh.rotation.x = -Math.PI / 2;
-      mesh.position.set(cx, 0, cz);
+      mesh.position.y = yLevel;
       mesh.receiveShadow = true;
       group.add(mesh);
     };
 
-    // Exact non-overlapping 5-region floor mosaic across 136m x 108m valley (ZERO Z-fighting!)
-    // Center Taquería: 24m x 20m (-12..12, -10..10)
-    addFloor(0, 0, 24, 20, 'kitchen_tile', 0xe6be83, 8, 7);
-    // West Volcanic Caldera: x -68..-12 (w 56m), z -54..54 (d 108m)
-    addFloor(-(12 + hw) / 2, 0, hw - 12, hd * 2, 'volcanic', 0x4b2e2b, 18, 34);
-    // East Pyramid Ruins: x 12..68 (w 56m), z -54..54 (d 108m)
-    addFloor((12 + hw) / 2, 0, hw - 12, hd * 2, 'ruins', 0x5c6473, 18, 34);
-    // North Crystal Jungle: x -12..12 (w 24m), z -54..-10 (d 44m)
-    addFloor(0, -(10 + hd) / 2, 24, hd - 10, 'forest', 0x2b3a2e, 8, 14);
-    // South Fossil Canyon: x -12..12 (w 24m), z 10..54 (d 44m)
-    addFloor(0, (10 + hd) / 2, 24, hd - 10, 'canyon', 0x9a4e36, 8, 14);
+    // West Volcanic Caldera (curved organic western basin)
+    addBiomeLobe(
+      'floor_volcanic',
+      'volcanic',
+      0x4b2e2b,
+      [
+        [-11, -18],
+        [-22, -39],
+        [-48, -42],
+        [-68, -22],
+        [-71, 2],
+        [-64, 28],
+        [-43, 44],
+        [-20, 39],
+        [-11, 16],
+      ],
+      0.008,
+      4.2,
+    );
 
-    // Stone walkways connecting all 4 gates deep into outer valley
-    const pathMat = assets.getPbrMaterial('walkway_ruins', {
-      key: 'ruins',
-      color: 0x64748b,
-      hasAlbedo: true,
-      hasNormal: true,
-      hasRoughness: true,
-      repeatX: 6,
-      repeatY: 1,
-    });
-    const sandstonePath = assets.getPbrMaterial('walkway_sandstone', {
-      key: 'sandstone',
-      color: 0xb45309,
-      hasAlbedo: true,
-      hasNormal: true,
-      hasRoughness: true,
-      repeatX: 5,
-      repeatY: 1,
-    });
+    // East Sun Ruins Terrace (sweeping sandstone & ancient stone plateau)
+    addBiomeLobe(
+      'floor_ruins',
+      'ruins',
+      0x5c6473,
+      [
+        [11, -17],
+        [24, -40],
+        [52, -39],
+        [69, -18],
+        [72, 4],
+        [65, 29],
+        [44, 43],
+        [21, 38],
+        [11, 17],
+      ],
+      0.011,
+      4.2,
+    );
 
-    const addPath = (cx: number, cz: number, w: number, d: number, mat = pathMat) => {
-      const m = new THREE.Mesh(new THREE.BoxGeometry(w, 0.03, d), mat);
-      m.position.set(cx, 0.015, cz);
-      m.receiveShadow = true;
-      group.add(m);
+    // North Crystal Emerald Oasis
+    addBiomeLobe(
+      'floor_forest',
+      'forest',
+      0x2b3a2e,
+      [
+        [-24, -12],
+        [-27, -33],
+        [-15, -52],
+        [0, -58],
+        [16, -52],
+        [26, -34],
+        [23, -12],
+        [0, -9],
+      ],
+      0.014,
+      3.8,
+    );
+
+    // South Fossil Badlands Canyon
+    addBiomeLobe(
+      'floor_canyon',
+      'canyon',
+      0x9a4e36,
+      [
+        [-25, 13],
+        [-26, 35],
+        [-14, 52],
+        [0, 57],
+        [15, 52],
+        [27, 36],
+        [24, 13],
+        [0, 9],
+      ],
+      0.017,
+      4.0,
+    );
+
+    // 3. Softened chamfered Taquería terrace + courtyard
+    const skirtMat = getMat('kitchen_skirt_sandstone', 'sandstone', 0xb45309, 0.82);
+    const skirtMesh = new THREE.Mesh(
+      createPolygonFloorGeometry(createChamferedRectPoints(13.4, 11.4, 3.6), 3.6),
+      skirtMat,
+    );
+    skirtMesh.rotation.x = -Math.PI / 2;
+    skirtMesh.position.y = 0.020;
+    skirtMesh.receiveShadow = true;
+    group.add(skirtMesh);
+
+    const tileMat = getMat('floor_kitchen_tile', 'kitchen_tile', 0xe6be83, 0.95);
+    tileMat.color.setHex(0xd6c8b5);
+    const kitchenMesh = new THREE.Mesh(
+      createPolygonFloorGeometry(createChamferedRectPoints(12.2, 10.2, 3.1), 3.0),
+      tileMat,
+    );
+    kitchenMesh.rotation.x = -Math.PI / 2;
+    kitchenMesh.position.y = 0.023;
+    kitchenMesh.receiveShadow = true;
+    group.add(kitchenMesh);
+
+    // 4. Organic winding Catmull-Rom walkways radiating from the 4 Taquería gates
+    const pathMat = getMat('walkway_ruins', 'ruins', 0x64748b, 0.82);
+    const sandstonePath = getMat('walkway_sandstone', 'sandstone', 0xb45309, 0.8);
+
+    const addCurvedPath = (
+      waypoints: [number, number][],
+      width: number,
+      mat: THREE.Material,
+    ) => {
+      const curve = new THREE.CatmullRomCurve3(
+        waypoints.map(([wx, wz]) => new THREE.Vector3(wx, 0, wz)),
+        false,
+        'catmullrom',
+        0.5,
+      );
+      const pts = curve.getPoints(32);
+      const ribbon = new THREE.Mesh(createRibbonGeometry(pts, width, 0.027, 3.6), mat);
+      ribbon.receiveShadow = true;
+      group.add(ribbon);
     };
 
-    // West volcanic stone road + branch toward West Portal (-48, -12)
-    addPath(-23, 0, 22, 3.6);
-    addPath(-44, 0, 12, 3.6);
-    addPath(-44, -12, 12, 3.6);
-    // East sandstone road + branch to East Portal (48, -12)
-    addPath(30, 0, 36, 3.6, sandstonePath);
-    addPath(45, -6, 4.2, 14, sandstonePath);
-    // North forest path to North Portal (0, -40)
-    addPath(0, -25, 4.2, 30);
-    // South canyon trail
-    addPath(0, 29, 4.4, 38, sandstonePath);
+    // West trail -> south lava bridge -> Magma Portal (-48, -12)
+    addCurvedPath(
+      [
+        [-11.8, 0],
+        [-21, 1.8],
+        [-31, 0.6],
+        [-36, 0],
+        [-43, -4.5],
+        [-48, -12],
+      ],
+      3.4,
+      pathMat,
+    );
+    // West North-bridge shortcut (-36, -12)
+    addCurvedPath(
+      [
+        [-26, -8],
+        [-36, -12],
+        [-48, -12],
+      ],
+      3.0,
+      pathMat,
+    );
+    // East sandstone trail -> Sun Portal (48, -12)
+    addCurvedPath(
+      [
+        [11.8, 0],
+        [23, -1.6],
+        [35, -4.2],
+        [43.5, -8.5],
+        [48, -12],
+      ],
+      3.5,
+      sandstonePath,
+    );
+    // East southern ruins branch to puzzle plaza
+    addCurvedPath(
+      [
+        [18, -0.8],
+        [24.5, 4.0],
+        [26, 9.5],
+      ],
+      3.0,
+      sandstonePath,
+    );
+    // North crystal trail -> wooden bridge -> Crystal Portal (0, -40)
+    addCurvedPath(
+      [
+        [0, -9.9],
+        [-1.4, -17],
+        [0, -24],
+        [1.4, -32],
+        [0, -40],
+      ],
+      3.6,
+      pathMat,
+    );
+    // South fossil canyon trail -> ribcage arches -> south relic clearing
+    addCurvedPath(
+      [
+        [0, 9.9],
+        [1.5, 16],
+        [0, 22],
+        [-1.3, 29],
+        [0, 36],
+        [0, 44],
+      ],
+      3.8,
+      sandstonePath,
+    );
   }
 
   private static buildKitchenWallsAndGarlands(
@@ -216,8 +493,9 @@ export class WorldBuilder {
   ): void {
     const { tileSize } = GAME_CONFIG.world;
 
+    // Exclude the 4 extreme corners so we can sculpt round stone watchtowers instead of harsh square corners
     const wallCoords: { x: number; z: number }[] = [];
-    const nsX = [4.16, 6.08, 8.0, 9.92, 11.84];
+    const nsX = [4.16, 6.08, 8.0, 9.92];
     for (const ax of nsX) {
       wallCoords.push({ x: ax, z: -9.92 }, { x: -ax, z: -9.92 });
       wallCoords.push({ x: ax, z: 9.92 }, { x: -ax, z: 9.92 });
@@ -257,6 +535,36 @@ export class WorldBuilder {
     instancedWalls.instanceMatrix.needsUpdate = true;
     group.add(instancedWalls);
 
+    // 4 Cylindrical Stone Corner Watchtowers with terracotta caps (softens Taquería silhouette!)
+    const lintelMat = assets.getPbrMaterial('gate_lintel', {
+      key: 'sandstone',
+      color: 0xb45309,
+      roughness: 0.78,
+      hasAlbedo: true,
+      hasNormal: true,
+      hasRoughness: true,
+    });
+    const corners: [number, number][] = [
+      [-11.84, -9.92],
+      [11.84, -9.92],
+      [-11.84, 9.92],
+      [11.84, 9.92],
+    ];
+    for (const [cx, cz] of corners) {
+      const tower = new THREE.Mesh(
+        new THREE.CylinderGeometry(1.24, 1.42, 2.2, 12),
+        wallMat,
+      );
+      tower.position.set(cx, 1.1, cz);
+      tower.castShadow = true;
+      tower.receiveShadow = true;
+      const cap = new THREE.Mesh(new THREE.ConeGeometry(1.48, 0.72, 12), lintelMat);
+      cap.position.set(cx, 2.55, cz);
+      cap.castShadow = true;
+      group.add(tower, cap);
+      physics.addStaticCylinder(cx, cz, 1.38, 2.8);
+    }
+
     const gateOffsets: [number, number][] = [
       [-3.6, -9.92],
       [3.6, -9.92],
@@ -269,7 +577,7 @@ export class WorldBuilder {
     ];
 
     const instPillars = new THREE.InstancedMesh(
-      new THREE.BoxGeometry(0.95, 2.6, 0.95),
+      new THREE.CylinderGeometry(0.46, 0.54, 2.6, 10),
       wallMat,
       gateOffsets.length,
     );
@@ -281,19 +589,11 @@ export class WorldBuilder {
       dummy.scale.setScalar(1);
       dummy.updateMatrix();
       instPillars.setMatrixAt(idx, dummy.matrix);
-      physics.addStaticBox(px, pz, 0.48, 0.48, 2.6);
+      physics.addStaticCylinder(px, pz, 0.54, 2.6);
     });
     instPillars.instanceMatrix.needsUpdate = true;
     group.add(instPillars);
 
-    const lintelMat = assets.getPbrMaterial('gate_lintel', {
-      key: 'sandstone',
-      color: 0xb45309,
-      roughness: 0.78,
-      hasAlbedo: true,
-      hasNormal: true,
-      hasRoughness: true,
-    });
     const lintelDefs: [number, number, number][] = [
       [0, -9.92, 0],
       [0, 9.92, 0],
@@ -317,7 +617,7 @@ export class WorldBuilder {
     instLintels.instanceMatrix.needsUpdate = true;
     group.add(instLintels);
 
-    // Gate braziers & warm torches + festive Papel Picado fiesta bunting across each arch
+    // Gate braziers & warm torches + colorful Papel Picado fiesta bunting across each arch
     const brazierMat = new THREE.MeshStandardMaterial({
       color: 0x334155,
       metalness: 0.42,
@@ -359,7 +659,6 @@ export class WorldBuilder {
     instTorches.instanceMatrix.needsUpdate = true;
     group.add(instTorches);
 
-    // Colorful Papel Picado pennants hung below each gate lintel (y = 2.48m, clear of dinos!)
     const fiestaPalette = [0xf43f5e, 0xfacc15, 0x22d3ee, 0x4ade80, 0xf97316];
     const flagGeo = new THREE.ConeGeometry(0.24, 0.34, 3);
     const flagMats = fiestaPalette.map(
@@ -391,7 +690,7 @@ export class WorldBuilder {
     assets: AssetRegistry,
     physics: PhysicsWorld,
   ): void {
-    // Glowing lava river at x = -36 (spans z = -54..54), crossed by bridges at z = 0 & z = -12
+    // Organic S-curve lava river along getWestLavaRiverX(z), exact at bridges z = 0 and z = -12
     const lavaMat = assets.getPbrMaterial('west_lava_river', {
       key: 'lava',
       color: 0xf97316,
@@ -400,11 +699,14 @@ export class WorldBuilder {
       roughness: 0.45,
       hasAlbedo: true,
       hasNormal: true,
-      repeatX: 2,
-      repeatY: 16,
+      repeatX: 1,
+      repeatY: 1,
     });
-    const river = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.06, 106), lavaMat);
-    river.position.set(-36, 0.03, 0);
+    const riverPts: THREE.Vector3[] = [];
+    for (let z = -45; z <= 45; z += 1.5) {
+      riverPts.push(new THREE.Vector3(getWestLavaRiverX(z), 0, z));
+    }
+    const river = new THREE.Mesh(createRibbonGeometry(riverPts, 4.4, 0.035, 3.6), lavaMat);
     group.add(river);
 
     const bridgeMat = assets.getPbrMaterial('bridge_stone', {
@@ -416,7 +718,7 @@ export class WorldBuilder {
       repeatX: 2,
       repeatY: 2,
     });
-    // Two sturdy walkable stone bridges at z = 0 and z = -12
+    // Two sturdy walkable stone bridges at z = 0 and z = -12 (exact x = -36)
     for (const bz of [0, -12]) {
       const deck = new THREE.Mesh(new THREE.BoxGeometry(6.8, 0.14, 5.4), bridgeMat);
       deck.position.set(-36, 0.07, bz);
@@ -425,18 +727,37 @@ export class WorldBuilder {
       group.add(deck);
 
       for (const side of [-1, 1] as const) {
+        const curbZ = bz + side * 2.55;
         const curb = new THREE.Mesh(new THREE.BoxGeometry(6.8, 0.36, 0.36), bridgeMat);
-        curb.position.set(-36, 0.24, bz + side * 2.55);
+        curb.position.set(-36, 0.24, curbZ);
         curb.castShadow = true;
         group.add(curb);
+        // Solid bridge curb collider so dinos walk over bridges cleanly without sliding off sides
+        physics.addStaticBox(-36, curbZ, 3.4, 0.22, 1.8);
       }
     }
 
-    // Physics barriers ONLY along open lava water segments (keep both bridge corridors wide open!)
-    // Open spans: z = -54..-15 (c -34.5, h 19.5), z = -9..-3 (c -6, h 3), z = 3..54 (c 28.5, h 25.5)
-    physics.addStaticBox(-36, -34.5, 1.9, 19.3, 2.5);
-    physics.addStaticBox(-36, -6.0, 1.9, 2.8, 2.5);
-    physics.addStaticBox(-36, 28.5, 1.9, 25.3, 2.5);
+    // Oriented river barrier segments following the S-curve, leaving both bridge corridors open
+    const spans: [number, number][] = [
+      [-45, -15.0],
+      [-9.0, -3.0],
+      [3.0, 45],
+    ];
+    for (const [zStart, zEnd] of spans) {
+      const segs = Math.max(2, Math.ceil((zEnd - zStart) / 3.2));
+      const step = (zEnd - zStart) / segs;
+      for (let i = 0; i < segs; i++) {
+        const z0 = zStart + i * step;
+        const z1 = zStart + (i + 1) * step;
+        const x0 = getWestLavaRiverX(z0);
+        const x1 = getWestLavaRiverX(z1);
+        const dx = x1 - x0;
+        const dz = z1 - z0;
+        const len = Math.hypot(dx, dz);
+        const yawRad = Math.atan2(-dz, dx);
+        physics.addStaticOrientedBox((x0 + x1) * 0.5, (z0 + z1) * 0.5, len * 0.5 + 0.2, 2.0, 2.5, yawRad);
+      }
+    }
   }
 
   private static buildNorthCrystalStreamAndBridge(
@@ -452,12 +773,31 @@ export class WorldBuilder {
       roughness: 0.18,
       hasAlbedo: true,
       hasNormal: true,
-      repeatX: 5,
+      repeatX: 1,
       repeatY: 1,
     });
-    const stream = new THREE.Mesh(new THREE.BoxGeometry(24, 0.05, 3.6), waterMat);
-    stream.position.set(0, 0.025, -24);
+    const streamPts: THREE.Vector3[] = [];
+    for (let x = -16; x <= 16; x += 1.0) {
+      streamPts.push(new THREE.Vector3(x, 0, getNorthCrystalStreamZ(x)));
+    }
+    const stream = new THREE.Mesh(createRibbonGeometry(streamPts, 3.6, 0.032, 3.2), waterMat);
     group.add(stream);
+
+    // Crystal spring boulder outcrops capping both ends of the North stream
+    const springMat = assets.getPbrMaterial('stream_spring_rock', {
+      key: 'stone_wall',
+      color: 0x475569,
+      hasAlbedo: true,
+      hasNormal: true,
+    });
+    for (const endX of [-16.6, 16.6]) {
+      const endZ = getNorthCrystalStreamZ(endX);
+      const outcrop = new THREE.Mesh(new THREE.DodecahedronGeometry(1.35, 0), springMat);
+      outcrop.position.set(endX, 0.85, endZ);
+      outcrop.castShadow = true;
+      group.add(outcrop);
+      physics.addStaticCylinder(endX, endZ, 1.35, 2.6);
+    }
 
     const woodMat = assets.getPbrMaterial('wood', {
       key: 'wood',
@@ -466,7 +806,6 @@ export class WorldBuilder {
       hasNormal: true,
       hasRoughness: true,
     });
-    // Wide timber plank bridge centered at x = 0 (-3.2..3.2)
     for (let i = -3; i <= 3; i++) {
       const plank = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.12, 0.52), woodMat);
       plank.position.set(0, 0.08, -24 + i * 0.62);
@@ -475,19 +814,39 @@ export class WorldBuilder {
       group.add(plank);
     }
     for (const side of [-1, 1] as const) {
+      const railX = side * 2.75;
       const rail = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.36, 4.8), woodMat);
-      rail.position.set(side * 2.75, 0.24, -24);
+      rail.position.set(railX, 0.24, -24);
       group.add(rail);
+      physics.addStaticBox(railX, -24, 0.22, 2.4, 1.8);
     }
 
-    // Stream physics barriers strictly flanking the bridge sides
-    physics.addStaticBox(-7.8, -24, 4.4, 1.5, 2.5);
-    physics.addStaticBox(7.8, -24, 4.4, 1.5, 2.5);
+    // Oriented stream barriers flanking the wooden bridge
+    const streamSpans: [number, number][] = [
+      [-16.0, -3.1],
+      [3.1, 16.0],
+    ];
+    for (const [xStart, xEnd] of streamSpans) {
+      const segs = 4;
+      const step = (xEnd - xStart) / segs;
+      for (let i = 0; i < segs; i++) {
+        const x0 = xStart + i * step;
+        const x1 = xStart + (i + 1) * step;
+        const z0 = getNorthCrystalStreamZ(x0);
+        const z1 = getNorthCrystalStreamZ(x1);
+        const dx = x1 - x0;
+        const dz = z1 - z0;
+        const len = Math.hypot(dx, dz);
+        const yawRad = Math.atan2(-dz, dx);
+        physics.addStaticOrientedBox((x0 + x1) * 0.5, (z0 + z1) * 0.5, len * 0.5 + 0.2, 1.65, 2.5, yawRad);
+      }
+    }
   }
 
   private static buildSouthFossilCanyonArches(
     group: THREE.Group,
     assets: AssetRegistry,
+    physics: PhysicsWorld,
   ): void {
     const boneMat = new THREE.MeshStandardMaterial({
       color: 0xfef3c7,
@@ -502,7 +861,7 @@ export class WorldBuilder {
       hasRoughness: true,
     });
 
-    // Walkable Giant Dinosaur Ribcage Arches spanning overhead across South Canyon road
+    // Walkable Giant Dinosaur Ribcage Arches (rib base pedestals are solid; center canyon road is wide open!)
     for (const az of [22, 36]) {
       for (const side of [-1, 1] as const) {
         const rib = new THREE.Mesh(
@@ -513,6 +872,7 @@ export class WorldBuilder {
         rib.rotation.y = side === 1 ? 0 : Math.PI;
         rib.castShadow = true;
         group.add(rib);
+        physics.addStaticCylinder(side * 5.6, az, 0.56, 2.6);
       }
       const vertebra = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 1.1, 8), boneMat);
       vertebra.position.set(0, 5.55, az);
@@ -520,12 +880,12 @@ export class WorldBuilder {
       group.add(vertebra);
     }
 
-    // Canyon mesa hoodoo spires along eastern/western margins of South Canyon
+    // Solid Canyon mesa hoodoo spires along South Canyon flanks
     const hoodoos: [number, number, number][] = [
       [-10.2, 18, 3.2],
       [10.2, 24, 3.8],
       [-10.4, 38, 4.4],
-      [10.4, 45, 3.6],
+      [10.4, 42, 3.6],
     ];
     for (const [hx, hz, hh] of hoodoos) {
       const mesa = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.7, hh, 7), sandstoneMat);
@@ -533,12 +893,14 @@ export class WorldBuilder {
       mesa.castShadow = true;
       mesa.receiveShadow = true;
       group.add(mesa);
+      physics.addStaticCylinder(hx, hz, 1.58, hh);
     }
   }
 
   private static buildEastTempleRuinsProps(
     group: THREE.Group,
     assets: AssetRegistry,
+    physics: PhysicsWorld,
   ): void {
     const sandstoneMat = assets.getPbrMaterial('east_columns', {
       key: 'sandstone',
@@ -550,10 +912,10 @@ export class WorldBuilder {
     });
     const colPositions: [number, number, number][] = [
       [38, -24, 4.2],
-      [56, -24, 5.2],
-      [58, 18, 4.8],
-      [38, 28, 3.6],
-      [60, -2, 5.4],
+      [52, -19, 5.2],
+      [51, 16, 4.8],
+      [38, 26, 3.6],
+      [55, -2, 5.4],
     ];
     for (const [cx, cz, ch] of colPositions) {
       const col = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.75, ch, 10), sandstoneMat);
@@ -561,9 +923,10 @@ export class WorldBuilder {
       col.castShadow = true;
       col.receiveShadow = true;
       group.add(col);
+      physics.addStaticCylinder(cx, cz, 0.8, ch);
     }
 
-    // glowing cyan crystal spire cluster in North Crystal Jungle edges
+    // Solid glowing cyan crystal spires flanking North Crystal Jungle
     const crystalMat = new THREE.MeshStandardMaterial({
       color: 0x38bdf8,
       emissive: 0x0284c7,
@@ -573,8 +936,8 @@ export class WorldBuilder {
     const crystalSpots: [number, number, number][] = [
       [-9.5, -34, 1.4],
       [9.5, -32, 1.6],
-      [-9.2, -46, 1.9],
-      [9.6, -48, 1.7],
+      [-9.2, -43, 1.9],
+      [9.6, -42, 1.7],
     ];
     for (const [kx, kz, sc] of crystalSpots) {
       const shard = new THREE.Mesh(new THREE.OctahedronGeometry(0.75 * sc, 0), crystalMat);
@@ -583,35 +946,40 @@ export class WorldBuilder {
       shard.rotation.z = kx < 0 ? -0.18 : 0.18;
       shard.castShadow = true;
       group.add(shard);
+      physics.addStaticCylinder(kx, kz, 0.62 * sc, sc * 2.4);
     }
   }
 
-  private static buildTreesAndFoliage(group: THREE.Group): FoliageMotion {
+  private static buildTreesAndFoliage(
+    group: THREE.Group,
+    physics: PhysicsWorld,
+  ): FoliageMotion {
+    // Organic grove clusters strictly inside the oval valley & clear of paths/nodes/portals
     const palmSpots: [number, number][] = [
       [-20, -22],
-      [-28, -36],
-      [-50, -34],
-      [-58, -18],
-      [-56, 18],
-      [-48, 36],
+      [-28, -32],
+      [-43, -29],
+      [-54, -18],
+      [-54, 14],
+      [-45, 31],
       [-26, 26],
-      [-22, 42],
+      [-22, 38],
       [20, -24],
-      [34, -36],
-      [54, -38],
-      [62, -22],
-      [60, 22],
-      [48, 36],
+      [34, -32],
+      [48, -28],
+      [55, -18],
+      [54, 16],
+      [44, 30],
       [22, 34],
-      [34, 42],
-      [-9, -18],
-      [9, -18],
+      [34, 37],
+      [-9, -17],
+      [9, -17],
       [-9, -30],
       [9, -30],
-      [-60, 2],
-      [62, 6],
-      [-52, -44],
-      [50, -44],
+      [-56, 2],
+      [56, 4],
+      [-39, -34],
+      [38, -34],
     ];
 
     const trunkMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.85 });
@@ -638,6 +1006,7 @@ export class WorldBuilder {
       dummy.scale.set(1, hScale, 1);
       dummy.updateMatrix();
       trunks.setMatrixAt(idx, dummy.matrix);
+      physics.addStaticCylinder(px, pz, 0.44, 3.2 * hScale);
     });
     trunks.instanceMatrix.needsUpdate = true;
     group.add(trunks, crowns);
@@ -659,6 +1028,14 @@ export class WorldBuilder {
       hasAlbedo: true,
       hasNormal: true,
       repeatX: 6,
+      repeatY: 4,
+    });
+    const canyonMat = assets.getPbrMaterial('horizon_canyon', {
+      key: 'canyon',
+      color: 0x9a4e36,
+      hasAlbedo: true,
+      hasNormal: true,
+      repeatX: 4,
       repeatY: 4,
     });
 
@@ -703,7 +1080,6 @@ export class WorldBuilder {
       tier.receiveShadow = true;
       pyramidGroup.add(tier);
     });
-    // Sun temple shrine atop pyramid
     const shrine = new THREE.Mesh(
       new THREE.BoxGeometry(6.5, 4.2, 6.5),
       new THREE.MeshStandardMaterial({
@@ -751,7 +1127,7 @@ export class WorldBuilder {
       group.add(spire);
     }
 
-    // 4. Full 360-degree distant mountain ridge silhouettes (zero void horizon!)
+    // 4. Full 360-degree distant mountain ridge silhouettes (zero void horizon)
     const ridgeCount = 32;
     const mountainGeo = new THREE.ConeGeometry(20, 17, 6);
     const mountainInst = new THREE.InstancedMesh(mountainGeo, volcanicMat, ridgeCount);
@@ -770,26 +1146,40 @@ export class WorldBuilder {
     mountainInst.instanceMatrix.needsUpdate = true;
     group.add(mountainInst);
 
-    // Scenic outer-border boulder trim around playable 136m x 108m boundary
-    const { halfWidth: hw, halfDepth: hd } = GAME_CONFIG.openWorld;
-    const rockCount = 36;
-    const instRocks = new THREE.InstancedMesh(
-      new THREE.DodecahedronGeometry(1.4, 0),
-      volcanicMat,
-      rockCount,
-    );
+    // 5. Continuous 72-rock organic canyon cliff rim hugging the oval physics perimeter
+    const rockCount = 72;
+    const volcanicRocks: [number, number, number, number][] = [];
+    const canyonRocks: [number, number, number, number][] = [];
     for (let i = 0; i < rockCount; i++) {
       const a = (i / rockCount) * Math.PI * 2;
-      const rx = Math.cos(a) * (hw + 1.4);
-      const rz = Math.sin(a) * (hd + 1.4);
-      const s = 1.2 + (i % 4) * 0.5;
-      dummy.position.set(rx, s * 0.6, rz);
-      dummy.rotation.set(i * 0.5, i * 1.1, 0);
-      dummy.scale.setScalar(s);
-      dummy.updateMatrix();
-      instRocks.setMatrixAt(i, dummy.matrix);
+      const bp = getValleyBoundaryPoint(a, -2.0);
+      const sx = 2.0 + (i % 4) * 0.55;
+      const sy = 1.6 + ((i * 3) % 5) * 0.65;
+      const entry: [number, number, number, number] = [bp.x, bp.z, sx, sy];
+      if (bp.x > 8 || bp.z > 14) {
+        canyonRocks.push(entry);
+      } else {
+        volcanicRocks.push(entry);
+      }
     }
-    instRocks.instanceMatrix.needsUpdate = true;
-    group.add(instRocks);
+
+    const addCliffBatch = (items: [number, number, number, number][], mat: THREE.Material) => {
+      if (items.length === 0) return;
+      const inst = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1.5, 0), mat, items.length);
+      inst.castShadow = true;
+      inst.receiveShadow = true;
+      items.forEach(([rx, rz, sx, sy], idx) => {
+        dummy.position.set(rx, sy * 0.68, rz);
+        dummy.rotation.set(idx * 0.45, idx * 1.15, (idx % 3) * 0.2);
+        dummy.scale.set(sx, sy, sx);
+        dummy.updateMatrix();
+        inst.setMatrixAt(idx, dummy.matrix);
+      });
+      inst.instanceMatrix.needsUpdate = true;
+      group.add(inst);
+    };
+
+    addCliffBatch(volcanicRocks, volcanicMat);
+    addCliffBatch(canyonRocks, canyonMat);
   }
 }

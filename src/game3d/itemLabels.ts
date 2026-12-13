@@ -27,7 +27,7 @@ export function getItemSpanishLabel(item: CarriedItem | null): string {
     case 'CRYO_CRYSTAL':
       return 'Cristal Criogénico';
     case 'CRYO_S3_CUBE':
-      return 'Cubo Glacial-S3';
+      return 'Bucket Glacial AWS S3';
     case 'MAGMA_EMBER':
       return 'Brasa de Magma';
     case 'EXTINGUISHER':

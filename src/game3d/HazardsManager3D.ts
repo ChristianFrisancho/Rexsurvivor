@@ -3,6 +3,7 @@ import { GAME_CONFIG } from '../config/gameConfig';
 import {
   WORLD_UNITS_PER_METER,
 } from '../domain/worldCoordinates';
+import { clampToPlayableValley } from '../domain/worldShape';
 import type { MeshFactory, PterodactylRig } from '../engine3d/MeshFactory';
 import type { ParticlePool } from '../engine3d/ParticlePool';
 import { audioSystem } from '../systems/AudioSystem';
@@ -213,10 +214,9 @@ export class HazardsManager3D {
     if (this.fires.length >= cap) {
       return false;
     }
-    const hw = GAME_CONFIG.openWorld.halfWidth - 3;
-    const hd = GAME_CONFIG.openWorld.halfDepth - 3;
-    const cx = THREE.MathUtils.clamp(wx, -hw, hw);
-    const cz = THREE.MathUtils.clamp(wz, -hd, hd);
+    const clamped = clampToPlayableValley(wx, wz, 3.5);
+    const cx = clamped.x;
+    const cz = clamped.z;
 
     if (this.fires.some((f) => Math.hypot(f.wx - cx, f.wz - cz) < 2.0)) {
       return false;
@@ -319,8 +319,9 @@ export class HazardsManager3D {
       if (Math.hypot(wx - p.wx, wz - p.wz) > rangeMeters) continue;
 
       if (p.stolenItem) {
-        const clampedX = THREE.MathUtils.clamp(p.wx, -52, 52);
-        const clampedZ = THREE.MathUtils.clamp(p.wz, -40, 40);
+        const dropPos = clampToPlayableValley(p.wx, p.wz, 5.0);
+        const clampedX = dropPos.x;
+        const clampedZ = dropPos.z;
         kitchen.spawnGroundItem(clampedX, clampedZ, p.stolenItem);
         p.stolenItem = null;
         if (p.lootMesh) {

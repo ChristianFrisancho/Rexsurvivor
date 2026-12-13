@@ -143,7 +143,7 @@ export class ExteriorManager3D {
 
     // 4 Bonus Outer Open-World Resource Nodes (beyond river bridge & in south canyon)
     const outerChili5 = worldToLogical(-45, 10);
-    const outerChili6 = worldToLogical(-49, -26);
+    const outerChili6 = worldToLogical(-46, -21);
     const outerMeat4 = worldToLogical(-7, 30);
     const outerMeat5 = worldToLogical(7, 38);
     this.addResourceNode('chili_5', 'CHILI', outerChili5.x, outerChili5.y);
@@ -158,6 +158,7 @@ export class ExteriorManager3D {
       const { root, fruitsGroup } = this.factory.createChiliBushMesh();
       root.position.set(wx, 0, wz);
       this.scene.add(root);
+      this.physics.addStaticCylinder(wx, wz, 0.74, 2.0);
       this.resourceNodes.push({
         id,
         kind,
@@ -175,6 +176,7 @@ export class ExteriorManager3D {
       const { root, meatGroup } = this.factory.createMeatNestMesh();
       root.position.set(wx, 0, wz);
       this.scene.add(root);
+      this.physics.addStaticCylinder(wx, wz, 0.9, 1.8);
       this.resourceNodes.push({
         id,
         kind,
@@ -194,7 +196,7 @@ export class ExteriorManager3D {
     const { root: totemRoot, crystal } = this.factory.createMutationTotem();
     totemRoot.position.set(this.totemPos.x, 0, this.totemPos.z);
     this.scene.add(totemRoot);
-    this.physics.addStaticBox(this.totemPos.x, this.totemPos.z, 0.9, 0.9, 3.0);
+    this.physics.addStaticBox(this.totemPos.x, this.totemPos.z, 0.98, 0.98, 3.2);
     this.totemCrystal = crystal;
 
     this.plateA = this.factory.createPressurePlate();
@@ -215,22 +217,24 @@ export class ExteriorManager3D {
     this.cage = this.factory.createCageMesh();
     this.cage.root.position.set(cagePos.x, 0, cagePos.z);
     this.scene.add(this.cage.root);
+    this.physics.addRemovableStaticBox('east_cage', cagePos.x, cagePos.z, 1.12, 1.12, 2.4);
 
     const chestPos = logicalToWorld(1700, 1025);
     this.chest = this.factory.createGoldenChest();
     this.chest.root.position.set(chestPos.x, 0, chestPos.z);
     this.scene.add(this.chest.root);
+    this.physics.addStaticBox(chestPos.x, chestPos.z, 0.82, 0.65, 1.8);
   }
 
   private buildOpenWorldFeatures(): void {
-    // 6 Golden Fossil Relics hidden across the outer open-world valley
+    // 6 Golden Fossil Relics hidden inside the organic open-world oval
     const relicSpots: [string, number, number][] = [
-      ['relic_nw', -54, -36],
-      ['relic_sw', -54, 34],
-      ['relic_se', 54, 28],
-      ['relic_ne', 56, -34],
-      ['relic_north', 8, -44],
-      ['relic_south', 0, 47],
+      ['relic_nw', -46, -26],
+      ['relic_sw', -45, 25],
+      ['relic_se', 46, 23],
+      ['relic_ne', 47, -25],
+      ['relic_north', 8, -42],
+      ['relic_south', 0, 44],
     ];
     const goldMat = new THREE.MeshStandardMaterial({
       color: 0xfacc15,
@@ -279,7 +283,7 @@ export class ExteriorManager3D {
       mesh.castShadow = true;
       mesh.receiveShadow = true;
       this.scene.add(mesh);
-      this.physics.addRemovableStaticBox(id, wx, wz, 1.15, 1.15, 2.4);
+      this.physics.addRemovableStaticCylinder(id, wx, wz, 1.15, 2.4);
 
       const stashMesh = this.factory.createItemMesh({ type: 'GOLDEN_CHILI', state: 'READY' });
       stashMesh.position.set(wx, 0.3, wz);
@@ -516,10 +520,11 @@ export class ExteriorManager3D {
     if (evalRes.reward === 'MINI_DINO') {
       audioSystem.playPuzzleUnlock();
       this.cageOpenAnim = true;
+      this.physics.removeStaticCollider('east_cage');
       const cagePos = logicalToWorld(1560, 1025);
       this.particles.emitBurst(cagePos.x, 1.5, cagePos.z, 0x5eead4, 20, 5.0);
       onFloatingText(cagePos.x, 2.4, cagePos.z, '¡MINI-DINO LIBERADO!', '#5eead4');
-      this.spawnMiniDino(cagePos.x, cagePos.z);
+      this.spawnMiniDino(cagePos.x, cagePos.z + 1.65);
       for (const d of dinos) d.dinobotHoldingPlate = false;
     } else if (evalRes.reward === 'GOLDEN_CHILI') {
       audioSystem.playPuzzleUnlock();

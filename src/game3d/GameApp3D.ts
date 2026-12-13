@@ -25,6 +25,7 @@ import {
   type ComboState,
   type SpecialOrderState,
 } from '../domain/gameplayModifiers';
+import { selectCryoHuntSpots } from '../domain/laserOverheatLogic';
 import { getNextDinoClass } from '../domain/puzzleLogic';
 import {
   logicalToWorld,
@@ -138,7 +139,6 @@ export class GameApp3D {
 
   private meteorMesh!: THREE.Group;
   private laserBeamMesh?: THREE.Mesh;
-  private cryoCubeSpawned = false;
   private endDefeatReason: string | null = null;
 
   private appState: AppState = 'MENU';
@@ -370,6 +370,12 @@ export class GameApp3D {
         },
         onLaserMeltdown: () => {
           this.finishMatch(false, '¡El Núcleo Láser explotó por sobrecalentamiento picante!');
+        },
+        onLaserOverheatStarted: () => {
+          this.spawnCryoOverheatHunt();
+        },
+        onLaserCooled: () => {
+          this.hud.showAlertBanner('✅ ¡LÁSER ENFRIADO CON BUCKET AWS S3!', '#67e8f9');
         },
         onTacoDelivered: (itemType) => {
           if (this.playStyle === 'FREE_ROAM') {
@@ -632,7 +638,6 @@ export class GameApp3D {
     this.ambientVocalTimer = this.nextAmbientVocalDelay();
     this.ashEmberTimer = 0;
     this.extinctionBannerShown = false;
-    this.cryoCubeSpawned = false;
     this.endDefeatReason = null;
     audioSystem.stopExtinctionAlarm();
     audioSystem.resetVocalizationCooldowns();
@@ -883,22 +888,6 @@ export class GameApp3D {
     if (this.playStyle === 'MISSION' && this.timeRemaining <= 0) {
       this.finishMatch(false);
       return;
-    }
-    if (
-      this.playStyle === 'MISSION' &&
-      !this.cryoCubeSpawned &&
-      this.timeRemaining <= GAME_CONFIG.laser.iceCubeSpawnTimeSeconds
-    ) {
-      this.cryoCubeSpawned = true;
-      const safeNodes = this.exterior.resourceNodes;
-      const node = safeNodes[Math.floor(Math.random() * safeNodes.length)];
-      const angle = Math.random() * Math.PI * 2;
-      const radius = 0.6 + Math.random() * 0.8;
-      const cubeX = node.wx + Math.cos(angle) * radius;
-      const cubeZ = node.wz + Math.sin(angle) * radius;
-      this.kitchen.spawnGroundItem(cubeX, cubeZ, { type: 'CRYO_S3_CUBE', state: 'READY' });
-      this.spawnWorldFloatingText(cubeX, 2.1, cubeZ, '¡CUBO GLACIAL-S3!', '#67e8f9');
-      this.hud.showAlertBanner('¡CUBO GLACIAL-S3 DETECTADO EN EL MAPA!', '#67e8f9');
     }
 
     const isOverworld = this.realmManager.activeRealm === 'OVERWORLD';
@@ -1371,6 +1360,34 @@ export class GameApp3D {
     }
   }
 
+  private spawnCryoOverheatHunt(): void {
+    this.kitchen.clearCryoHuntItems();
+    const candidates = [
+      { id: 'cryo_w_north', wx: -19, wz: -15 },
+      { id: 'cryo_w_south', wx: -28, wz: 12 },
+      { id: 'cryo_w_far', wx: -45, wz: 3 },
+      { id: 'cryo_w_nw', wx: -43, wz: -17 },
+      { id: 'cryo_e_north', wx: 22, wz: -16 },
+      { id: 'cryo_e_south', wx: 35, wz: 14 },
+      { id: 'cryo_e_far', wx: 43, wz: -4 },
+      { id: 'cryo_n_glade', wx: -5, wz: -32 },
+      { id: 'cryo_s_mid', wx: 4, wz: 28 },
+      { id: 'cryo_s_deep', wx: -2, wz: 40 },
+    ];
+    const chosen = selectCryoHuntSpots(candidates, GAME_CONFIG.laser.cryoMarkerCount);
+    for (const spot of chosen) {
+      this.kitchen.spawnCryoBucket(spot.wx, spot.wz, !spot.isReal);
+      this.particles.emitBurst(spot.wx, 1.0, spot.wz, 0x67e8f9, 22, 5.2);
+      this.spawnWorldFloatingText(spot.wx, 2.3, spot.wz, '❄️ SEÑAL S3', '#67e8f9');
+    }
+    audioSystem.playCrystalChime(1.25);
+    this.shakeIntensity = Math.max(this.shakeIntensity, 0.3);
+    this.hud.showAlertBanner(
+      `🔥 ¡LÁSER CRÍTICO (${GAME_CONFIG.laser.meltdownDurationSeconds}s)! 3 BUCKETS S3 EN EL MAPA — ¡SOLO 1 ES REAL!`,
+      '#67e8f9',
+    );
+  }
+
   private throwHat(): void {
     const fromDino = this.activeDino;
     const toDino = fromDino === this.dino1 ? this.dino2 : this.dino1;
@@ -1628,37 +1645,61 @@ export class GameApp3D {
       hatCooldownTotal: GAME_CONFIG.timers.hatCooldownSeconds,
     });
 
-    const alerts = isOverworld ? this.hazards.getAlerts() : [];
-    const conqueredMap = this.realmManager.getConqueredMap();
-    const compassTargets = isOverworld
+    const cryoMarkers = isOverworld ? this.kitchen.getCryoMarkerPositions() : [];
+    const alerts = isOverworld
       ? [
-          ...this.realmManager.portals
-            .filter((p) => !conqueredMap[p.realm])
-            .map((p) => ({
-              x: p.wx,
-              z: p.wz,
-              label:
-                p.realm === 'MAGMA_SANCTUARY'
-                  ? 'Portal Magma'
-                  : p.realm === 'SUN_TEMPLE'
-                    ? 'Portal Sol'
-                    : 'Portal Cristales',
-              color:
-                p.realm === 'MAGMA_SANCTUARY'
-                  ? '#fdba74'
-                  : p.realm === 'SUN_TEMPLE'
-                    ? '#fef08a'
-                    : '#67e8f9',
-            })),
-          ...this.exterior.relics
-            .filter((r) => !r.collected)
-            .map((r) => ({
-              x: r.wx,
-              z: r.wz,
-              label: 'Reliquia',
-              color: '#facc15',
-            })),
+          ...this.hazards.getAlerts(),
+          ...cryoMarkers.map((m) => ({
+            id: m.id,
+            kind: 'CRYO' as const,
+            worldX: m.wx,
+            worldY: m.wz,
+            label: '❄️ BUCKET S3?',
+          })),
         ]
+      : [];
+    const conqueredMap = this.realmManager.getConqueredMap();
+    const holdingCryo = [this.dino1, this.dino2].some(
+      (d) => d.carriedItem?.type === 'CRYO_S3_CUBE',
+    );
+    const compassTargets = isOverworld
+      ? holdingCryo
+        ? [{ x: 0, z: 0, label: '❄️ ¡ENFRIAR LÁSER!', color: '#67e8f9' }]
+        : this.kitchen.isCriticalOverheat && cryoMarkers.length > 0
+          ? cryoMarkers.map((m) => ({
+              x: m.wx,
+              z: m.wz,
+              label: '❄️ Bucket S3?',
+              color: '#67e8f9',
+            }))
+          : [
+              ...this.realmManager.portals
+                .filter((p) => !conqueredMap[p.realm])
+                .map((p) => ({
+                  x: p.wx,
+                  z: p.wz,
+                  label:
+                    p.realm === 'MAGMA_SANCTUARY'
+                      ? 'Portal Magma'
+                      : p.realm === 'SUN_TEMPLE'
+                        ? 'Portal Sol'
+                        : 'Portal Cristales',
+                  color:
+                    p.realm === 'MAGMA_SANCTUARY'
+                      ? '#fdba74'
+                      : p.realm === 'SUN_TEMPLE'
+                        ? '#fef08a'
+                        : '#67e8f9',
+                })),
+              ...this.exterior.relics
+                .filter((r) => !r.collected)
+                .map((r) => ({
+                  x: r.wx,
+                  z: r.wz,
+                  label: 'Reliquia',
+                  color: '#facc15',
+                })),
+            ]
       : [];
     const compass = computeNearestObjectiveCompass(
       this.activeDino.x,
@@ -1731,6 +1772,7 @@ export class GameApp3D {
           .filter((r) => !r.collected)
           .map((r) => ({ x: r.wx, z: r.wz })),
         fires: this.hazards.getFirePositions(),
+        cryoMarkers: cryoMarkers.map((m) => ({ x: m.wx, z: m.wz })),
         realmObjectives: this.realmManager.getRealmObjectives(),
       },
       cameraView: { x: 0, y: 0, width: w, height: h },
@@ -1781,7 +1823,12 @@ export class GameApp3D {
           threatenedIds.has(lbl.id) ? { ...lbl, isThreatened: true } : lbl,
         )
         .filter((lbl) => {
-          if (lbl.progress !== undefined || lbl.isThreatened || lbl.isGoldReady) {
+          if (
+            lbl.progress !== undefined ||
+            lbl.isThreatened ||
+            lbl.isGoldReady ||
+            lbl.isCryoMarker
+          ) {
             return true;
           }
           const maxRange = lbl.id.startsWith('portal_') ? 28 : 14.5;

@@ -267,6 +267,9 @@ export class RealmManager3D {
         pillar.position.set(side * 1.65, 1.8, 0);
         pillar.castShadow = true;
         g.add(pillar);
+        const px = d.wx + Math.cos(d.rotY) * side * 1.65;
+        const pz = d.wz - Math.sin(d.rotY) * side * 1.65;
+        this.physics.addStaticBox(px, pz, 0.4, 0.4, 3.8);
       }
       const lintel = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.62, 0.85), archMat);
       lintel.position.y = 3.72;
@@ -331,6 +334,7 @@ export class RealmManager3D {
       const p = new THREE.Mesh(new THREE.BoxGeometry(0.55, 3.0, 0.55), stone);
       p.position.set(s * 1.35, 1.5, 0);
       g.add(p);
+      this.physics.addStaticBox(wx + s * 1.35, wz, 0.34, 0.34, 3.2);
     }
     const top = new THREE.Mesh(new THREE.BoxGeometry(3.5, 0.5, 0.7), stone);
     top.position.y = 3.1;
@@ -420,6 +424,7 @@ export class RealmManager3D {
     const molten = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 0.85, 0.12, 12), lavaMat);
     molten.position.set(this.magmaForgePos.x, 0.9, this.magmaForgePos.z);
     this.magmaGroup.add(forge, molten);
+    this.physics.addStaticCylinder(this.magmaForgePos.x, this.magmaForgePos.z, 1.32, 2.2);
 
     // 3 Tall Obsidian Braziers
     const bSpots: [number, number][] = [
@@ -438,7 +443,7 @@ export class RealmManager3D {
       flame.position.set(bx, 1.85, bz);
       flame.visible = false;
       this.magmaGroup.add(ped, flame);
-      this.physics.addStaticBox(bx, bz, 0.72, 0.72, 2.2);
+      this.physics.addStaticCylinder(bx, bz, 0.82, 2.4);
       this.magmaBraziers.push({ wx: bx, wz: bz, flame });
     }
 
@@ -571,7 +576,7 @@ export class RealmManager3D {
       rotator.add(beam);
 
       this.sunGroup.add(col, rotator);
-      this.physics.addStaticBox(px, pz, 0.82, 0.82, 2.4);
+      this.physics.addStaticCylinder(px, pz, 0.88, 2.6);
       this.sunPillars.push({ wx: px, wz: pz, rotator, beam });
     }
 
@@ -647,6 +652,10 @@ export class RealmManager3D {
     northHall.receiveShadow = true;
     this.crystalGroup.add(southHall, bridge, northHall);
 
+    // Chasm walls flanking the Crystal Cavern bridge
+    this.physics.addStaticBox(cx - 9.8, 0, 2.6, 2.4, 3.2);
+    this.physics.addStaticBox(cx + 9.8, 0, 2.6, 2.4, 3.2);
+
     // Giant Ice Wall across z = 1.0 until harmonic melody [0, 2, 1] is played
     this.crystalIceWallMesh = new THREE.Mesh(
       new THREE.BoxGeometry(14.2, 3.0, 0.85),
@@ -676,7 +685,7 @@ export class RealmManager3D {
     );
     this.crystalMaestroGem.position.set(cx, 1.8, 5.2);
     this.crystalGroup.add(maestroPed, this.crystalMaestroGem);
-    this.physics.addStaticBox(cx, 5.2, 1.0, 1.0, 2.2);
+    this.physics.addStaticCylinder(cx, 5.2, 1.08, 2.4);
 
     // 4 Giant Harmonic Singing Crystals
     const nodeDefs: [number, number, number, number][] = [
@@ -698,7 +707,7 @@ export class RealmManager3D {
       m.scale.set(0.85, 1.9, 0.85);
       m.position.set(nx, 1.45, nz);
       this.crystalGroup.add(m);
-      this.physics.addStaticBox(nx, nz, 0.9, 0.9, 2.8);
+      this.physics.addStaticCylinder(nx, nz, 0.92, 2.8);
       this.crystalNodes.push({ idx, wx: nx, wz: nz, mesh: m, colorHex });
     }
 
@@ -742,6 +751,7 @@ export class RealmManager3D {
       mesh.castShadow = true;
       this.crystalGroup.add(mesh);
       this.frostCubeMeshes[i] = mesh;
+      this.physics.addRemovableStaticBox(`frost_cube_${i}`, wx, wz, 0.86, 0.86, 1.8);
     }
 
     // Reset Crystal Stand
@@ -751,6 +761,7 @@ export class RealmManager3D {
     );
     resetGem.position.set(this.frostResetPos.x, 1.15, this.frostResetPos.z);
     this.crystalGroup.add(resetGem);
+    this.physics.addStaticCylinder(this.frostResetPos.x, this.frostResetPos.z, 0.68, 2.2);
 
     this.createExitPortalArch(this.crystalReturnPos.x, this.crystalReturnPos.z, 0x22d3ee, this.crystalGroup);
   }
@@ -1082,14 +1093,19 @@ export class RealmManager3D {
       mat.emissive.setHex(hintColor);
       this.crystalMaestroGem.rotation.y += deltaSec * 1.8;
 
-      // Smoothly glide Frost Cubes to their grid target coordinates
+      // Smoothly glide Frost Cubes to their grid target coordinates & sync solid colliders
       for (let i = 0; i < 2; i++) {
         const gp = this.crystalState.cubes[i];
         const tx = FROST_ORIGIN_X + gp.col * FROST_CELL_SIZE;
         const tz = FROST_ORIGIN_Z + gp.row * FROST_CELL_SIZE;
         const mesh = this.frostCubeMeshes[i];
-        mesh.position.x = THREE.MathUtils.lerp(mesh.position.x, tx, Math.min(1, deltaSec * 10));
-        mesh.position.z = THREE.MathUtils.lerp(mesh.position.z, tz, Math.min(1, deltaSec * 10));
+        const nx = THREE.MathUtils.lerp(mesh.position.x, tx, Math.min(1, deltaSec * 10));
+        const nz = THREE.MathUtils.lerp(mesh.position.z, tz, Math.min(1, deltaSec * 10));
+        if (Math.hypot(nx - mesh.position.x, nz - mesh.position.z) > 0.002) {
+          mesh.position.x = nx;
+          mesh.position.z = nz;
+          this.physics.moveRemovableStaticBox(`frost_cube_${i}`, nx, nz, 1.8);
+        }
       }
     }
   }

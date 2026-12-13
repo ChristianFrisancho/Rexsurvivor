@@ -508,66 +508,198 @@ export class FoodMeshBuilder {
     }
 
     if (item.type === 'CRYO_S3_CUBE') {
-      const outerIceMat = this.getMat(
-        'cryo_s3_outer',
+      const bucketMat = this.getMat(
+        'cryo_s3_bucket_body',
         () =>
           new THREE.MeshStandardMaterial({
-            color: 0x4dd0e1,
-            emissive: 0x00acc1,
-            emissiveIntensity: 0.42,
-            roughness: 0.08,
-            metalness: 0.12,
-            transparent: true,
-            opacity: 0.74,
+            color: 0x3f8624, // Iconic AWS S3 emerald bucket with icy glow
+            emissive: 0x0e7490,
+            emissiveIntensity: 0.28,
+            roughness: 0.26,
+            metalness: 0.16,
           }),
       );
-      const innerIceMat = this.getMat(
-        'cryo_s3_inner',
+      const chromeIceMat = this.getMat(
+        'cryo_s3_chrome_rim',
         () =>
           new THREE.MeshStandardMaterial({
             color: 0xe0f7fa,
-            emissive: 0x80deea,
-            emissiveIntensity: 0.85,
-            roughness: 0.06,
+            emissive: 0x38bdf8,
+            emissiveIntensity: 0.35,
+            metalness: 0.68,
+            roughness: 0.16,
+          }),
+      );
+      const iceCubeMat = this.getMat(
+        'cryo_s3_ice_cube',
+        () =>
+          new THREE.MeshStandardMaterial({
+            color: 0xa5f3fc,
+            emissive: 0x22d3ee,
+            emissiveIntensity: 0.65,
+            roughness: 0.08,
+            metalness: 0.1,
+            transparent: true,
+            opacity: 0.86,
+          }),
+      );
+      const snowflakeMat = this.getMat(
+        'cryo_s3_snowflake',
+        () =>
+          new THREE.MeshStandardMaterial({
+            color: 0xf0f9ff,
+            emissive: 0x67e8f9,
+            emissiveIntensity: 1.35,
+            roughness: 0.08,
+            metalness: 0.12,
           }),
       );
 
-      const outerCube = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.46, 0.46), outerIceMat);
-      outerCube.position.y = 0.25;
-      outerCube.castShadow = true;
+      // Tapered AWS S3 bucket body + frosted rims
+      const bucketBody = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.36, 0.25, 0.5, 20),
+        bucketMat,
+      );
+      bucketBody.position.y = 0.27;
+      bucketBody.castShadow = true;
 
-      const innerCore = new THREE.Mesh(new THREE.OctahedronGeometry(0.17, 0), innerIceMat);
-      innerCore.position.y = 0.25;
+      const topRim = new THREE.Mesh(
+        new THREE.TorusGeometry(0.36, 0.036, 10, 24),
+        chromeIceMat,
+      );
+      topRim.rotation.x = Math.PI / 2;
+      topRim.position.y = 0.52;
 
-      // Procedural canvas engraving for subtle geometric "S3" mark
-      const canvas = document.createElement('canvas');
-      canvas.width = 64;
-      canvas.height = 64;
-      const ctx = canvas.getContext('2d');
-      if (ctx) {
-        ctx.clearRect(0, 0, 64, 64);
-        ctx.strokeStyle = '#e0f7fa';
-        ctx.lineWidth = 3;
-        ctx.strokeRect(6, 6, 52, 52);
-        ctx.fillStyle = '#e0f7fa';
-        ctx.font = 'bold 26px monospace';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText('S3', 32, 34);
+      const bottomRim = new THREE.Mesh(
+        new THREE.TorusGeometry(0.25, 0.026, 8, 22),
+        chromeIceMat,
+      );
+      bottomRim.rotation.x = Math.PI / 2;
+      bottomRim.position.y = 0.03;
+
+      // Arched bucket bail handle + side hinge lugs
+      const bail = new THREE.Mesh(
+        new THREE.TorusGeometry(0.35, 0.024, 8, 22, Math.PI),
+        chromeIceMat,
+      );
+      bail.position.y = 0.52;
+      for (const side of [-1, 1] as const) {
+        const lug = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.04, 0.04, 0.06, 8),
+          chromeIceMat,
+        );
+        lug.rotation.z = Math.PI / 2;
+        lug.position.set(side * 0.36, 0.52, 0);
+        g.add(lug);
       }
-      const tex = new THREE.CanvasTexture(canvas);
-      const badgeMat = new THREE.MeshBasicMaterial({
-        map: tex,
-        transparent: true,
-        opacity: 0.92,
-      });
-      const frontEngraving = new THREE.Mesh(new THREE.PlaneGeometry(0.32, 0.32), badgeMat);
-      frontEngraving.position.set(0, 0.25, 0.236);
-      const topEngraving = new THREE.Mesh(new THREE.PlaneGeometry(0.32, 0.32), badgeMat);
-      topEngraving.rotation.x = -Math.PI / 2;
-      topEngraving.position.set(0, 0.486, 0);
 
-      g.add(outerCube, innerCore, frontEngraving, topEngraving);
+      // 360-degree procedural AWS S3 emblem sleeve with signature orange smile arrow
+      const wrapMat = this.getMat('cryo_s3_label_wrap', () => {
+        if (typeof document === 'undefined') {
+          return new THREE.MeshStandardMaterial({
+            color: 0xffffff,
+            emissive: 0x38bdf8,
+            emissiveIntensity: 0.4,
+            transparent: true,
+            side: THREE.DoubleSide,
+          });
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = 512;
+        canvas.height = 128;
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          ctx.clearRect(0, 0, 512, 128);
+          for (const cx of [128, 384]) {
+            ctx.fillStyle = 'rgba(15, 23, 42, 0.56)';
+            ctx.fillRect(cx - 98, 18, 196, 92);
+            ctx.strokeStyle = '#a5f3fc';
+            ctx.lineWidth = 4;
+            ctx.strokeRect(cx - 98, 18, 196, 92);
+            ctx.fillStyle = '#ffffff';
+            ctx.font = 'bold 34px sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText('AWS S3', cx, 50);
+            ctx.strokeStyle = '#ff9900';
+            ctx.lineWidth = 6;
+            ctx.beginPath();
+            ctx.arc(cx, 54, 48, 0.25 * Math.PI, 0.75 * Math.PI);
+            ctx.stroke();
+            ctx.fillStyle = '#67e8f9';
+            ctx.font = 'bold 20px sans-serif';
+            ctx.fillText('* CRYO *', cx, 94);
+          }
+        }
+        const tex = new THREE.CanvasTexture(canvas);
+        tex.colorSpace = THREE.SRGBColorSpace;
+        return new THREE.MeshStandardMaterial({
+          map: tex,
+          emissive: 0xffffff,
+          emissiveMap: tex,
+          emissiveIntensity: 0.45,
+          roughness: 0.35,
+          transparent: true,
+          side: THREE.DoubleSide,
+        });
+      });
+
+      const labelSleeve = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.342, 0.284, 0.24, 20, 1, true),
+        wrapMat,
+      );
+      labelSleeve.position.y = 0.27;
+
+      // Packed translucent ice cubes peeking over top rim
+      const iceSurface = new THREE.Mesh(
+        new THREE.CircleGeometry(0.33, 18),
+        iceCubeMat,
+      );
+      iceSurface.rotation.x = -Math.PI / 2;
+      iceSurface.position.y = 0.46;
+
+      const cubeGeo = new THREE.BoxGeometry(0.145, 0.145, 0.145);
+      const cubeLayout: [number, number, number, number, number][] = [
+        [-0.12, 0.53, 0.08, 0.32, 0.4],
+        [0.12, 0.54, 0.07, -0.25, -0.35],
+        [0.01, 0.55, -0.11, 0.42, 0.18],
+        [-0.08, 0.52, -0.09, -0.38, 0.28],
+        [0.08, 0.52, 0.14, 0.18, -0.45],
+      ];
+      for (const [ix, iy, iz, rx, rz] of cubeLayout) {
+        const iceCube = new THREE.Mesh(cubeGeo, iceCubeMat);
+        iceCube.position.set(ix, iy, iz);
+        iceCube.rotation.set(rx, rx * 1.4, rz);
+        g.add(iceCube);
+      }
+
+      // Sculpted 3D 6-point Crystal Snowflake hovering above the bucket
+      const snowflakeGroup = new THREE.Group();
+      snowflakeGroup.position.set(0, 0.8, 0);
+      const hub = new THREE.Mesh(new THREE.OctahedronGeometry(0.075, 0), snowflakeMat);
+      snowflakeGroup.add(hub);
+
+      const armGeo = new THREE.BoxGeometry(0.46, 0.04, 0.04);
+      const prongGeo = new THREE.BoxGeometry(0.13, 0.032, 0.032);
+      for (let i = 0; i < 3; i++) {
+        const angle = (i * Math.PI) / 3;
+        const arm = new THREE.Mesh(armGeo, snowflakeMat);
+        arm.rotation.y = angle;
+        snowflakeGroup.add(arm);
+
+        for (const end of [-1, 1] as const) {
+          for (const wing of [-1, 1] as const) {
+            const p = new THREE.Mesh(prongGeo, snowflakeMat);
+            const dist = 0.16 * end;
+            p.position.set(Math.cos(angle) * dist, 0, -Math.sin(angle) * dist);
+            p.rotation.y = angle + wing * (Math.PI / 4);
+            snowflakeGroup.add(p);
+          }
+        }
+      }
+
+      g.userData.snowflakeGroup = snowflakeGroup;
+      g.add(bucketBody, topRim, bottomRim, bail, labelSleeve, iceSurface, snowflakeGroup);
       return g;
     }
 

@@ -67,6 +67,7 @@ export interface MiniMapSnapshot {
   portals: { x: number; z: number; color: string; conquered: boolean }[];
   relics: { x: number; z: number }[];
   fires: { x: number; z: number }[];
+  cryoMarkers: { x: number; z: number }[];
   realmObjectives: { title: string; steps: { label: string; done: boolean }[] } | null;
 }
 
@@ -96,7 +97,7 @@ export interface DinoHudSnapshot {
 
 export interface OffscreenAlert {
   id: string;
-  kind: 'FIRE' | 'PTERODACTYL';
+  kind: 'FIRE' | 'PTERODACTYL' | 'CRYO';
   worldX: number;
   worldY: number;
   label: string;
