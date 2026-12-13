@@ -507,6 +507,70 @@ export class FoodMeshBuilder {
       return g;
     }
 
+    if (item.type === 'CRYO_S3_CUBE') {
+      const outerIceMat = this.getMat(
+        'cryo_s3_outer',
+        () =>
+          new THREE.MeshStandardMaterial({
+            color: 0x4dd0e1,
+            emissive: 0x00acc1,
+            emissiveIntensity: 0.42,
+            roughness: 0.08,
+            metalness: 0.12,
+            transparent: true,
+            opacity: 0.74,
+          }),
+      );
+      const innerIceMat = this.getMat(
+        'cryo_s3_inner',
+        () =>
+          new THREE.MeshStandardMaterial({
+            color: 0xe0f7fa,
+            emissive: 0x80deea,
+            emissiveIntensity: 0.85,
+            roughness: 0.06,
+          }),
+      );
+
+      const outerCube = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.46, 0.46), outerIceMat);
+      outerCube.position.y = 0.25;
+      outerCube.castShadow = true;
+
+      const innerCore = new THREE.Mesh(new THREE.OctahedronGeometry(0.17, 0), innerIceMat);
+      innerCore.position.y = 0.25;
+
+      // Procedural canvas engraving for subtle geometric "S3" mark
+      const canvas = document.createElement('canvas');
+      canvas.width = 64;
+      canvas.height = 64;
+      const ctx = canvas.getContext('2d');
+      if (ctx) {
+        ctx.clearRect(0, 0, 64, 64);
+        ctx.strokeStyle = '#e0f7fa';
+        ctx.lineWidth = 3;
+        ctx.strokeRect(6, 6, 52, 52);
+        ctx.fillStyle = '#e0f7fa';
+        ctx.font = 'bold 26px monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('S3', 32, 34);
+      }
+      const tex = new THREE.CanvasTexture(canvas);
+      const badgeMat = new THREE.MeshBasicMaterial({
+        map: tex,
+        transparent: true,
+        opacity: 0.92,
+      });
+      const frontEngraving = new THREE.Mesh(new THREE.PlaneGeometry(0.32, 0.32), badgeMat);
+      frontEngraving.position.set(0, 0.25, 0.236);
+      const topEngraving = new THREE.Mesh(new THREE.PlaneGeometry(0.32, 0.32), badgeMat);
+      topEngraving.rotation.x = -Math.PI / 2;
+      topEngraving.position.set(0, 0.486, 0);
+
+      g.add(outerCube, innerCore, frontEngraving, topEngraving);
+      return g;
+    }
+
     if (item.type === 'CRYO_CRYSTAL') {
       const cryoMat = new THREE.MeshStandardMaterial({
         color: 0x67e8f9,

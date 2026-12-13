@@ -105,3 +105,10 @@ All enhancements below preserve the zero-new-external-assets policy (pure Web Au
 4. **Final 10-Second Extinction Event (`GameApp3D.ts` + `HudOverlay.ts` + `AudioSystem.ts` + `GAME_CONFIG.extinction`):**
    - Activates in Mission mode when `timeRemaining <= EXTINCTION_THRESHOLD_SECONDS` (`10s`), overriding Level 1 Pterodactyl tint.
    - Drives an intense `#cc0000` pulsing danger overlay (`baseAlpha: 0.30` oscillating up to `pulseMaxAlpha: 0.40` every second), `startExtinctionAlarm()` / `stopExtinctionAlarm()` (detuned dual-sawtooth planetary siren + 1 Hz sub-bass countdown thump) paired with `EXTINCTION` music (`musicStepSec: 0.125`), falling ash/ember particles, progressive Three.js camera micro-tremor (`computeExtinctionShakeIntensity`), and urgent timer pulse, cleanly halted on `END` or `MENU`.
+
+## 8. Spicy Laser Overheat & Cryo S3 Cube
+
+- Mission-mode deliveries of *Taco Súper Picante* add one heat level to the Laser Core; *Taco Clásico* adds none. At `MAX_SPICY_OVERHEAT` (`3`), the core enters critical overheat for `LASER_MELTDOWN_DURATION` (`15s`), pulses red with sparks and smoke, and refuses further taco deliveries.
+- If the countdown expires, a core explosion and camera shake end the match in defeat with the reason `"¡El Núcleo Láser explotó por sobrecalentamiento picante!"`.
+- Once the meteor timer reaches `ICE_CUBE_SPAWN_TIME` (`120s`), one *Cubo Glacial-S3* appears at a randomized walkable exterior resource-node location, outside the central kitchen. Delivering it to the core consumes it, clears the heat and critical state, and stops the meltdown countdown.
+- The cube uses a procedural Three.js mesh and canvas engraving in `src/engine3d/FoodMeshBuilder.ts`; this 3D project does not use a Phaser `BootScene`.

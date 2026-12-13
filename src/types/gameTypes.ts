@@ -10,6 +10,7 @@ export type IngredientType =
   | 'MAGMA_CHILI'
   | 'SUN_TACO_RELIC'
   | 'CRYO_CRYSTAL'
+  | 'CRYO_S3_CUBE'
   | 'MAGMA_EMBER'
   | 'EXTINGUISHER';
 
@@ -112,6 +113,9 @@ export interface HudSnapshot {
   worldsConquered: number;
   worldsTotal: number;
   laserCharge: number;
+  spicyHeatLevel: number;
+  isCriticalOverheat: boolean;
+  meltdownRemaining: number;
   timeRemaining: number;
   tacosDelivered: number;
   comboStreak: number;
@@ -164,6 +168,7 @@ export interface GameEndPayload {
   worldsConquered?: number;
   relicsCollected?: number;
   laserCharge: number;
+  defeatReason?: string;
 }
 
 export interface ScoreSubmission {

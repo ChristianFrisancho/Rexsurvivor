@@ -13,6 +13,12 @@ import {
   startGrillCooking,
   type GrillState,
 } from '../domain/recipeLogic';
+import {
+  createInitialLaserOverheatState,
+  recordLaserTacoDelivery,
+  tickLaserMeltdown,
+  type LaserOverheatState,
+} from '../domain/laserOverheatLogic';
 import { logicalToWorld, worldToLogical } from '../domain/worldCoordinates';
 import type { MeshFactory } from '../engine3d/MeshFactory';
 import { StationMotion } from '../engine3d/StationMotion';
@@ -53,6 +59,7 @@ export interface Kitchen3DCallbacks {
   onScreenShake: (intensity?: number) => void;
   onBurnFire: (wx: number, wz: number) => void;
   onLaserReachedMax: () => void;
+  onLaserMeltdown: () => void;
   onTacoDelivered?: (
     itemType: IngredientType,
     wx: number,
@@ -100,6 +107,15 @@ export class KitchenManager3D {
   private readonly stations: Station3D[] = [];
   private readonly groundItems: GroundItem3D[] = [];
   private groundCounter = 0;
+  private readonly laserCoreMaterialStates: {
+    material: THREE.MeshStandardMaterial;
+    color: THREE.Color;
+    emissive: THREE.Color;
+    emissiveIntensity: number;
+  }[] = [];
+  private laserOverheatState: LaserOverheatState = createInitialLaserOverheatState();
+  private spicyOverheatEnabled = false;
+  private overheatEffectTimer = 0;
 
   laserCharge = 0;
   tacosDelivered = 0;
@@ -120,6 +136,27 @@ export class KitchenManager3D {
     this.callbacks = callbacks;
 
     this.createStations(physics);
+    this.captureLaserCoreMaterials();
+  }
+
+  get spicyHeatLevel(): number {
+    return this.laserOverheatState.spicyHeatLevel;
+  }
+
+  get isCriticalOverheat(): boolean {
+    return this.laserOverheatState.isCriticalOverheat;
+  }
+
+  get meltdownRemaining(): number {
+    return this.laserOverheatState.meltdownRemaining;
+  }
+
+  setSpicyOverheatEnabled(enabled: boolean): void {
+    this.spicyOverheatEnabled = enabled;
+    if (!enabled) {
+      this.laserOverheatState = createInitialLaserOverheatState();
+      this.restoreLaserCoreMaterials();
+    }
   }
 
   getMeatStock(): number {
@@ -252,7 +289,9 @@ export class KitchenManager3D {
         return { kind: 'ASSEMBLY_TACO', id: s.id, wx: s.wx, wz: s.wz };
       }
     }
-    const ground = this.groundItems.find((g) => g.item.type !== 'EXTINGUISHER');
+    const ground = this.groundItems.find(
+      (g) => g.item.type !== 'EXTINGUISHER' && g.item.type !== 'CRYO_S3_CUBE',
+    );
     if (ground) {
       return { kind: 'GROUND_ITEM', id: ground.id, wx: ground.wx, wz: ground.wz };
     }
@@ -308,7 +347,6 @@ export class KitchenManager3D {
   }
 
   update(deltaSec: number, timeSec: number, activeDinos: DinoController3D[]): void {
-    // Animate laser crystal & ground items
     const core = this.getStationByType('LASER_CORE');
     if (core?.dynamicPart) {
       core.dynamicPart.rotation.y += deltaSec * (1.2 + (this.laserCharge / 100) * 4.5);
@@ -372,6 +410,27 @@ export class KitchenManager3D {
         }
         if (res.justCooked || res.justBurned) this.syncStationPreview(s);
       }
+    }
+  }
+
+  updateLaserOverheat(deltaSec: number, timeSec: number): void {
+    if (!this.spicyOverheatEnabled || !this.isCriticalOverheat) {
+      return;
+    }
+
+    const result = tickLaserMeltdown(this.laserOverheatState, deltaSec);
+    this.laserOverheatState = result.state;
+    this.pulseLaserCoreMaterials(timeSec);
+
+    this.overheatEffectTimer -= deltaSec;
+    if (this.overheatEffectTimer <= 0) {
+      this.overheatEffectTimer = 0.16;
+      this.particles.emitBurst(0, 2.0, 0, 0xef4444, 3, 2.6, 0.8, 0.42, 0.55);
+      this.particles.emitBurst(0, 2.1, 0, 0x475569, 2, 1.2, 0.6, 0.7, 0.7);
+    }
+
+    if (result.exploded) {
+      this.callbacks.onLaserMeltdown();
     }
   }
 
@@ -597,10 +656,38 @@ export class KitchenManager3D {
         return false;
 
       case 'LASER_CORE': {
+        const carriedType = dino.carriedItem?.type;
+        if (carriedType === 'CRYO_S3_CUBE') {
+          dino.setCarriedItem(null);
+          this.laserOverheatState = createInitialLaserOverheatState();
+          this.overheatEffectTimer = 0;
+          this.restoreLaserCoreMaterials();
+          this.particles.emitBurst(s.wx, 1.8, s.wz, 0x67e8f9, 36, 6.5);
+          this.callbacks.onFloatingText(
+            s.wx,
+            3.0,
+            s.wz,
+            '¡LÁSER ENFRIADO! (GLACIAL-S3)',
+            '#67e8f9',
+          );
+          return true;
+        }
+
+        if (
+          this.isCriticalOverheat &&
+          (carriedType === 'TACO_CLASSIC' || carriedType === 'TACO_SPICY')
+        ) {
+          this.callbacks.onFloatingText(s.wx, 2.6, s.wz, '¡ENFRÍA EL LÁSER PRIMERO!', '#f87171');
+          return false;
+        }
+
         const gain = getLaserChargeForItem(dino.carriedItem);
         if (gain <= 0) return false;
         const type = dino.carriedItem!.type;
         dino.setCarriedItem(null);
+        if (this.spicyOverheatEnabled) {
+          this.laserOverheatState = recordLaserTacoDelivery(this.laserOverheatState, type);
+        }
         this.laserCharge = Math.min(100, this.laserCharge + gain);
         if (type === 'TACO_CLASSIC' || type === 'TACO_SPICY') {
           this.tacosDelivered += 1;
@@ -806,6 +893,40 @@ export class KitchenManager3D {
 
     // Central Laser Core (1000, 750 -> 0, 0)
     addStation('laser_core', 'LASER_CORE', 1000, 750);
+  }
+
+  private captureLaserCoreMaterials(): void {
+    const core = this.getStationByType('LASER_CORE');
+    core?.dynamicPart?.traverse((object) => {
+      if (!(object instanceof THREE.Mesh)) return;
+      const materials = Array.isArray(object.material) ? object.material : [object.material];
+      for (const material of materials) {
+        if (!(material instanceof THREE.MeshStandardMaterial)) continue;
+        this.laserCoreMaterialStates.push({
+          material,
+          color: material.color.clone(),
+          emissive: material.emissive.clone(),
+          emissiveIntensity: material.emissiveIntensity,
+        });
+      }
+    });
+  }
+
+  private pulseLaserCoreMaterials(timeSec: number): void {
+    const pulse = 0.5 + (Math.sin(timeSec * 18) + 1) * 0.5;
+    for (const state of this.laserCoreMaterialStates) {
+      state.material.color.set(0xef4444);
+      state.material.emissive.set(0xdc2626);
+      state.material.emissiveIntensity = 0.8 + pulse * 1.8;
+    }
+  }
+
+  private restoreLaserCoreMaterials(): void {
+    for (const state of this.laserCoreMaterialStates) {
+      state.material.color.copy(state.color);
+      state.material.emissive.copy(state.emissive);
+      state.material.emissiveIntensity = state.emissiveIntensity;
+    }
   }
 
   private syncStationPreview(s: Station3D): void {

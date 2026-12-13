@@ -251,6 +251,29 @@ body {
   transform: scale(1.06);
 }
 
+.rex-laser-wrap.critical {
+  border-color: #ef4444;
+  box-shadow: 0 0 24px rgba(239, 68, 68, 0.8);
+  animation: rexBlink 0.34s infinite alternate;
+}
+
+.rex-overheat-alert {
+  position: absolute;
+  top: 84px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 7px 14px;
+  border: 2px solid #fca5a5;
+  border-radius: 9px;
+  background: rgba(127, 29, 29, 0.95);
+  color: #fee2e2;
+  font-size: 13px;
+  font-weight: 900;
+  white-space: nowrap;
+  box-shadow: 0 0 22px rgba(239, 68, 68, 0.7);
+  animation: rexBlink 0.34s infinite alternate;
+}
+
 .rex-laser-track {
   position: relative;
   height: 22px;
@@ -780,6 +803,13 @@ body {
   font-size: 15px;
   color: #e2e8f0;
   margin-bottom: 16px;
+}
+
+.rex-end-reason {
+  margin: -6px 0 16px;
+  color: #fca5a5;
+  font-size: 16px;
+  font-weight: 800;
 }
 
 .rex-leaderboard-box {

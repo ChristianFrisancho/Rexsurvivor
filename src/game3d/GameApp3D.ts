@@ -138,6 +138,8 @@ export class GameApp3D {
 
   private meteorMesh!: THREE.Group;
   private laserBeamMesh?: THREE.Mesh;
+  private cryoCubeSpawned = false;
+  private endDefeatReason: string | null = null;
 
   private appState: AppState = 'MENU';
   private mode: GameMode = '1P';
@@ -366,6 +368,9 @@ export class GameApp3D {
         onLaserReachedMax: () => {
           this.finishMatch(true);
         },
+        onLaserMeltdown: () => {
+          this.finishMatch(false, '¡El Núcleo Láser explotó por sobrecalentamiento picante!');
+        },
         onTacoDelivered: (itemType) => {
           if (this.playStyle === 'FREE_ROAM') {
             this.persistOpenWorldProgress();
@@ -395,6 +400,7 @@ export class GameApp3D {
       },
       this.worldEnv.overworldGroup,
     );
+    this.kitchen.setSpicyOverheatEnabled(playStyle === 'MISSION');
 
     this.exterior = new ExteriorManager3D(
       this.scene,
@@ -626,6 +632,8 @@ export class GameApp3D {
     this.ambientVocalTimer = this.nextAmbientVocalDelay();
     this.ashEmberTimer = 0;
     this.extinctionBannerShown = false;
+    this.cryoCubeSpawned = false;
+    this.endDefeatReason = null;
     audioSystem.stopExtinctionAlarm();
     audioSystem.resetVocalizationCooldowns();
     this.hud.resetAtmosphereOverlay();
@@ -664,7 +672,7 @@ export class GameApp3D {
     this.hud.showMenu();
   }
 
-  private finishMatch(victory: boolean): void {
+  private finishMatch(victory: boolean, defeatReason?: string): void {
     if (this.appState !== 'PLAYING') return;
     if (this.realmManager.activeRealm !== 'OVERWORLD') {
       this.warpToOverworld(0, 3.6);
@@ -679,6 +687,7 @@ export class GameApp3D {
     this.appState = 'END';
     this.cutsceneVictory = victory;
     this.cutsceneTimer = 0;
+    this.endDefeatReason = defeatReason ?? null;
 
     if (victory) {
       audioSystem.playLaserBlast();
@@ -697,6 +706,13 @@ export class GameApp3D {
       this.particles.emitBurst(0, 24, 0, 0x38bdf8, 50, 12, -3, 1.3, 2.2);
       this.meteorMesh.visible = false;
       this.shakeIntensity = 0.5;
+    } else if (defeatReason) {
+      audioSystem.playDefeatExplosion();
+      this.particles.emitBurst(0, 1.8, 0, 0xef4444, 100, 14, -4, 1.3, 1.6);
+      this.particles.emitBurst(0, 2.0, 0, 0x475569, 70, 7, -1.5, 1.8, 1.7);
+      this.particles.emitBurst(0, 2.0, 0, 0xfacc15, 42, 10, -5, 0.9, 1.1);
+      this.meteorMesh.visible = false;
+      this.shakeIntensity = 1.0;
     } else {
       audioSystem.playDefeatExplosion();
       this.meteorMesh.position.set(0, 18, -6);
@@ -728,6 +744,7 @@ export class GameApp3D {
       worldsConquered: this.realmManager.getConqueredCount(),
       relicsCollected: this.exterior.relicsCollected,
       laserCharge: this.kitchen.laserCharge,
+      defeatReason,
     };
     this.hud.showEnd(payload);
   }
@@ -831,6 +848,9 @@ export class GameApp3D {
             this.laserBeamMesh.visible = false;
           }
         }
+      } else if (this.endDefeatReason) {
+        this.camera.position.lerp(new THREE.Vector3(11, 8, 13), dt * 2);
+        this.camera.lookAt(0, 1.8, 0);
       } else {
         if (this.cutsceneTimer < 0.75) {
           const t = this.cutsceneTimer / 0.75;
@@ -855,10 +875,30 @@ export class GameApp3D {
     // PLAYING state
     if (this.playStyle === 'MISSION') {
       this.timeRemaining = Math.max(0, this.timeRemaining - dt);
-      if (this.timeRemaining <= 0) {
-        this.finishMatch(false);
-        return;
-      }
+    }
+
+    this.kitchen.updateLaserOverheat(dt, this.totalTimeSec);
+    if (this.appState !== 'PLAYING') return;
+
+    if (this.playStyle === 'MISSION' && this.timeRemaining <= 0) {
+      this.finishMatch(false);
+      return;
+    }
+    if (
+      this.playStyle === 'MISSION' &&
+      !this.cryoCubeSpawned &&
+      this.timeRemaining <= GAME_CONFIG.laser.iceCubeSpawnTimeSeconds
+    ) {
+      this.cryoCubeSpawned = true;
+      const safeNodes = this.exterior.resourceNodes;
+      const node = safeNodes[Math.floor(Math.random() * safeNodes.length)];
+      const angle = Math.random() * Math.PI * 2;
+      const radius = 0.6 + Math.random() * 0.8;
+      const cubeX = node.wx + Math.cos(angle) * radius;
+      const cubeZ = node.wz + Math.sin(angle) * radius;
+      this.kitchen.spawnGroundItem(cubeX, cubeZ, { type: 'CRYO_S3_CUBE', state: 'READY' });
+      this.spawnWorldFloatingText(cubeX, 2.1, cubeZ, '¡CUBO GLACIAL-S3!', '#67e8f9');
+      this.hud.showAlertBanner('¡CUBO GLACIAL-S3 DETECTADO EN EL MAPA!', '#67e8f9');
     }
 
     const isOverworld = this.realmManager.activeRealm === 'OVERWORLD';
@@ -1637,6 +1677,9 @@ export class GameApp3D {
       worldsConquered: this.realmManager.getConqueredCount(),
       worldsTotal: 3,
       laserCharge: this.kitchen.laserCharge,
+      spicyHeatLevel: this.kitchen.spicyHeatLevel,
+      isCriticalOverheat: this.kitchen.isCriticalOverheat,
+      meltdownRemaining: this.kitchen.meltdownRemaining,
       timeRemaining: this.timeRemaining,
       tacosDelivered: this.kitchen.tacosDelivered,
       comboStreak: this.comboState.streak,

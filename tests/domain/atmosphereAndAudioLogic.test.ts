@@ -99,7 +99,7 @@ describe('atmosphereAndAudioLogic', () => {
       });
       alpha = state.alpha;
       samples.push(alpha);
-      expect(state.colorHex).toBe('#7d0000');
+      expect(state.colorHex).toBe('#cc0000');
       expect(state.isExtinction).toBe(true);
       expect(alpha).toBeGreaterThanOrEqual(0.2999);
       expect(alpha).toBeLessThanOrEqual(0.4001);

@@ -1,6 +1,9 @@
 import type { DinoClass, Point2D } from '../types/gameTypes';
 
 export const EXTINCTION_THRESHOLD_SECONDS = 10;
+export const MAX_SPICY_OVERHEAT = 3;
+export const LASER_MELTDOWN_DURATION = 15;
+export const ICE_CUBE_SPAWN_TIME = 120;
 
 export const GAME_CONFIG = {
   viewport: {
@@ -98,9 +101,12 @@ export const GAME_CONFIG = {
   },
   laser: {
     tacoClassicCharge: 15,
-    tacoSpicyCharge: 20,
-    goldenChiliCharge: 30,
+    tacoSpicyCharge: 25,
+    goldenChiliCharge: 35,
     pterodactylThreshold: 30,
+    maxSpicyOverheat: MAX_SPICY_OVERHEAT,
+    meltdownDurationSeconds: LASER_MELTDOWN_DURATION,
+    iceCubeSpawnTimeSeconds: ICE_CUBE_SPAWN_TIME,
   },
   dinos: {
     velociraptorSpeed: 310,

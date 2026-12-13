@@ -95,6 +95,7 @@ export class HudOverlay {
   private laserWrap!: HTMLDivElement;
   private laserFill!: HTMLDivElement;
   private laserText!: HTMLDivElement;
+  private overheatAlert!: HTMLDivElement;
   private timerEl!: HTMLDivElement;
   private orderBar!: HTMLDivElement;
   private orderLabelEl!: HTMLSpanElement;
@@ -138,6 +139,7 @@ export class HudOverlay {
   private endTitle!: HTMLDivElement;
   private endRankRow!: HTMLDivElement;
   private endStats!: HTMLDivElement;
+  private endReasonEl!: HTMLDivElement;
   private endSource!: HTMLSpanElement;
   private endRows!: HTMLDivElement;
   private endFormWrap!: HTMLDivElement;
@@ -268,10 +270,14 @@ export class HudOverlay {
 
     this.endTitle.textContent = payload.victory
       ? '¡METEORITO DESTRUIDO!'
-      : '¡IMPACTO DEL METEORITO!';
+      : payload.defeatReason
+        ? '¡NÚCLEO LÁSER EXPLOTÓ!'
+        : '¡IMPACTO DEL METEORITO!';
     this.endTitle.style.color = payload.victory ? '#4ade80' : '#ef4444';
 
     this.endRankRow.innerHTML = '';
+    this.endReasonEl.textContent = payload.defeatReason ?? '';
+    this.endReasonEl.style.display = payload.defeatReason ? 'block' : 'none';
     if (payload.rank) {
       const badge = document.createElement('span');
       badge.className = 'rex-rank-badge';
@@ -343,7 +349,15 @@ export class HudOverlay {
   updateHud(snapshot: HudSnapshot, fps: number): void {
     const pct = Math.round(snapshot.laserCharge);
     this.laserFill.style.width = `${Math.min(100, Math.max(0, pct))}%`;
-    this.laserText.textContent = `LÁSER GIGANTE: ${pct}%`;
+    this.laserText.textContent = [
+      `LÁSER GIGANTE: ${pct}%`,
+      `PICANTE ${snapshot.spicyHeatLevel}/${GAME_CONFIG.laser.maxSpicyOverheat}`,
+    ].join(' · ');
+    this.laserWrap.classList.toggle('critical', snapshot.isCriticalOverheat);
+    this.overheatAlert.style.display = snapshot.isCriticalOverheat ? 'block' : 'none';
+    this.overheatAlert.textContent = snapshot.isCriticalOverheat
+      ? `¡LÁSER CRÍTICO! ENFRÍALO CON HIELO: ${Math.ceil(snapshot.meltdownRemaining)}s`
+      : '';
     if (pct > this.lastLaser) {
       this.laserWrap.classList.add('pulse');
       window.setTimeout(() => this.laserWrap.classList.remove('pulse'), 160);
@@ -1009,6 +1023,10 @@ export class HudOverlay {
     this.laserText.textContent = 'LÁSER GIGANTE: 0%';
     track.append(this.laserFill, this.laserText);
     this.laserWrap.appendChild(track);
+    this.overheatAlert = document.createElement('div');
+    this.overheatAlert.className = 'rex-overheat-alert';
+    this.overheatAlert.style.display = 'none';
+    this.root.appendChild(this.overheatAlert);
 
     const progressCamPill = document.createElement('div');
     progressCamPill.className = 'rex-glass-pill rex-progress-cam-pill';
@@ -1362,6 +1380,9 @@ export class HudOverlay {
 
     this.endStats = document.createElement('div');
     this.endStats.className = 'rex-end-stats';
+    this.endReasonEl = document.createElement('div');
+    this.endReasonEl.className = 'rex-end-reason';
+    this.endReasonEl.style.display = 'none';
 
     const lbBox = document.createElement('div');
     lbBox.className = 'rex-leaderboard-box';
@@ -1448,6 +1469,7 @@ export class HudOverlay {
       this.endTitle,
       this.endRankRow,
       this.endStats,
+      this.endReasonEl,
       lbBox,
       this.endFormWrap,
       actions,
