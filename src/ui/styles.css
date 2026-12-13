@@ -1095,3 +1095,164 @@ body {
   background: rgba(15, 23, 42, 0.78);
   backdrop-filter: blur(6px);
 }
+
+/* Music Chill World Menu Button & Interactive 2-Octave Piano Dock */
+.rex-btn-music {
+  width: 100%;
+  background: linear-gradient(135deg, #7c3aed, #db2777);
+  border-color: #f5d0fe;
+}
+
+.rex-music-dock {
+  position: absolute;
+  bottom: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(980px, 95vw);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 14px 12px;
+  border-radius: 16px;
+  background: rgba(15, 23, 42, 0.9);
+  border: 2px solid rgba(192, 132, 252, 0.68);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.75);
+  backdrop-filter: blur(8px);
+  pointer-events: auto;
+  z-index: 12;
+}
+
+.rex-music-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.rex-music-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.rex-music-pill {
+  pointer-events: auto;
+  cursor: pointer;
+  padding: 5px 10px;
+  border-radius: 9px;
+  border: 1px solid #475569;
+  background: #1e293b;
+  color: #e2e8f0;
+  font-size: 12px;
+  font-weight: 800;
+  transition: transform 90ms ease, border-color 120ms ease, background 120ms ease;
+}
+
+.rex-music-pill:hover {
+  border-color: #c084fc;
+}
+
+.rex-music-pill.active {
+  border-color: #f472b6;
+  background: linear-gradient(135deg, #6d28d9, #be185d);
+  color: #ffffff;
+}
+
+.rex-music-oct-label {
+  font-size: 12px;
+  font-weight: 800;
+  color: #fde047;
+  min-width: 40px;
+  text-align: center;
+}
+
+.rex-music-note-badge {
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: rgba(30, 41, 59, 0.95);
+  border: 1px solid #38bdf8;
+  color: #67e8f9;
+  font-size: 12.5px;
+  font-weight: 800;
+}
+
+.rex-music-hint {
+  font-size: 11px;
+  color: #94a3b8;
+  font-weight: 600;
+}
+
+.rex-piano-wrap {
+  position: relative;
+  display: flex;
+  width: 100%;
+  height: 116px;
+  user-select: none;
+  touch-action: none;
+}
+
+.rex-piano-key {
+  pointer-events: auto;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+  padding-bottom: 6px;
+  gap: 2px;
+  font-family: inherit;
+  transition: transform 60ms ease, background 80ms ease, box-shadow 80ms ease;
+}
+
+.rex-piano-key.white {
+  flex: 1;
+  height: 100%;
+  background: linear-gradient(180deg, #ffffff 0%, #e2e8f0 100%);
+  border: 1px solid #475569;
+  border-radius: 0 0 8px 8px;
+  color: #0f172a;
+  z-index: 1;
+}
+
+.rex-piano-key.white:hover {
+  background: linear-gradient(180deg, #f0f9ff 0%, #bae6fd 100%);
+}
+
+.rex-piano-key.white.pressed {
+  transform: translateY(3px);
+  background: linear-gradient(180deg, #38bdf8 0%, #0284c7 100%);
+  color: #ffffff;
+  box-shadow: 0 0 18px rgba(56, 189, 248, 0.85);
+}
+
+.rex-piano-key.black {
+  position: absolute;
+  top: 0;
+  width: 4.3%;
+  height: 62%;
+  background: linear-gradient(180deg, #1e293b 0%, #020617 100%);
+  border: 1px solid #334155;
+  border-radius: 0 0 6px 6px;
+  color: #e2e8f0;
+  z-index: 2;
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.65);
+}
+
+.rex-piano-key.black.pressed {
+  transform: translateY(3px);
+  background: linear-gradient(180deg, #c084fc 0%, #7c3aed 100%);
+  color: #ffffff;
+  box-shadow: 0 0 18px rgba(192, 132, 252, 0.9);
+}
+
+.rex-key-note {
+  font-size: 10.5px;
+  font-weight: 800;
+}
+
+.rex-key-hint {
+  font-size: 9.5px;
+  font-weight: 700;
+  opacity: 0.72;
+}

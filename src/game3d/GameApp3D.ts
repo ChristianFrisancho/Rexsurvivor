@@ -25,6 +25,12 @@ import {
   type ComboState,
   type SpecialOrderState,
 } from '../domain/gameplayModifiers';
+import {
+  buildChromaticKeyboard,
+  findKeyByCode,
+  type InstrumentId,
+  type PianoKeySpec,
+} from '../domain/musicStudioLogic';
 import { selectCryoHuntSpots } from '../domain/laserOverheatLogic';
 import { getNextDinoClass } from '../domain/puzzleLogic';
 import {
@@ -38,6 +44,7 @@ import {
 } from '../domain/worldCoordinates';
 import { AssetRegistry } from '../engine3d/AssetRegistry';
 import { MeshFactory } from '../engine3d/MeshFactory';
+import { MusicWorld3D, MUSIC_WORLD_CENTER } from '../engine3d/MusicWorld3D';
 import { ParticlePool } from '../engine3d/ParticlePool';
 import { PhysicsWorld } from '../engine3d/PhysicsWorld';
 import type { RealmId } from '../engine3d/SkyDomeBuilder';
@@ -148,6 +155,10 @@ export class GameApp3D {
   private meteorMesh!: THREE.Group;
   private victoryCutscene: VictoryCutscene3D | null = null;
   private pendingEndPayload: GameEndPayload | null = null;
+  private musicWorld: MusicWorld3D | null = null;
+  private chillBeatEnabled = false;
+  private chillBeatTimer = 0;
+  private chillBeatStep = 0;
   private endDefeatReason: string | null = null;
 
   private appState: AppState = 'MENU';
@@ -265,6 +276,17 @@ export class GameApp3D {
       onSetMusicVolume: (v) => audioSystem.setMusicVolume(v),
       onToggleBloom: (enabled) => {
         this.bloomEnabled = enabled && this.composer !== null;
+      },
+      onPlayMusicNote: (midi, instrument) => {
+        this.triggerMusicNote(midi, undefined, instrument);
+      },
+      onChangeMusicOctave: (octave) => {
+        this.musicWorld?.rebuildKeyboardOctave(octave);
+      },
+      onToggleChillBeat: (enabled) => {
+        this.chillBeatEnabled = enabled;
+        this.chillBeatTimer = 0;
+        this.chillBeatStep = 0;
       },
     });
 
@@ -654,11 +676,40 @@ export class GameApp3D {
     this.rebuildWorldSync(mode, playStyle);
     this.timeRemaining = diffCfg.timerSeconds;
     this.hazards.setDifficultyScale(diffCfg.hazardCadenceScale, diffCfg.fireSpreadScale);
+    this.chillBeatEnabled = false;
+    this.chillBeatTimer = 0;
+    this.chillBeatStep = 0;
+    this.hud.resetMusicChillState();
 
     if (playStyle === 'FREE_ROAM') {
       const save = loadOpenWorldSave();
       this.exterior.restoreProgress(save.collectedRelicIds, save.brokenBoulderIds);
       this.realmManager.restoreConqueredRealms(save.conqueredRealms);
+    }
+
+    if (playStyle === 'MUSIC_CHILL') {
+      this.musicWorld = new MusicWorld3D(this.scene, this.physics, this.particles);
+      this.worldEnv.overworldGroup.visible = false;
+      this.meteorMesh.visible = false;
+      this.worldEnv.setRealmAtmosphere('MUSIC_WORLD');
+
+      const sp = this.musicWorld.getPlayerSpawn();
+      const comp = this.musicWorld.getCompanionPosition();
+      this.physics.teleportDino(1, sp.x, sp.z);
+      this.physics.teleportDino(2, comp.x, comp.z);
+      this.dino1.setWorldPosition(sp.x, sp.z);
+      this.dino2.setWorldPosition(comp.x, comp.z);
+
+      audioSystem.setMusicPaused(true);
+      this.appState = 'PLAYING';
+      this.hud.showPlaying();
+      this.camTarget.set(MUSIC_WORLD_CENTER.x, 1.4, -0.5);
+      this.camZoom = 0;
+      this.camera.position.set(MUSIC_WORLD_CENTER.x, 10.6, 16.5);
+      this.camera.lookAt(MUSIC_WORLD_CENTER.x, 1.4, -0.5);
+      this.camera.updateMatrixWorld(true);
+      this.worldEnv.updateAtmosphere(this.totalTimeSec, this.camera.position.x, this.camera.position.z);
+      return;
     }
 
     audioSystem.setMusicPaused(false);
@@ -904,6 +955,11 @@ export class GameApp3D {
     }
 
     // PLAYING state
+    if (this.playStyle === 'MUSIC_CHILL' && this.musicWorld) {
+      this.updateMusicChillFrame(dt, pads);
+      return;
+    }
+
     if (this.playStyle === 'MISSION') {
       this.timeRemaining = Math.max(0, this.timeRemaining - dt);
     }
@@ -1611,6 +1667,131 @@ export class GameApp3D {
     this.worldEnv.updateLightsTarget(this.camTarget.x, this.camTarget.z);
   }
 
+  private updateMusicChillFrame(
+    dt: number,
+    pads: [ReturnType<GamepadInput['poll']>[0], ReturnType<GamepadInput['poll']>[1]],
+  ): void {
+    const mw = this.musicWorld;
+    if (!mw) return;
+
+    if (this.consumeJustPressed('KeyM')) {
+      audioSystem.toggleMute();
+    }
+    if (this.consumeJustPressed('KeyC') || pads[0].justCamera) {
+      this.cycleCameraPreset();
+    }
+
+    // Arrow keys + gamepad move the active dino around the Music Stage & Giant 3D Piano Floor
+    const kx =
+      (this.keysDown.has('ArrowRight') ? 1 : 0) -
+      (this.keysDown.has('ArrowLeft') ? 1 : 0);
+    const kz =
+      (this.keysDown.has('ArrowDown') ? 1 : 0) -
+      (this.keysDown.has('ArrowUp') ? 1 : 0);
+    const vx = THREE.MathUtils.clamp(kx + pads[0].moveX, -1, 1);
+    const vz = THREE.MathUtils.clamp(kz + pads[0].moveZ, -1, 1);
+    this.activeDino.applyMove(vx, vz, dt);
+
+    const companion = this.activeDino === this.dino1 ? this.dino2 : this.dino1;
+    companion.applyMove(0, 0, dt);
+
+    if (this.consumeJustPressed('ShiftLeft') || this.consumeJustPressed('ShiftRight')) {
+      this.throwHat();
+    }
+    if (this.consumeJustPressed('Space')) {
+      companion.triggerRoar();
+      mw.danceEnergy = 1.0;
+      audioSystem.playDinoVocalization(companion.dinoClass, `dino_${companion.id}`, true);
+    }
+
+    if (this.chillBeatEnabled) {
+      this.chillBeatTimer -= dt;
+      if (this.chillBeatTimer <= 0) {
+        this.chillBeatTimer = 0.3125; // 96 BPM 8th-note lo-fi groove
+        audioSystem.playChillBeatStep(this.chillBeatStep);
+        mw.pulseBeat(this.chillBeatStep);
+        this.chillBeatStep = (this.chillBeatStep + 1) % 8;
+      }
+    }
+
+    if (this.chefHat.inFlight) {
+      this.chefHat.prepareCatch(dt);
+    }
+    this.physics.step(dt);
+
+    mw.update(dt, this.totalTimeSec, this.activeDino.x, this.activeDino.z, (midi) => {
+      this.triggerMusicNote(midi);
+    });
+
+    const compEnergy = this.chillBeatEnabled
+      ? Math.max(0.68, mw.danceEnergy)
+      : mw.danceEnergy;
+    const playerEnergy = mw.danceEnergy * 0.65;
+    const hatCdRatio = this.chefHat.getCooldownRatio();
+
+    this.dino1.animate(
+      dt,
+      this.totalTimeSec,
+      this.activeDino === this.dino1,
+      hatCdRatio,
+      this.activeDino === this.dino1 ? playerEnergy : compEnergy,
+      mw.dancePhase,
+    );
+    this.dino2.animate(
+      dt,
+      this.totalTimeSec,
+      this.activeDino === this.dino2,
+      hatCdRatio,
+      this.activeDino === this.dino2 ? playerEnergy : compEnergy,
+      mw.dancePhase,
+    );
+    this.chefHat.update(dt);
+
+    // Smooth concert framing showing player, 3D piano floor, equalizer bars & dancing companion
+    const smooth = Math.min(1, dt * 6.0);
+    const goalX = THREE.MathUtils.lerp(MUSIC_WORLD_CENTER.x, this.activeDino.x, 0.35);
+    const goalZ = THREE.MathUtils.lerp(-0.5, this.activeDino.z, 0.3);
+    this.camTarget.x = THREE.MathUtils.lerp(this.camTarget.x, goalX, smooth);
+    this.camTarget.y = THREE.MathUtils.lerp(this.camTarget.y, 1.4, smooth);
+    this.camTarget.z = THREE.MathUtils.lerp(this.camTarget.z, goalZ, smooth);
+
+    const presetOffset =
+      this.cameraMode === 'CLOSE'
+        ? { h: 7.4, back: 12.2 }
+        : this.cameraMode === 'TACTICAL'
+          ? { h: 15.0, back: 18.0 }
+          : { h: 10.6, back: 16.5 };
+
+    this.camZoom = THREE.MathUtils.lerp(this.camZoom, this.manualZoomOffset, smooth);
+    this.camera.position.set(
+      this.camTarget.x,
+      Math.max(5.5, presetOffset.h + this.camZoom * 0.72),
+      this.camTarget.z + Math.max(8.5, presetOffset.back + this.camZoom * 0.85),
+    );
+    this.camera.lookAt(this.camTarget.x, this.camTarget.y, this.camTarget.z);
+    this.worldEnv.updateLightsTarget(this.camTarget.x, this.camTarget.z);
+    this.applyCameraShake(dt);
+    this.camera.updateMatrixWorld(true);
+    this.worldEnv.updateAtmosphere(
+      this.totalTimeSec,
+      this.camera.position.x,
+      this.camera.position.z,
+    );
+    this.syncHudAndProjections();
+    this.updateDebugState();
+  }
+
+  private triggerMusicNote(
+    midi: number,
+    spec?: PianoKeySpec,
+    instrumentOverride?: InstrumentId,
+  ): void {
+    const inst = instrumentOverride ?? this.hud.getMusicInstrument();
+    audioSystem.playMusicalNote(midi, inst, 0.88);
+    this.hud.highlightMusicKey(midi, spec);
+    this.musicWorld?.triggerNoteVisual(midi);
+  }
+
   private applyCameraShake(dt: number): void {
     if (this.shakeIntensity <= 0.002) {
       this.shakeIntensity = 0;
@@ -1996,6 +2177,21 @@ export class GameApp3D {
         window.__REX_DEV_TRIGGER_VICTORY__?.();
         return;
       }
+      if (
+        this.appState === 'PLAYING' &&
+        this.playStyle === 'MUSIC_CHILL' &&
+        !this.userPaused &&
+        !this.paused &&
+        !ev.repeat
+      ) {
+        const pianoKey = findKeyByCode(
+          buildChromaticKeyboard(this.hud.getMusicOctave()),
+          ev.code,
+        );
+        if (pianoKey) {
+          this.triggerMusicNote(pianoKey.midi, pianoKey);
+        }
+      }
       if (!this.keysDown.has(ev.code)) {
         this.keysJustPressed.add(ev.code);
       }
@@ -2054,6 +2250,8 @@ export class GameApp3D {
     this.victoryCutscene?.dispose();
     this.victoryCutscene = null;
     this.pendingEndPayload = null;
+    this.musicWorld?.dispose();
+    this.musicWorld = null;
     this.chefHat?.dispose();
     if (this.physics) {
       this.physics.dispose();

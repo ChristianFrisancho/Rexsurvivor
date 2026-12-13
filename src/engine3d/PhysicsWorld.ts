@@ -72,8 +72,8 @@ export class PhysicsWorld {
       groundBody,
     );
 
-    // Three isolated Dimensional World floor slabs + boundaries at x = 220, 360, 500
-    for (const realmCenterX of [220, 360, 500]) {
+    // Isolated Dimensional World + Music World floor slabs at x = 220, 360, 500, 640
+    for (const realmCenterX of [220, 360, 500, 640]) {
       const rFloor = this.world.createRigidBody(
         RAPIER.RigidBodyDesc.fixed().setTranslation(realmCenterX, -0.5, 0),
       );

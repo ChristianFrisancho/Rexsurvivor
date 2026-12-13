@@ -11,7 +11,7 @@ import {
 import type { AssetRegistry } from './AssetRegistry';
 import type { PhysicsWorld } from './PhysicsWorld';
 import { FoliageMotion } from './FoliageMotion';
-import { SkyDomeBuilder, type RealmId } from './SkyDomeBuilder';
+import { SkyDomeBuilder, type SkyPaletteId } from './SkyDomeBuilder';
 
 export interface WorldEnvironmentHandles {
   foliage: FoliageMotion;
@@ -22,7 +22,7 @@ export interface WorldEnvironmentHandles {
   overworldGroup: THREE.Group;
   pmremTarget: THREE.WebGLRenderTarget | null;
   updateLightsTarget: (x: number, z: number) => void;
-  setRealmAtmosphere: (realm: RealmId) => void;
+  setRealmAtmosphere: (realm: SkyPaletteId) => void;
   setMeteorUrgency: (urgency01: number) => void;
   updateAtmosphere: (timeSec: number, camX: number, camZ: number) => void;
   dispose: () => void;
@@ -355,7 +355,7 @@ export class WorldBuilder {
       dirLight.target.updateMatrixWorld();
     };
 
-    const setRealmAtmosphere = (realm: RealmId) => {
+    const setRealmAtmosphere = (realm: SkyPaletteId) => {
       skyDome.setRealmAtmosphere(realm, scene, hemiLight, dirLight);
     };
 

@@ -86,3 +86,9 @@
 - [x] Build 4-stage Victory Laser Destruction & endless 3D Taco Rain cutscene across [`src/domain/victoryCutsceneLogic.ts`](./src/domain/victoryCutsceneLogic.ts), [`src/engine3d/VictoryCutscene3D.ts`](./src/engine3d/VictoryCutscene3D.ts), [`src/systems/AudioSystem.ts`](./src/systems/AudioSystem.ts), [`src/game3d/GameApp3D.ts`](./src/game3d/GameApp3D.ts), [`src/ui/HudOverlay.ts`](./src/ui/HudOverlay.ts), [`src/ui/styles.css`](./src/ui/styles.css), and [`tests/domain/victoryCutsceneLogic.test.ts`](./tests/domain/victoryCutsceneLogic.test.ts).
 - [x] Run final `npm run typecheck`, `npm test`, `npm run build`, live browser QA, commit & push to `origin/main`.
 
+## Phase 13: Music World Chill Mode (Interactive Piano Studio + Dancing Companion Dino)
+- [x] Add `'MUSIC_CHILL'` to `PlayStyle` ([`src/types/gameTypes.ts`](./src/types/gameTypes.ts)) and implement equal-tempered pitch math & 25-key 2-octave chromatic layout in [`src/domain/musicStudioLogic.ts`](./src/domain/musicStudioLogic.ts) with unit tests in [`tests/domain/musicStudioLogic.test.ts`](./tests/domain/musicStudioLogic.test.ts).
+- [x] Add polyphonic Web Audio synthesis (`PIANO`, `MARIMBA`, `GUITAR`, `SYNTH`) and 96 BPM lo-fi groove percussion (`playMusicalNote`, `playChillBeatStep`) to [`src/systems/AudioSystem.ts`](./src/systems/AudioSystem.ts).
+- [x] Add rhythmic 3D dino dance animation (`danceEnergy`, `dancePhase`) in [`src/engine3d/DinoAnimator3D.ts`](./src/engine3d/DinoAnimator3D.ts) & [`src/game3d/DinoController3D.ts`](./src/game3d/DinoController3D.ts), plus the isolated 3D Music Amphitheater & walkable 25-key 3D piano floor in [`src/engine3d/MusicWorld3D.ts`](./src/engine3d/MusicWorld3D.ts) (`MUSIC_WORLD` SkyDome + Rapier floor at `x = 640`).
+- [x] Build interactive 2-octave Piano Dock UI (`HudOverlay.ts`, `styles.css`) and wire `MUSIC_CHILL` mode in [`src/game3d/GameApp3D.ts`](./src/game3d/GameApp3D.ts).
+

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 
 export type RealmId = 'OVERWORLD' | 'MAGMA_SANCTUARY' | 'SUN_TEMPLE' | 'CRYSTAL_CAVERN';
+export type SkyPaletteId = RealmId | 'MUSIC_WORLD';
 
 interface RealmPalette {
   zenith: number;
@@ -18,7 +19,7 @@ interface RealmPalette {
   auroraMode: number;
 }
 
-const PALETTES: Record<RealmId, RealmPalette> = {
+const PALETTES: Record<SkyPaletteId, RealmPalette> = {
   OVERWORLD: {
     zenith: 0x1a2654,
     mid: 0x4f447e,
@@ -77,6 +78,21 @@ const PALETTES: Record<RealmId, RealmPalette> = {
     hemiIntensity: 1.28,
     dirColor: 0xe0f2fe,
     dirIntensity: 2.0,
+    auroraMode: 1.0,
+  },
+  MUSIC_WORLD: {
+    zenith: 0x1e1b4b,
+    mid: 0x6d28d9,
+    horizon: 0xf472b6,
+    sunColor: 0xfef08a,
+    sunDir: [0.0, 0.48, -0.88],
+    fogColor: 0x2e1065,
+    fogDensity: 0.0024,
+    hemiSky: 0xf5d0fe,
+    hemiGround: 0x312e81,
+    hemiIntensity: 1.4,
+    dirColor: 0xfef08a,
+    dirIntensity: 2.25,
     auroraMode: 1.0,
   },
 };
@@ -194,7 +210,7 @@ export class SkyDomeBuilder {
   }
 
   setRealmAtmosphere(
-    realm: RealmId,
+    realm: SkyPaletteId,
     scene: THREE.Scene,
     hemiLight: THREE.HemisphereLight,
     dirLight: THREE.DirectionalLight,

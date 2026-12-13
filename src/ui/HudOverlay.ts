@@ -12,6 +12,12 @@ import {
   getValleyBoundaryPolygon,
   getWestLavaRiverX,
 } from '../domain/worldShape';
+import {
+  buildChromaticKeyboard,
+  midiToFrequency,
+  type InstrumentId,
+  type PianoKeySpec,
+} from '../domain/musicStudioLogic';
 import { validateScoreSubmission } from '../domain/leaderboardValidation';
 import type { ProjectedLabel } from '../game3d/KitchenManager3D';
 import { getItemSpanishLabel } from '../game3d/itemLabels';
@@ -46,6 +52,9 @@ export interface HudCallbacks {
   onSetSfxVolume: (vol: number) => void;
   onSetMusicVolume: (vol: number) => void;
   onToggleBloom: (enabled: boolean) => void;
+  onPlayMusicNote?: (midi: number, instrument: InstrumentId) => void;
+  onChangeMusicOctave?: (octave: number) => void;
+  onToggleChillBeat?: (enabled: boolean) => void;
 }
 
 interface PooledTagEl {
@@ -140,6 +149,21 @@ export class HudOverlay {
   }[] = [];
 
   private readonly tagPool: PooledTagEl[] = [];
+
+  // Music Studio Chill Dock
+  private musicDock!: HTMLDivElement;
+  private musicKeysWrap!: HTMLDivElement;
+  private musicNoteBadge!: HTMLSpanElement;
+  private musicOctaveLabel!: HTMLSpanElement;
+  private musicBeatBtn!: HTMLButtonElement;
+  private musicInstrument: InstrumentId = 'PIANO';
+  private musicOctave = 4;
+  private musicBeatOn = false;
+  private musicPointerDown = false;
+  private readonly musicInstrumentBtns = new Map<InstrumentId, HTMLButtonElement>();
+  private readonly musicKeyEls = new Map<number, HTMLButtonElement>();
+  private readonly musicKeyTimeouts = new Map<number, number>();
+  private bottomBarEl!: HTMLDivElement;
 
   // End screen
   private endTitle!: HTMLDivElement;
@@ -238,6 +262,48 @@ export class HudOverlay {
     }
     this.cutsceneCaptionEl.textContent = caption;
     this.cutsceneCaptionEl.style.display = 'block';
+  }
+
+  getMusicInstrument(): InstrumentId {
+    return this.musicInstrument;
+  }
+
+  getMusicOctave(): number {
+    return this.musicOctave;
+  }
+
+  resetMusicChillState(): void {
+    this.musicBeatOn = false;
+    if (this.musicBeatBtn) {
+      this.musicBeatBtn.classList.remove('active');
+      this.musicBeatBtn.textContent = '🥁 Ritmo Chill: OFF';
+    }
+    if (this.musicNoteBadge) {
+      this.musicNoteBadge.textContent = '♪ Toca el piano o camina sobre las teclas 3D';
+    }
+  }
+
+  highlightMusicKey(midi: number, spec?: PianoKeySpec): void {
+    const el = this.musicKeyEls.get(midi);
+    if (el) {
+      el.classList.add('pressed');
+      const prev = this.musicKeyTimeouts.get(midi);
+      if (prev) window.clearTimeout(prev);
+      this.musicKeyTimeouts.set(
+        midi,
+        window.setTimeout(() => {
+          el.classList.remove('pressed');
+        }, 220),
+      );
+    }
+    if (this.musicNoteBadge) {
+      const resolved =
+        spec ?? buildChromaticKeyboard(this.musicOctave).find((k) => k.midi === midi);
+      if (resolved) {
+        const hz = midiToFrequency(resolved.midi).toFixed(1);
+        this.musicNoteBadge.textContent = `♪ ${resolved.spanishName} (${resolved.noteName}) · ${hz} Hz`;
+      }
+    }
   }
 
   resetAtmosphereOverlay(): void {
@@ -402,6 +468,28 @@ export class HudOverlay {
       window.setTimeout(() => this.laserWrap.classList.remove('pulse'), 160);
     }
     this.lastLaser = pct;
+
+    const isMusicChill = snapshot.playStyle === 'MUSIC_CHILL';
+    this.musicDock.style.display = isMusicChill ? 'flex' : 'none';
+    this.bottomBarEl.style.display = isMusicChill ? 'none' : 'flex';
+    this.laserWrap.style.display = isMusicChill ? 'none' : 'block';
+
+    if (isMusicChill) {
+      this.overheatAlert.style.display = 'none';
+      this.recipesCard.style.display = 'none';
+      this.orderBar.style.display = 'none';
+      this.minimapBox.style.display = 'none';
+      this.realmCard.style.display = 'none';
+      this.compassEl.style.display = 'none';
+      this.timerEl.textContent = '🎵 MODO CHILL';
+      this.timerEl.classList.remove('urgent', 'extinction');
+      this.timerEl.classList.add('free-roam');
+      this.stockText.textContent = `🎹 Mundo de la Música · Notas Reales + Baile · ${Math.round(fps)} FPS`;
+      this.muteBtn.textContent = snapshot.muted ? '🔇' : '🔊';
+      this.progressText.textContent = '💃 ¡Tu Dino Compañero Baila!';
+      this.camBtn.textContent = `🎥 ${this.getCameraSpanishName(snapshot.cameraMode)} [C]`;
+      return;
+    }
 
     if (snapshot.playStyle === 'FREE_ROAM') {
       this.timerEl.textContent = '∞ MUNDO LIBRE';
@@ -1102,7 +1190,16 @@ export class HudOverlay {
       this.callbacks.onStartGame('1P', 'FREE_ROAM', this.selectedDifficulty);
     };
 
-    btns.append(btn1p, btn2p, btnFreeRoam);
+    const btnMusicChill = document.createElement('button');
+    btnMusicChill.className = 'rex-btn rex-btn-music';
+    btnMusicChill.textContent = '🎵 Mundo de la Música — Modo Chill (Piano Real + Baile)';
+    btnMusicChill.onclick = () => {
+      audioSystem.unlock();
+      audioSystem.playUiClick();
+      this.callbacks.onStartGame('1P', 'MUSIC_CHILL', 'NORMAL');
+    };
+
+    btns.append(btn1p, btn2p, btnFreeRoam, btnMusicChill);
 
     const ctrlBox = document.createElement('div');
     ctrlBox.className = 'rex-controls-box';
@@ -1371,6 +1468,9 @@ export class HudOverlay {
       });
     }
 
+    this.bottomBarEl = bottomBar;
+    this.buildMusicDock();
+
     this.playLayer.append(
       this.atmosphereOverlay,
       this.worldLayer,
@@ -1384,8 +1484,155 @@ export class HudOverlay {
       this.realmCard,
       this.alertEl,
       bottomBar,
+      this.musicDock,
     );
     this.root.appendChild(this.playLayer);
+  }
+
+  private buildMusicDock(): void {
+    this.musicDock = document.createElement('div');
+    this.musicDock.className = 'rex-music-dock';
+    this.musicDock.style.display = 'none';
+
+    const toolbar = document.createElement('div');
+    toolbar.className = 'rex-music-toolbar';
+
+    const instGroup = document.createElement('div');
+    instGroup.className = 'rex-music-group';
+    const instOpts: { id: InstrumentId; label: string }[] = [
+      { id: 'PIANO', label: '🎹 Piano' },
+      { id: 'MARIMBA', label: '🪵 Marimba' },
+      { id: 'GUITAR', label: '🎸 Guitarra' },
+      { id: 'SYNTH', label: '🎛️ Synth' },
+    ];
+    for (const opt of instOpts) {
+      const b = document.createElement('button');
+      b.className = `rex-music-pill ${opt.id === this.musicInstrument ? 'active' : ''}`;
+      b.textContent = opt.label;
+      b.onclick = () => {
+        audioSystem.unlock();
+        audioSystem.playUiClick();
+        this.musicInstrument = opt.id;
+        for (const [id, btn] of this.musicInstrumentBtns.entries()) {
+          btn.classList.toggle('active', id === opt.id);
+        }
+      };
+      this.musicInstrumentBtns.set(opt.id, b);
+      instGroup.appendChild(b);
+    }
+
+    const octGroup = document.createElement('div');
+    octGroup.className = 'rex-music-group';
+    const octDown = document.createElement('button');
+    octDown.className = 'rex-music-pill';
+    octDown.textContent = 'Oct -';
+    octDown.onclick = () => {
+      audioSystem.unlock();
+      audioSystem.playUiClick();
+      this.musicOctave = Math.max(3, this.musicOctave - 1);
+      this.renderMusicKeys();
+      this.callbacks.onChangeMusicOctave?.(this.musicOctave);
+    };
+
+    this.musicOctaveLabel = document.createElement('span');
+    this.musicOctaveLabel.className = 'rex-music-oct-label';
+    this.musicOctaveLabel.textContent = `Oct ${this.musicOctave}`;
+
+    const octUp = document.createElement('button');
+    octUp.className = 'rex-music-pill';
+    octUp.textContent = 'Oct +';
+    octUp.onclick = () => {
+      audioSystem.unlock();
+      audioSystem.playUiClick();
+      this.musicOctave = Math.min(5, this.musicOctave + 1);
+      this.renderMusicKeys();
+      this.callbacks.onChangeMusicOctave?.(this.musicOctave);
+    };
+
+    this.musicBeatBtn = document.createElement('button');
+    this.musicBeatBtn.className = 'rex-music-pill';
+    this.musicBeatBtn.textContent = '🥁 Ritmo Chill: OFF';
+    this.musicBeatBtn.onclick = () => {
+      audioSystem.unlock();
+      audioSystem.playUiClick();
+      this.musicBeatOn = !this.musicBeatOn;
+      this.musicBeatBtn.classList.toggle('active', this.musicBeatOn);
+      this.musicBeatBtn.textContent = this.musicBeatOn
+        ? '🥁 Ritmo Chill: ON'
+        : '🥁 Ritmo Chill: OFF';
+      this.callbacks.onToggleChillBeat?.(this.musicBeatOn);
+    };
+
+    octGroup.append(octDown, this.musicOctaveLabel, octUp, this.musicBeatBtn);
+
+    this.musicNoteBadge = document.createElement('span');
+    this.musicNoteBadge.className = 'rex-music-note-badge';
+    this.musicNoteBadge.textContent = '♪ Toca el piano o camina sobre las teclas 3D';
+
+    const hintSpan = document.createElement('span');
+    hintSpan.className = 'rex-music-hint';
+    hintSpan.textContent = 'Flechas: Mover Dino · Shift: Cambiar Dino';
+
+    toolbar.append(instGroup, octGroup, this.musicNoteBadge, hintSpan);
+
+    this.musicKeysWrap = document.createElement('div');
+    this.musicKeysWrap.className = 'rex-piano-wrap';
+    window.addEventListener('pointerup', () => {
+      this.musicPointerDown = false;
+    });
+
+    this.renderMusicKeys();
+    this.musicDock.append(toolbar, this.musicKeysWrap);
+  }
+
+  private renderMusicKeys(): void {
+    this.musicKeysWrap.innerHTML = '';
+    this.musicKeyEls.clear();
+    if (this.musicOctaveLabel) {
+      this.musicOctaveLabel.textContent = `Oct ${this.musicOctave}`;
+    }
+
+    const keys = buildChromaticKeyboard(this.musicOctave);
+    const whiteCount = 15;
+
+    for (const spec of keys) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = spec.isBlack ? 'rex-piano-key black' : 'rex-piano-key white';
+      if (spec.isBlack) {
+        const leftPct = ((spec.whiteIndex + 0.68) / whiteCount) * 100;
+        btn.style.left = `${leftPct}%`;
+      }
+
+      const noteLbl = document.createElement('span');
+      noteLbl.className = 'rex-key-note';
+      noteLbl.textContent = spec.spanishName;
+
+      const hintLbl = document.createElement('span');
+      hintLbl.className = 'rex-key-hint';
+      hintLbl.textContent = spec.keyHint;
+
+      btn.append(noteLbl, hintLbl);
+
+      const trigger = () => {
+        this.highlightMusicKey(spec.midi, spec);
+        this.callbacks.onPlayMusicNote?.(spec.midi, this.musicInstrument);
+      };
+
+      btn.addEventListener('pointerdown', (ev) => {
+        ev.preventDefault();
+        this.musicPointerDown = true;
+        trigger();
+      });
+      btn.addEventListener('pointerenter', () => {
+        if (this.musicPointerDown) {
+          trigger();
+        }
+      });
+
+      this.musicKeyEls.set(spec.midi, btn);
+      this.musicKeysWrap.appendChild(btn);
+    }
   }
 
   private buildPauseLayer(): void {

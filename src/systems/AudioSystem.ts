@@ -6,6 +6,10 @@ import {
   recordDinoVocalization,
   type DinoVocalSpecies,
 } from '../domain/atmosphereAndAudioLogic';
+import {
+  midiToFrequency,
+  type InstrumentId,
+} from '../domain/musicStudioLogic';
 import { AUDIO_BASE64 } from '../generated/audioData';
 
 type SoundKey = keyof typeof AUDIO_BASE64;
@@ -500,6 +504,219 @@ class HybridAudioSystem {
       oscA.stop(start + noteDur + 0.03);
       oscB.stop(start + noteDur + 0.03);
     });
+  }
+
+  playMusicalNote(
+    midi: number,
+    instrument: InstrumentId = 'PIANO',
+    velocity = 0.85,
+  ): void {
+    if (this.muted) return;
+    this.unlock();
+    const ctx = this.ctx;
+    if (!ctx) return;
+
+    const freq = midiToFrequency(midi);
+    const now = ctx.currentTime;
+    const bus = this.sfxGain ?? ctx.destination;
+    const vel = Math.max(0.15, Math.min(1, velocity));
+
+    if (instrument === 'MARIMBA') {
+      const fund = ctx.createOscillator();
+      const over = ctx.createOscillator();
+      const gFund = ctx.createGain();
+      const gOver = ctx.createGain();
+
+      fund.type = 'sine';
+      fund.frequency.setValueAtTime(freq, now);
+      over.type = 'sine';
+      over.frequency.setValueAtTime(freq * 4, now);
+
+      gFund.gain.setValueAtTime(0.001, now);
+      gFund.gain.linearRampToValueAtTime(0.32 * vel, now + 0.006);
+      gFund.gain.exponentialRampToValueAtTime(0.001, now + 0.65);
+
+      gOver.gain.setValueAtTime(0.001, now);
+      gOver.gain.linearRampToValueAtTime(0.14 * vel, now + 0.003);
+      gOver.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+
+      fund.connect(gFund);
+      over.connect(gOver);
+      gFund.connect(bus);
+      gOver.connect(bus);
+      fund.start(now);
+      over.start(now);
+      fund.stop(now + 0.68);
+      over.stop(now + 0.16);
+      return;
+    }
+
+    if (instrument === 'GUITAR') {
+      const osc = ctx.createOscillator();
+      const sub = ctx.createOscillator();
+      const filter = ctx.createBiquadFilter();
+      const gain = ctx.createGain();
+
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(freq, now);
+      sub.type = 'triangle';
+      sub.frequency.setValueAtTime(freq, now);
+
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(Math.min(7200, freq * 7.5), now);
+      filter.frequency.exponentialRampToValueAtTime(Math.max(320, freq * 1.4), now + 0.45);
+      filter.Q.setValueAtTime(1.4, now);
+
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(0.24 * vel, now + 0.008);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 1.15);
+
+      osc.connect(filter);
+      sub.connect(filter);
+      filter.connect(gain);
+      gain.connect(bus);
+      osc.start(now);
+      sub.start(now);
+      osc.stop(now + 1.18);
+      sub.stop(now + 1.18);
+      return;
+    }
+
+    if (instrument === 'SYNTH') {
+      const oscA = ctx.createOscillator();
+      const oscB = ctx.createOscillator();
+      const filter = ctx.createBiquadFilter();
+      const gain = ctx.createGain();
+
+      oscA.type = 'sawtooth';
+      oscA.frequency.setValueAtTime(freq, now);
+      oscA.detune.setValueAtTime(-6, now);
+
+      oscB.type = 'triangle';
+      oscB.frequency.setValueAtTime(freq, now);
+      oscB.detune.setValueAtTime(6, now);
+
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(Math.min(5400, freq * 5.2), now);
+      filter.frequency.exponentialRampToValueAtTime(Math.max(420, freq * 1.8), now + 0.65);
+
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(0.2 * vel, now + 0.024);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.95);
+
+      oscA.connect(filter);
+      oscB.connect(filter);
+      filter.connect(gain);
+      gain.connect(bus);
+      oscA.start(now);
+      oscB.start(now);
+      oscA.stop(now + 0.98);
+      oscB.stop(now + 0.98);
+      return;
+    }
+
+    // Default: Warm polyphonic Grand Piano (fundamental + 2nd/3rd harmonics + hammer brightness decay)
+    const osc1 = ctx.createOscillator();
+    const osc2 = ctx.createOscillator();
+    const osc3 = ctx.createOscillator();
+    const filter = ctx.createBiquadFilter();
+    const gain = ctx.createGain();
+
+    osc1.type = 'triangle';
+    osc1.frequency.setValueAtTime(freq, now);
+    osc2.type = 'sine';
+    osc2.frequency.setValueAtTime(freq * 2, now);
+    osc3.type = 'sine';
+    osc3.frequency.setValueAtTime(freq * 3, now);
+
+    const g1 = ctx.createGain();
+    const g2 = ctx.createGain();
+    const g3 = ctx.createGain();
+    g1.gain.value = 0.72;
+    g2.gain.value = 0.24;
+    g3.gain.value = 0.08;
+
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(Math.min(8200, freq * 7.0), now);
+    filter.frequency.exponentialRampToValueAtTime(Math.max(480, freq * 2.1), now + 0.55);
+
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.32 * vel, now + 0.007);
+    gain.gain.exponentialRampToValueAtTime(0.09 * vel, now + 0.26);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 1.35);
+
+    osc1.connect(g1);
+    osc2.connect(g2);
+    osc3.connect(g3);
+    g1.connect(filter);
+    g2.connect(filter);
+    g3.connect(filter);
+    filter.connect(gain);
+    gain.connect(bus);
+
+    osc1.start(now);
+    osc2.start(now);
+    osc3.start(now);
+    osc1.stop(now + 1.38);
+    osc2.stop(now + 1.38);
+    osc3.stop(now + 1.38);
+  }
+
+  playChillBeatStep(step: number): void {
+    if (this.muted) return;
+    this.unlock();
+    const ctx = this.ctx;
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    const bus = this.sfxGain ?? ctx.destination;
+    const s = ((step % 8) + 8) % 8;
+
+    // Kick on beats 0 and 4 (plus subtle syncopation on 5)
+    if (s === 0 || s === 4 || s === 5) {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(118, now);
+      osc.frequency.exponentialRampToValueAtTime(44, now + 0.14);
+      gain.gain.setValueAtTime(s === 5 ? 0.14 : 0.24, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+      osc.connect(gain);
+      gain.connect(bus);
+      osc.start(now);
+      osc.stop(now + 0.2);
+    }
+
+    // Soft lo-fi rim/snare on 2 and 6
+    if (s === 2 || s === 6) {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(240, now);
+      osc.frequency.exponentialRampToValueAtTime(135, now + 0.07);
+      gain.gain.setValueAtTime(0.11, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+      osc.connect(gain);
+      gain.connect(bus);
+      osc.start(now);
+      osc.stop(now + 0.1);
+    }
+
+    // Crisp hi-hat tick on every step
+    const hatBuf = this.getOrCreateNoiseBuffer(ctx);
+    const hatSrc = ctx.createBufferSource();
+    hatSrc.buffer = hatBuf;
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.setValueAtTime(6200, now);
+    const hg = ctx.createGain();
+    hg.gain.setValueAtTime(s % 2 === 0 ? 0.045 : 0.028, now);
+    hg.gain.exponentialRampToValueAtTime(0.001, now + 0.045);
+    hatSrc.connect(hp);
+    hp.connect(hg);
+    hg.connect(bus);
+    hatSrc.start(now);
+    hatSrc.stop(now + 0.05);
   }
 
   playDash(): void {

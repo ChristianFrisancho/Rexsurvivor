@@ -120,6 +120,10 @@ export class DinoController3D {
     this.rig.root.updateMatrixWorld(true);
   }
 
+  triggerRoar(duration = 0.65): void {
+    this.animator.triggerRoar(duration);
+  }
+
   setCarriedItem(item: CarriedItem | null): void {
     this.carriedItem = item;
     if (this.carriedMesh) {
@@ -235,6 +239,8 @@ export class DinoController3D {
     timeSec: number,
     isHighlighted: boolean,
     hatCooldownRatio = 0,
+    danceEnergy = 0,
+    dancePhase = 0,
   ): void {
     const ringMat = this.rig.ringMesh.material as THREE.MeshBasicMaterial;
     ringMat.color.setHex(
@@ -271,6 +277,8 @@ export class DinoController3D {
       yawVelocity: this.yawVelocity,
       worldX: this.x,
       worldZ: this.z,
+      danceEnergy,
+      dancePhase,
       onFootstep: (fx, fz, heavy) => {
         if (!this.particles) return;
         this.particles.emitBurst(

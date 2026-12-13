@@ -20,6 +20,8 @@ export interface DinoAnimStateInput {
   yawVelocity: number;
   worldX: number;
   worldZ: number;
+  danceEnergy?: number;
+  dancePhase?: number;
   onFootstep?: (x: number, z: number, heavy: boolean) => void;
 }
 
@@ -193,6 +195,29 @@ export class DinoAnimator3D {
         headPitch = -0.22;
         armLX = -0.85 + Math.sin(t * 9.0) * 0.12;
         armRX = -0.85 - Math.sin(t * 9.0) * 0.12;
+      } else if ((input.danceEnergy ?? 0) > 0.02) {
+        const e = Math.min(1, input.danceEnergy ?? 0);
+        const dp = (input.dancePhase ?? input.timeSec * 5.2) + this.idSeed * 0.85;
+        const bounce = Math.abs(Math.sin(dp * 2.0));
+        const sway = Math.sin(dp);
+        pelvisY = this.rig.pelvisRestY + bounce * 0.16 * e;
+        pelvisRoll = sway * 0.22 * e;
+        torsoPitch += (-0.08 + Math.cos(dp * 2.0) * 0.14) * e;
+        chestPitch = Math.sin(dp * 2.0) * 0.12 * e;
+        headPitch = Math.sin(dp * 2.0 + 0.4) * 0.24 * e;
+        headYaw = sway * 0.34 * e;
+        jawOpen = 0.08 + bounce * 0.32 * e;
+        armLX = -0.92 * e + Math.sin(dp * 2.0) * 0.55 * e;
+        armRX = -0.92 * e - Math.sin(dp * 2.0) * 0.55 * e;
+        armLZ = -0.45 * e * (0.5 + 0.5 * sway);
+        armRZ = 0.45 * e * (0.5 - 0.5 * sway);
+        elbowLX = -0.45 * e;
+        elbowRX = -0.45 * e;
+        kneeLX = 0.08 + bounce * 0.26 * e;
+        kneeRX = 0.08 + (1 - bounce) * 0.26 * e;
+        tail1Y = sway * 0.36 * e;
+        tail2Y = Math.sin(dp - 0.7) * 0.44 * e;
+        tail3Y = Math.sin(dp - 1.4) * 0.5 * e;
       }
     }
 
