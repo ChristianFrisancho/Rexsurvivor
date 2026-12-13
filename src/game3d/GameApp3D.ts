@@ -31,6 +31,11 @@ import {
   type InstrumentId,
   type PianoKeySpec,
 } from '../domain/musicStudioLogic';
+import {
+  evaluateGuidedStep,
+  getGuidedSongById,
+  type GuidedSong,
+} from '../domain/musicSongs';
 import { selectCryoHuntSpots } from '../domain/laserOverheatLogic';
 import { getNextDinoClass } from '../domain/puzzleLogic';
 import {
@@ -159,6 +164,11 @@ export class GameApp3D {
   private chillBeatEnabled = false;
   private chillBeatTimer = 0;
   private chillBeatStep = 0;
+  private activeGuidedSong: GuidedSong | null = null;
+  private guidedNoteIdx = 0;
+  private songDemoPlaying = false;
+  private songDemoIdx = 0;
+  private songDemoTimer = 0;
   private endDefeatReason: string | null = null;
 
   private appState: AppState = 'MENU';
@@ -287,6 +297,26 @@ export class GameApp3D {
         this.chillBeatEnabled = enabled;
         this.chillBeatTimer = 0;
         this.chillBeatStep = 0;
+      },
+      onSelectGuidedSong: (songId) => {
+        this.songDemoPlaying = false;
+        this.songDemoIdx = 0;
+        this.songDemoTimer = 0;
+        this.activeGuidedSong = songId ? getGuidedSongById(songId) : null;
+        this.guidedNoteIdx = 0;
+        if (this.activeGuidedSong) {
+          this.hud.setMusicOctave(4);
+          this.musicWorld?.rebuildKeyboardOctave(4);
+          this.hud.setMusicInstrument(this.activeGuidedSong.instrument);
+          this.syncGuidedPrompt();
+        } else {
+          this.hud.setMusicGuideState(null, null);
+        }
+      },
+      onToggleSongDemo: (playing) => {
+        this.songDemoPlaying = playing && this.activeGuidedSong !== null;
+        this.songDemoIdx = 0;
+        this.songDemoTimer = 0;
       },
     });
 
@@ -679,6 +709,11 @@ export class GameApp3D {
     this.chillBeatEnabled = false;
     this.chillBeatTimer = 0;
     this.chillBeatStep = 0;
+    this.activeGuidedSong = null;
+    this.guidedNoteIdx = 0;
+    this.songDemoPlaying = false;
+    this.songDemoIdx = 0;
+    this.songDemoTimer = 0;
     this.hud.resetMusicChillState();
 
     if (playStyle === 'FREE_ROAM') {
@@ -1714,6 +1749,17 @@ export class GameApp3D {
       }
     }
 
+    if (this.songDemoPlaying && this.activeGuidedSong) {
+      this.songDemoTimer -= dt;
+      if (this.songDemoTimer <= 0) {
+        const song = this.activeGuidedSong;
+        const note = song.notes[this.songDemoIdx];
+        this.triggerMusicNote(note.midi, undefined, song.instrument, true);
+        this.songDemoTimer = (60 / song.bpm) * note.beats;
+        this.songDemoIdx = (this.songDemoIdx + 1) % song.notes.length;
+      }
+    }
+
     if (this.chefHat.inFlight) {
       this.chefHat.prepareCatch(dt);
     }
@@ -1723,9 +1769,10 @@ export class GameApp3D {
       this.triggerMusicNote(midi);
     });
 
-    const compEnergy = this.chillBeatEnabled
-      ? Math.max(0.68, mw.danceEnergy)
-      : mw.danceEnergy;
+    const compEnergy =
+      this.chillBeatEnabled || this.songDemoPlaying
+        ? Math.max(0.68, mw.danceEnergy)
+        : mw.danceEnergy;
     const playerEnergy = mw.danceEnergy * 0.65;
     const hatCdRatio = this.chefHat.getCooldownRatio();
 
@@ -1785,11 +1832,50 @@ export class GameApp3D {
     midi: number,
     spec?: PianoKeySpec,
     instrumentOverride?: InstrumentId,
+    isDemo = false,
   ): void {
     const inst = instrumentOverride ?? this.hud.getMusicInstrument();
     audioSystem.playMusicalNote(midi, inst, 0.88);
     this.hud.highlightMusicKey(midi, spec);
     this.musicWorld?.triggerNoteVisual(midi);
+
+    if (!isDemo && this.activeGuidedSong) {
+      const outcome = evaluateGuidedStep(
+        this.activeGuidedSong,
+        this.guidedNoteIdx,
+        midi,
+      );
+      if (outcome.matched) {
+        this.guidedNoteIdx = outcome.nextIndex;
+        if (outcome.completed) {
+          const companion = this.activeDino === this.dino1 ? this.dino2 : this.dino1;
+          companion.triggerRoar();
+          audioSystem.playVictoryFanfare();
+          this.hud.showAlertBanner(
+            `🎉 ¡COMPLETASTE "${this.activeGuidedSong.title}"!`,
+            '#fde047',
+          );
+        }
+        this.syncGuidedPrompt();
+      }
+    }
+  }
+
+  private syncGuidedPrompt(): void {
+    if (!this.activeGuidedSong) {
+      this.hud.setMusicGuideState(null, null);
+      return;
+    }
+    const targetMidi = this.activeGuidedSong.notes[this.guidedNoteIdx]?.midi ?? null;
+    if (targetMidi === null) {
+      this.hud.setMusicGuideState(null, null);
+      return;
+    }
+    const keySpec = buildChromaticKeyboard(4).find((k) => k.midi === targetMidi);
+    const label = keySpec
+      ? `👉 Toca: [${keySpec.keyHint}] ${keySpec.spanishName} (${this.guidedNoteIdx + 1}/${this.activeGuidedSong.notes.length})`
+      : `👉 Paso ${this.guidedNoteIdx + 1}/${this.activeGuidedSong.notes.length}`;
+    this.hud.setMusicGuideState(targetMidi, label);
   }
 
   private applyCameraShake(dt: number): void {

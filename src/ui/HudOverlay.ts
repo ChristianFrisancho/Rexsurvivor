@@ -18,6 +18,7 @@ import {
   type InstrumentId,
   type PianoKeySpec,
 } from '../domain/musicStudioLogic';
+import { GUIDED_SONGS } from '../domain/musicSongs';
 import { validateScoreSubmission } from '../domain/leaderboardValidation';
 import type { ProjectedLabel } from '../game3d/KitchenManager3D';
 import { getItemSpanishLabel } from '../game3d/itemLabels';
@@ -55,6 +56,8 @@ export interface HudCallbacks {
   onPlayMusicNote?: (midi: number, instrument: InstrumentId) => void;
   onChangeMusicOctave?: (octave: number) => void;
   onToggleChillBeat?: (enabled: boolean) => void;
+  onSelectGuidedSong?: (songId: string | null) => void;
+  onToggleSongDemo?: (playing: boolean) => void;
 }
 
 interface PooledTagEl {
@@ -163,6 +166,12 @@ export class HudOverlay {
   private readonly musicInstrumentBtns = new Map<InstrumentId, HTMLButtonElement>();
   private readonly musicKeyEls = new Map<number, HTMLButtonElement>();
   private readonly musicKeyTimeouts = new Map<number, number>();
+  private readonly musicSongBtns = new Map<string, HTMLButtonElement>();
+  private musicDemoBtn!: HTMLButtonElement;
+  private musicGuidePromptEl!: HTMLSpanElement;
+  private musicDemoOn = false;
+  private activeSongId: string | null = null;
+  private activeGuideMidi: number | null = null;
   private bottomBarEl!: HTMLDivElement;
 
   // End screen
@@ -274,12 +283,71 @@ export class HudOverlay {
 
   resetMusicChillState(): void {
     this.musicBeatOn = false;
+    this.musicDemoOn = false;
+    this.activeSongId = null;
+    this.activeGuideMidi = null;
     if (this.musicBeatBtn) {
       this.musicBeatBtn.classList.remove('active');
       this.musicBeatBtn.textContent = '🥁 Ritmo Chill: OFF';
     }
+    if (this.musicDemoBtn) {
+      this.musicDemoBtn.style.display = 'none';
+      this.musicDemoBtn.classList.remove('active');
+      this.musicDemoBtn.textContent = '▶ Demo';
+    }
+    for (const [id, btn] of this.musicSongBtns.entries()) {
+      btn.classList.toggle('active', id === 'FREE');
+    }
+    if (this.musicGuidePromptEl) {
+      this.musicGuidePromptEl.style.display = 'none';
+      this.musicGuidePromptEl.textContent = '';
+    }
     if (this.musicNoteBadge) {
       this.musicNoteBadge.textContent = '♪ Toca el piano o camina sobre las teclas 3D';
+    }
+    this.refreshGuideKeyHighlight();
+  }
+
+  setMusicInstrument(inst: InstrumentId): void {
+    this.musicInstrument = inst;
+    for (const [id, btn] of this.musicInstrumentBtns.entries()) {
+      btn.classList.toggle('active', id === inst);
+    }
+  }
+
+  setMusicOctave(octave: number): void {
+    const clamped = Math.max(3, Math.min(5, octave));
+    if (this.musicOctave !== clamped) {
+      this.musicOctave = clamped;
+      this.renderMusicKeys();
+    }
+  }
+
+  setSongDemoPlaying(playing: boolean): void {
+    this.musicDemoOn = playing;
+    if (this.musicDemoBtn) {
+      this.musicDemoBtn.classList.toggle('active', playing);
+      this.musicDemoBtn.textContent = playing ? '⏹ Detener Demo' : '▶ Demo';
+    }
+  }
+
+  setMusicGuideState(targetMidi: number | null, promptText: string | null): void {
+    this.activeGuideMidi = targetMidi;
+    this.refreshGuideKeyHighlight();
+    if (this.musicGuidePromptEl) {
+      if (promptText) {
+        this.musicGuidePromptEl.textContent = promptText;
+        this.musicGuidePromptEl.style.display = 'inline-block';
+      } else {
+        this.musicGuidePromptEl.style.display = 'none';
+        this.musicGuidePromptEl.textContent = '';
+      }
+    }
+  }
+
+  private refreshGuideKeyHighlight(): void {
+    for (const [midi, el] of this.musicKeyEls.entries()) {
+      el.classList.toggle('guide-next', this.activeGuideMidi === midi);
     }
   }
 
@@ -1581,8 +1649,57 @@ export class HudOverlay {
       this.musicPointerDown = false;
     });
 
+    const guideBar = document.createElement('div');
+    guideBar.className = 'rex-music-guide-bar';
+
+    const songGroup = document.createElement('div');
+    songGroup.className = 'rex-music-group';
+
+    const addSongBtn = (id: string, label: string, title?: string) => {
+      const btn = document.createElement('button');
+      btn.className = `rex-music-pill ${id === 'FREE' ? 'active' : ''}`;
+      btn.textContent = label;
+      if (title) btn.title = title;
+      btn.onclick = () => {
+        audioSystem.unlock();
+        audioSystem.playUiClick();
+        this.activeSongId = id === 'FREE' ? null : id;
+        for (const [sid, sbtn] of this.musicSongBtns.entries()) {
+          sbtn.classList.toggle('active', sid === id);
+        }
+        this.musicDemoBtn.style.display = this.activeSongId ? 'inline-block' : 'none';
+        this.setSongDemoPlaying(false);
+        this.callbacks.onSelectGuidedSong?.(this.activeSongId);
+      };
+      this.musicSongBtns.set(id, btn);
+      songGroup.appendChild(btn);
+    };
+
+    addSongBtn('FREE', '🎵 Libre');
+    for (const s of GUIDED_SONGS) {
+      addSongBtn(s.id, `${s.title} (Guía)`, s.originNote);
+    }
+
+    this.musicDemoBtn = document.createElement('button');
+    this.musicDemoBtn.className = 'rex-music-pill';
+    this.musicDemoBtn.textContent = '▶ Demo';
+    this.musicDemoBtn.style.display = 'none';
+    this.musicDemoBtn.onclick = () => {
+      audioSystem.unlock();
+      audioSystem.playUiClick();
+      this.setSongDemoPlaying(!this.musicDemoOn);
+      this.callbacks.onToggleSongDemo?.(this.musicDemoOn);
+    };
+    songGroup.appendChild(this.musicDemoBtn);
+
+    this.musicGuidePromptEl = document.createElement('span');
+    this.musicGuidePromptEl.className = 'rex-music-guide-prompt';
+    this.musicGuidePromptEl.style.display = 'none';
+
+    guideBar.append(songGroup, this.musicGuidePromptEl);
+
     this.renderMusicKeys();
-    this.musicDock.append(toolbar, this.musicKeysWrap);
+    this.musicDock.append(toolbar, guideBar, this.musicKeysWrap);
   }
 
   private renderMusicKeys(): void {
@@ -1633,6 +1750,7 @@ export class HudOverlay {
       this.musicKeyEls.set(spec.midi, btn);
       this.musicKeysWrap.appendChild(btn);
     }
+    this.refreshGuideKeyHighlight();
   }
 
   private buildPauseLayer(): void {
