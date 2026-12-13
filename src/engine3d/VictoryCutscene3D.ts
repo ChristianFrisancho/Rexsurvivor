@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { tremor } from './cameraMotion';
 import {
   evaluateVictoryCutscene,
   VICTORY_CUTSCENE_TIMINGS,
@@ -21,6 +22,7 @@ interface MeteorDebrisChunk {
 
 interface FallingTaco {
   mesh: THREE.Group;
+  scale: number;
   vx: number;
   vy: number;
   vz: number;
@@ -54,14 +56,14 @@ export class VictoryCutscene3D {
   private readonly ownedMats: THREE.Material[] = [];
 
   private readonly chargeGroup = new THREE.Group();
-  private readonly chargeRings: THREE.Mesh[] = [];
+  private readonly chargeRings: THREE.Mesh<THREE.TorusGeometry, THREE.MeshBasicMaterial>[] = [];
   private readonly coreFlare: THREE.Mesh;
 
   private readonly beamGroup = new THREE.Group();
   private readonly beamInnerMat: THREE.MeshBasicMaterial;
   private readonly beamMidMat: THREE.MeshBasicMaterial;
   private readonly beamOuterMat: THREE.MeshBasicMaterial;
-  private readonly beamPulseRings: { mesh: THREE.Mesh; t: number }[] = [];
+  private readonly beamPulseRings: { mesh: THREE.Mesh<THREE.TorusGeometry, THREE.MeshBasicMaterial>; t: number }[] = [];
   private readonly beamLength: number;
 
   private readonly shockSphere: THREE.Mesh;
@@ -250,13 +252,17 @@ export class VictoryCutscene3D {
       const p = state.chargeProgress;
       this.coreFlare.scale.setScalar(0.55 + p * 1.45);
       this.chargeRings.forEach((ring, idx) => {
-        const shrink = 1.65 - ((p * 2.2 + idx * 0.25) % 1) * 1.25;
-        ring.scale.setScalar(Math.max(0.22, shrink));
+        const cycle = (p * 2.2 + idx * 0.25) % 1;
+        ring.scale.setScalar(1.65 - cycle * 1.25);
+        ring.material.opacity = 0.85 * Math.sin(Math.PI * cycle) ** 2;
         ring.rotation.z += dt * (2.5 + idx);
       });
     } else {
       const fadeCharge = Math.max(0, 1 - (elapsedSec - VICTORY_CUTSCENE_TIMINGS.chargeEndSec) * 2.5);
       this.chargeGroup.visible = fadeCharge > 0.02;
+      for (const ring of this.chargeRings) {
+        ring.material.opacity = Math.min(ring.material.opacity, 0.85 * fadeCharge);
+      }
       this.coreFlare.scale.setScalar(1.9 * Math.max(0.1, fadeCharge));
     }
 
@@ -277,6 +283,7 @@ export class VictoryCutscene3D {
       for (const ring of this.beamPulseRings) {
         ring.t = (ring.t + dt * 2.6) % 1;
         ring.mesh.position.y = (ring.t - 0.5) * this.beamLength;
+        ring.mesh.material.opacity = 0.9 * Math.sin(ring.t * Math.PI) ** 2 * opacityFactor;
         ring.mesh.scale.setScalar(0.95 + Math.sin(ring.t * Math.PI) * 0.35);
       }
 
@@ -293,9 +300,9 @@ export class VictoryCutscene3D {
       this.meteorMesh.scale.setScalar(state.meteorScale);
       const jitter = state.meteorJitter;
       this.meteorMesh.position.set(
-        METEOR_ANCHOR.x + (Math.random() - 0.5) * jitter * 1.6,
-        METEOR_ANCHOR.y + (Math.random() - 0.5) * jitter * 1.3,
-        METEOR_ANCHOR.z + (Math.random() - 0.5) * jitter * 1.6,
+        METEOR_ANCHOR.x + tremor(elapsedSec, 0) * jitter * 1.6,
+        METEOR_ANCHOR.y + tremor(elapsedSec, 1.7) * jitter * 1.3,
+        METEOR_ANCHOR.z + tremor(elapsedSec, 3.6) * jitter * 1.6,
       );
       if (this.meteorStdMat) {
         this.meteorStdMat.emissiveIntensity =
@@ -304,7 +311,7 @@ export class VictoryCutscene3D {
       if (state.phase === 'BEAM_STRIKE') {
         this.impactSparkAccum += dt;
         if (this.impactSparkAccum >= 0.06) {
-          this.impactSparkAccum = 0;
+          this.impactSparkAccum -= 0.06;
           this.particles.emitBurst(
             METEOR_ANCHOR.x,
             METEOR_ANCHOR.y - 1.5,
@@ -390,7 +397,7 @@ export class VictoryCutscene3D {
   }
 
   private spawnMeteorDebris(): void {
-    const chunkGeo = new THREE.DodecahedronGeometry(1, 0);
+    const chunkGeo = new THREE.DodecahedronGeometry(1, 1);
     const chunkMat = new THREE.MeshStandardMaterial({
       color: 0x7c2d12,
       emissive: 0xf97316,
@@ -425,9 +432,9 @@ export class VictoryCutscene3D {
 
   private updateMeteorDebris(dt: number): void {
     for (const d of this.debris) {
-      d.vy -= 14.0 * dt;
       d.mesh.position.x += d.vx * dt;
-      d.mesh.position.y += d.vy * dt;
+      d.mesh.position.y += (d.vy - 7 * dt) * dt;
+      d.vy -= 14 * dt;
       d.mesh.position.z += d.vz * dt;
       d.mesh.rotation.x += d.rx * dt;
       d.mesh.rotation.y += d.ry * dt;
@@ -441,8 +448,12 @@ export class VictoryCutscene3D {
           d.vz *= 0.65;
         } else {
           d.vy = 0;
-          d.vx *= Math.max(0, 1 - dt * 3);
-          d.vz *= Math.max(0, 1 - dt * 3);
+          const drag = Math.exp(-3 * dt);
+          d.vx *= drag;
+          d.vz *= drag;
+          d.rx *= drag;
+          d.ry *= drag;
+          d.rz *= drag;
         }
       }
     }
@@ -468,6 +479,7 @@ export class VictoryCutscene3D {
 
       this.fallingTacos.push({
         mesh,
+        scale,
         vx: (Math.random() - 0.5) * 3.0,
         vy: -(4 + Math.random() * 6),
         vz: (Math.random() - 0.5) * 3.0,
@@ -485,9 +497,12 @@ export class VictoryCutscene3D {
       const t = this.fallingTacos[i];
       if (t.bounces >= 2) {
         t.restTimer += dt;
+        const fade = THREE.MathUtils.smoothstep(t.restTimer, 0.8, 1.2);
+        t.mesh.scale.setScalar(t.scale * (1 - fade));
         if (t.restTimer >= 1.2) {
           t.restTimer = 0;
           t.bounces = 0;
+          t.mesh.scale.setScalar(t.scale);
           t.mesh.position.set(
             (Math.random() - 0.5) * 36,
             28 + Math.random() * 14,
@@ -500,9 +515,9 @@ export class VictoryCutscene3D {
         continue;
       }
 
-      t.vy -= 13.5 * dt;
       t.mesh.position.x += t.vx * dt;
-      t.mesh.position.y += t.vy * dt;
+      t.mesh.position.y += (t.vy - 6.75 * dt) * dt;
+      t.vy -= 13.5 * dt;
       t.mesh.position.z += t.vz * dt;
       t.mesh.rotation.x += t.spinX * dt;
       t.mesh.rotation.y += t.spinY * dt;

@@ -76,6 +76,8 @@ import type {
 } from '../types/gameTypes';
 import { DinoController3D } from './DinoController3D';
 import { ChefHat3D } from './ChefHat3D';
+import { response } from '../engine3d/locomotion';
+import { CameraMotion, tremor } from '../engine3d/cameraMotion';
 import { ExteriorManager3D } from './ExteriorManager3D';
 import { GamepadInput } from './GamepadInput';
 import { HazardsManager3D } from './HazardsManager3D';
@@ -181,6 +183,10 @@ export class GameApp3D {
 
   private timeRemaining: number = GAME_CONFIG.timers.meteorSeconds;
   private shakeIntensity = 0;
+  private readonly framing = new CameraMotion();
+  private readonly hatFocus = new THREE.Vector3();
+  private readonly endCamera = new THREE.Vector3();
+  private readonly shakeOffset = new THREE.Vector3();
   private cutsceneVictory = false;
   private cutsceneTimer = 0;
   private comboState: ComboState = createInitialComboState();
@@ -628,13 +634,10 @@ export class GameApp3D {
     const order: CameraPreset[] = ['ADVENTURE', 'CLOSE', 'TACTICAL'];
     const nextIdx = (order.indexOf(this.cameraMode) + 1) % order.length;
     this.cameraMode = order[nextIdx];
-    const targetFov =
-      this.cameraMode === 'CLOSE' ? 50 : this.cameraMode === 'TACTICAL' ? 46 : 48;
-    this.applyCameraFov(targetFov);
   }
 
   private applyCameraFov(fov: number): void {
-    if (Math.abs(this.camera.fov - fov) > 0.1) {
+    if (Math.abs(this.camera.fov - fov) > 0.001) {
       this.camera.fov = fov;
       this.camera.updateProjectionMatrix();
     }
@@ -746,6 +749,7 @@ export class GameApp3D {
       this.appState = 'PLAYING';
       this.hud.showPlaying();
       this.camTarget.set(MUSIC_WORLD_CENTER.x, 1.4, -0.5);
+      this.framing.reset(true);
       this.camZoom = 0;
       this.camera.position.set(MUSIC_WORLD_CENTER.x, 10.6, 16.5);
       this.camera.lookAt(MUSIC_WORLD_CENTER.x, 1.4, -0.5);
@@ -760,6 +764,7 @@ export class GameApp3D {
     this.appState = 'PLAYING';
     this.hud.showPlaying();
     this.camTarget.set(0, 1.65, 0);
+    this.framing.reset(false);
     this.camZoom = 0;
     this.camera.position.set(0, 9.8, 13.6);
     this.camera.lookAt(0, 1.65, 0);
@@ -853,11 +858,15 @@ export class GameApp3D {
   }
 
   private renderScene(): void {
+    // Keep shake out of the next frame's follow and cutscene interpolation.
+    this.camera.position.add(this.shakeOffset);
     if (this.composer && this.bloomEnabled) {
       this.composer.render();
     } else {
       this.renderer.render(this.scene, this.camera);
     }
+    this.camera.position.sub(this.shakeOffset);
+    this.shakeOffset.set(0, 0, 0);
   }
 
   private loop = (nowMs: number): void => {
@@ -946,8 +955,9 @@ export class GameApp3D {
         if (res.shakePulse > 0) {
           this.shakeIntensity = Math.max(this.shakeIntensity, res.shakePulse);
         }
-        this.camera.position.lerp(res.camPos, Math.min(1, dt * 3.0));
-        this.camera.lookAt(res.camLookAt);
+        this.camera.position.lerp(res.camPos, response(3, dt));
+        this.camTarget.lerp(res.camLookAt, response(5, dt));
+        this.camera.lookAt(this.camTarget);
 
         this.kitchen.update(dt, this.totalTimeSec, []);
         this.worldEnv.foliage.update(dt, this.totalTimeSec, []);
@@ -956,9 +966,9 @@ export class GameApp3D {
         this.dino1.animate(dt, this.totalTimeSec, true, 0);
         this.dino2.animate(dt, this.totalTimeSec, false, 0);
         if (res.state.phase === 'EXPLOSION' || res.state.phase === 'TACO_RAIN') {
-          this.dino1.rig.root.position.y = Math.abs(Math.sin(this.cutsceneTimer * 6.5)) * 0.65;
-          this.dino2.rig.root.position.y =
-            Math.abs(Math.sin(this.cutsceneTimer * 6.5 + 1.4)) * 0.65;
+          const elapsed = Math.max(0, this.cutsceneTimer - VICTORY_CUTSCENE_TIMINGS.beamEndSec);
+          this.dino1.rig.root.position.y = Math.sin(elapsed * 6.5) ** 2 * 0.65;
+          this.dino2.rig.root.position.y = Math.sin(Math.max(0, elapsed - 0.18) * 6.5) ** 2 * 0.65;
         }
 
         if (this.pendingEndPayload) {
@@ -973,18 +983,20 @@ export class GameApp3D {
           }
         }
       } else if (this.endDefeatReason) {
-        this.camera.position.lerp(new THREE.Vector3(11, 8, 13), dt * 2);
-        this.camera.lookAt(0, 1.8, 0);
+        this.camera.position.lerp(this.endCamera.set(11, 8, 13), response(2, dt));
+        this.camTarget.lerp(this.endCamera.set(0, 1.8, 0), response(5, dt));
+        this.camera.lookAt(this.camTarget);
       } else {
-        if (this.cutsceneTimer < 0.75) {
-          const t = this.cutsceneTimer / 0.75;
-          this.meteorMesh.position.set(0, THREE.MathUtils.lerp(18, 2.5, t * t), -4);
-          if (t > 0.92 && this.meteorMesh.visible) {
+        if (this.cutsceneTimer - dt < 0.75) {
+          const t = Math.min(1, this.cutsceneTimer / 0.75);
+          this.meteorMesh.position.set(0, THREE.MathUtils.lerp(18, 2.5, t * t), -6 + 2 * t);
+          if (t === 1 && this.meteorMesh.visible) {
             this.particles.emitBurst(0, 2.5, -4, 0xf97316, 65, 13, -6, 1.3, 2.6);
           }
         }
-        this.camera.position.lerp(new THREE.Vector3(0, 13, 20), dt * 3);
-        this.camera.lookAt(0, 2, -2);
+        this.camera.position.lerp(this.endCamera.set(0, 13, 20), response(3, dt));
+        this.camTarget.lerp(this.endCamera.set(0, 2, -2), response(5, dt));
+        this.camera.lookAt(this.camTarget);
       }
       this.applyCameraShake(dt);
       this.worldEnv.updateAtmosphere(
@@ -1664,20 +1676,18 @@ export class GameApp3D {
   }
 
   private updatePlayingCamera(dt: number): void {
-    const smooth = Math.min(1, dt * 7.2);
-    const presetSpec =
-      this.cameraMode === 'CLOSE'
-        ? { h: 5.4, back: 8.8, lookY: 1.75 }
-        : this.cameraMode === 'TACTICAL'
-          ? { h: 15.6, back: 13.0, lookY: 0.9 }
-          : { h: 9.8, back: 13.6, lookY: 1.65 };
+    const smooth = response(7.6, dt);
+    const presetSpec = this.framing;
+    presetSpec.update(this.cameraMode, false, dt);
+    this.applyCameraFov(presetSpec.fov);
+    const lookY = presetSpec.lookHeight(this.cameraMode);
 
     if (this.mode === '1P') {
-      const hatFocus = new THREE.Vector3();
+      const hatFocus = this.hatFocus;
       const hasHatFocus = this.chefHat.getCameraFocusPoint(hatFocus);
       const goalX = hasHatFocus ? hatFocus.x : this.activeDino.x;
       const goalZ = hasHatFocus ? hatFocus.z : this.activeDino.z;
-      const goalLookY = hasHatFocus ? hatFocus.y : presetSpec.lookY;
+      const goalLookY = hasHatFocus ? hatFocus.y : lookY;
       this.camTarget.x = THREE.MathUtils.lerp(this.camTarget.x, goalX, smooth);
       this.camTarget.y = THREE.MathUtils.lerp(this.camTarget.y, goalLookY, smooth);
       this.camTarget.z = THREE.MathUtils.lerp(this.camTarget.z, goalZ, smooth);
@@ -1697,7 +1707,7 @@ export class GameApp3D {
     const sep = Math.hypot(this.dino1.x - this.dino2.x, this.dino1.z - this.dino2.z);
     const desiredZoom = THREE.MathUtils.clamp(sep * 0.45 + this.manualZoomOffset, -2.0, 14);
     this.camTarget.x = THREE.MathUtils.lerp(this.camTarget.x, midX, smooth);
-    this.camTarget.y = THREE.MathUtils.lerp(this.camTarget.y, presetSpec.lookY, smooth);
+    this.camTarget.y = THREE.MathUtils.lerp(this.camTarget.y, lookY, smooth);
     this.camTarget.z = THREE.MathUtils.lerp(this.camTarget.z, midZ, smooth);
     this.camZoom = THREE.MathUtils.lerp(this.camZoom, desiredZoom, smooth);
     this.camera.position.set(
@@ -1802,19 +1812,16 @@ export class GameApp3D {
     this.chefHat.update(dt);
 
     // Smooth concert framing showing player, 3D piano floor, equalizer bars & dancing companion
-    const smooth = Math.min(1, dt * 6.0);
+    const smooth = response(6.3, dt);
     const goalX = THREE.MathUtils.lerp(MUSIC_WORLD_CENTER.x, this.activeDino.x, 0.35);
     const goalZ = THREE.MathUtils.lerp(-0.5, this.activeDino.z, 0.3);
     this.camTarget.x = THREE.MathUtils.lerp(this.camTarget.x, goalX, smooth);
     this.camTarget.y = THREE.MathUtils.lerp(this.camTarget.y, 1.4, smooth);
     this.camTarget.z = THREE.MathUtils.lerp(this.camTarget.z, goalZ, smooth);
 
-    const presetOffset =
-      this.cameraMode === 'CLOSE'
-        ? { h: 7.4, back: 12.2 }
-        : this.cameraMode === 'TACTICAL'
-          ? { h: 15.0, back: 18.0 }
-          : { h: 10.6, back: 16.5 };
+    const presetOffset = this.framing;
+    presetOffset.update(this.cameraMode, true, dt);
+    this.applyCameraFov(presetOffset.fov);
 
     this.camZoom = THREE.MathUtils.lerp(this.camZoom, this.manualZoomOffset, smooth);
     this.camera.position.set(
@@ -1890,8 +1897,11 @@ export class GameApp3D {
       this.shakeIntensity = 0;
       return;
     }
-    this.camera.position.x += (Math.random() - 0.5) * this.shakeIntensity;
-    this.camera.position.y += (Math.random() - 0.5) * this.shakeIntensity;
+    this.shakeOffset.set(
+      tremor(this.totalTimeSec, 0) * this.shakeIntensity,
+      tremor(this.totalTimeSec, 1.7) * this.shakeIntensity,
+      0,
+    );
     this.shakeIntensity = Math.max(0, this.shakeIntensity - dt * 1.4);
   }
 

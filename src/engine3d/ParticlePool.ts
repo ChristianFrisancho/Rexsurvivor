@@ -22,15 +22,15 @@ export class ParticlePool {
   private cursor = 0;
 
   constructor(scene: THREE.Scene, capacity = 450) {
-    const geo = new THREE.IcosahedronGeometry(0.16, 0);
+    const geo = new THREE.IcosahedronGeometry(0.16, 1);
     const mat = new THREE.MeshBasicMaterial({
       color: 0xffffff,
     });
     this.mesh = new THREE.InstancedMesh(geo, mat, capacity);
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.mesh.frustumCulled = false;
+    this.mesh.count = 0;
 
-    const zeroColor = new THREE.Color(0xffffff);
     for (let i = 0; i < capacity; i++) {
       this.slots.push({
         active: false,
@@ -46,15 +46,6 @@ export class ParticlePool {
         baseScale: 0,
         color: new THREE.Color(0xffffff),
       });
-      this.dummy.position.set(0, -50, 0);
-      this.dummy.scale.setScalar(0.0001);
-      this.dummy.updateMatrix();
-      this.mesh.setMatrixAt(i, this.dummy.matrix);
-      this.mesh.setColorAt(i, zeroColor);
-    }
-    this.mesh.instanceMatrix.needsUpdate = true;
-    if (this.mesh.instanceColor) {
-      this.mesh.instanceColor.needsUpdate = true;
     }
     scene.add(this.mesh);
   }
@@ -152,37 +143,34 @@ export class ParticlePool {
   }
 
   update(dt: number): void {
-    let anyActive = false;
+    let visible = 0;
     for (let i = 0; i < this.slots.length; i++) {
       const s = this.slots[i];
       if (!s.active) {
         continue;
       }
-      anyActive = true;
       s.age += dt;
       if (s.age >= s.life) {
         s.active = false;
-        this.dummy.position.set(0, -50, 0);
-        this.dummy.scale.setScalar(0.0001);
-        this.dummy.updateMatrix();
-        this.mesh.setMatrixAt(i, this.dummy.matrix);
         continue;
       }
 
-      s.vy += s.gravity * dt;
       s.x += s.vx * dt;
-      s.y = Math.max(0.05, s.y + s.vy * dt);
+      s.y = Math.max(0.05, s.y + (s.vy + 0.5 * s.gravity * dt) * dt);
+      s.vy += s.gravity * dt;
       s.z += s.vz * dt;
 
       const t = 1 - s.age / s.life;
       this.dummy.position.set(s.x, s.y, s.z);
-      this.dummy.scale.setScalar(Math.max(0.001, s.baseScale * t));
+      this.dummy.scale.setScalar(s.baseScale * t * t * (3 - 2 * t));
       this.dummy.updateMatrix();
-      this.mesh.setMatrixAt(i, this.dummy.matrix);
-      this.mesh.setColorAt(i, s.color);
+      this.mesh.setMatrixAt(visible, this.dummy.matrix);
+      this.mesh.setColorAt(visible, s.color);
+      visible++;
     }
 
-    if (anyActive) {
+    this.mesh.count = visible;
+    if (visible > 0) {
       this.mesh.instanceMatrix.needsUpdate = true;
       if (this.mesh.instanceColor) {
         this.mesh.instanceColor.needsUpdate = true;
