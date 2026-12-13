@@ -3,13 +3,14 @@ import type { DinoClass, IngredientType } from '../types/gameTypes';
 import { chopStroke, sampleChop } from './chopMotion';
 import type { InteractionMotion } from './InteractionMotion';
 import type { DinoRig } from './DinoRigBuilder';
+import { Gait, response } from './locomotion';
 
 export interface DinoAnimStateInput {
   interaction: InteractionMotion;
   deltaSec: number;
   timeSec: number;
   dinoClass: DinoClass;
-  isMoving: boolean;
+  strideSpeed: number;
   isBursting: boolean;
   isCharging: boolean;
   isCarrying: boolean;
@@ -31,8 +32,7 @@ export class DinoAnimator3D {
   private readonly rig: DinoRig;
   private readonly idSeed: number;
 
-  private walkPhase = 0;
-  private lastStepSign = 1;
+  private readonly gait = new Gait();
   private bankAngle = 0;
 
   private blinkTimer = 2.6;
@@ -70,8 +70,8 @@ export class DinoAnimator3D {
 
   update(input: DinoAnimStateInput): void {
     const dt = Math.min(0.05, Math.max(0.001, input.deltaSec));
-    const lerpFast = 1 - Math.exp(-20 * dt);
-    const lerpMed = 1 - Math.exp(-11 * dt);
+    const lerpFast = response(20, dt);
+    const lerpMed = response(11, dt);
     const isTri = input.dinoClass === 'TRICERATOPS';
 
     // 1. Automatic eye blinking
@@ -83,7 +83,7 @@ export class DinoAnimator3D {
     let lidScaleY = 0.16;
     if (this.blinkDur > 0) {
       this.blinkDur = Math.max(0, this.blinkDur - dt);
-      const bt = 1 - Math.abs((this.blinkDur / 0.14) * 2 - 1);
+      const bt = Math.sin(this.blinkDur / 0.14 * Math.PI) ** 2;
       lidScaleY = THREE.MathUtils.lerp(0.16, 1.15, bt);
     }
     this.rig.eyelidL.scale.y = lidScaleY;
@@ -102,7 +102,9 @@ export class DinoAnimator3D {
     let pelvisRoll = 0;
     let torsoPitch = isTri ? 0.08 : 0.14;
     let chestPitch = 0;
-    let chestScaleY = 1.0 + Math.sin(input.timeSec * 3.1 + this.idSeed) * 0.025;
+    const breath = Math.sin(input.timeSec * (isTri ? 2.25 : 3.1) + this.idSeed);
+    let chestScaleY = 1 + breath * 0.025;
+    let chestTurn = 0;
     let neckPitch = 0;
     let headPitch = 0;
     let headYaw = 0;
@@ -128,44 +130,45 @@ export class DinoAnimator3D {
     let tail1X = 0;
 
     // 3. Locomotion vs Idle base pose
-    if (input.isMoving) {
-      const rate = input.isBursting ? (isTri ? 18 : 25) : isTri ? 11.5 : 14.5;
-      this.walkPhase += dt * rate;
-      const s = Math.sin(this.walkPhase);
-      const c = Math.cos(this.walkPhase);
-
-      // Footfall dust puff hook
-      const curSign = s >= 0 ? 1 : -1;
-      if (curSign !== this.lastStepSign) {
-        this.lastStepSign = curSign;
-        input.onFootstep?.(input.worldX, input.worldZ, isTri || input.isCharging);
-      }
-
+    const cadence = isTri ? 11.5 : input.dinoClass === 'PYRORAPTOR' ? 13 : 14.5;
+    if (this.gait.advance(dt, input.strideSpeed, cadence)) {
+      input.onFootstep?.(input.worldX, input.worldZ, isTri || input.isCharging);
+    }
+    const { stride: s, sway: c, weight, phase, lift } = this.gait;
+    const settling = weight > 0.01 && input.harvestProgress === null &&
+      !input.isChanneling && (input.danceEnergy ?? 0) <= 0.02;
+    if (input.strideSpeed > 0.04 || settling) {
       const amp = input.isBursting ? 0.85 : isTri ? 0.56 : 0.72;
       // Three-joint leg stride (-X swings leg forward, +X bends knee back)
       legLX = s * amp;
       legRX = -s * amp;
 
-      kneeLX = Math.max(0.05, -s * 0.52 + c * 0.25 + 0.18);
-      kneeRX = Math.max(0.05, s * 0.52 - c * 0.25 + 0.18);
+      kneeLX += Math.max(0, -s * 0.52 + c * 0.25 + weight * 0.1);
+      kneeRX += Math.max(0, s * 0.52 - c * 0.25 + weight * 0.1);
 
       ankleLX = THREE.MathUtils.clamp(s * 0.28 - 0.08, -0.4, 0.25);
       ankleRX = THREE.MathUtils.clamp(-s * 0.28 - 0.08, -0.4, 0.25);
 
-      pelvisY = this.rig.pelvisRestY + Math.abs(s) * (isTri ? 0.065 : 0.105);
+      pelvisY += lift * (isTri ? 0.055 : 0.085);
       pelvisRoll = c * 0.08;
-      torsoPitch += input.isBursting ? 0.26 : 0.14;
-      neckPitch -= input.isBursting ? 0.18 : 0.08;
+      torsoPitch += weight * (input.isBursting ? 0.26 : 0.14);
+      neckPitch -= weight * (input.isBursting ? 0.18 : 0.08);
+      headPitch = Math.sin(2 * phase - 0.5) * weight * 0.045;
+      headYaw = THREE.MathUtils.clamp(input.yawVelocity * 0.018, -0.28, 0.28);
+      chestPitch = -lift * 0.045;
+      chestTurn = s * (isTri ? 0.065 : 0.11);
+      chestScaleY -= lift * 0.018;
 
       if (!input.isCarrying) {
-        armLX = -s * 0.42 - 0.12;
-        armRX = s * 0.42 - 0.12;
+        armLX -= s * 0.42 + weight * 0.17;
+        armRX += s * 0.42 - weight * 0.17;
       }
 
       // S-curve tail counterbalance
-      tail1Y = Math.sin(this.walkPhase * 0.9) * 0.22;
-      tail2Y = Math.sin(this.walkPhase * 0.9 - 0.85) * 0.26;
-      tail3Y = Math.sin(this.walkPhase * 0.9 - 1.7) * 0.3;
+      tail1Y = s * 0.22 + this.bankAngle * 0.55;
+      tail2Y = Math.sin(phase - 0.85) * weight * 0.26;
+      tail3Y = Math.sin(phase - 1.7) * weight * 0.3;
+      tail1X = -lift * 0.09;
 
       if (input.isCharging) {
         headPitch = 0.44;
@@ -174,7 +177,12 @@ export class DinoAnimator3D {
       }
     } else {
       const t = input.timeSec + this.idSeed * 1.1;
-      pelvisY = this.rig.pelvisRestY + Math.sin(t * 2.8) * 0.022;
+      pelvisY += breath * 0.018;
+      neckPitch = -breath * 0.032;
+      if (!input.isCarrying) {
+        armLX += breath * 0.045;
+        armRX += breath * 0.045;
+      }
       headYaw = Math.sin(t * 1.1) * 0.12;
       headPitch = Math.sin(t * 2.1) * 0.045;
       tail1Y = Math.sin(t * 2.0) * 0.14;
@@ -198,8 +206,14 @@ export class DinoAnimator3D {
       } else if ((input.danceEnergy ?? 0) > 0.02) {
         const e = Math.min(1, input.danceEnergy ?? 0);
         const dp = (input.dancePhase ?? input.timeSec * 5.2) + this.idSeed * 0.85;
-        const bounce = Math.abs(Math.sin(dp * 2.0));
         const sway = Math.sin(dp);
+        const bounce = sway * sway;
+        const step = Math.cos(dp) * e;
+        chestTurn = -sway * 0.2 * e;
+        legLX = -step * 0.32;
+        legRX = step * 0.32;
+        ankleLX += step * 0.16;
+        ankleRX -= step * 0.16;
         pelvisY = this.rig.pelvisRestY + bounce * 0.16 * e;
         pelvisRoll = sway * 0.22 * e;
         torsoPitch += (-0.08 + Math.cos(dp * 2.0) * 0.14) * e;
@@ -213,8 +227,8 @@ export class DinoAnimator3D {
         armRZ = 0.45 * e * (0.5 - 0.5 * sway);
         elbowLX = -0.45 * e;
         elbowRX = -0.45 * e;
-        kneeLX = 0.08 + bounce * 0.26 * e;
-        kneeRX = 0.08 + (1 - bounce) * 0.26 * e;
+        kneeLX += Math.max(0, step) * 0.4;
+        kneeRX += Math.max(0, -step) * 0.4;
         tail1Y = sway * 0.36 * e;
         tail2Y = Math.sin(dp - 0.7) * 0.44 * e;
         tail3Y = Math.sin(dp - 1.4) * 0.5 * e;
@@ -240,7 +254,7 @@ export class DinoAnimator3D {
       tail1X -= action.lean * 0.6;
     }
     this.rig.chestGroup.rotation.y = THREE.MathUtils.lerp(
-      this.rig.chestGroup.rotation.y, twist, lerpFast,
+      this.rig.chestGroup.rotation.y, twist + chestTurn, lerpFast,
     );
 
     // Banking into turns
@@ -314,7 +328,7 @@ export class DinoAnimator3D {
     this.rig.pelvisGroup.position.y = THREE.MathUtils.lerp(this.rig.pelvisGroup.position.y, pelvisY, lerpFast);
     this.rig.torsoGroup.rotation.x = THREE.MathUtils.lerp(this.rig.torsoGroup.rotation.x, torsoPitch, lerpFast);
     this.rig.chestGroup.rotation.x = THREE.MathUtils.lerp(this.rig.chestGroup.rotation.x, chestPitch, lerpFast);
-    this.rig.chestGroup.scale.y = chestScaleY;
+    this.rig.chestGroup.scale.y = THREE.MathUtils.lerp(this.rig.chestGroup.scale.y, chestScaleY, lerpMed);
 
     this.rig.neckGroup.rotation.x = THREE.MathUtils.lerp(this.rig.neckGroup.rotation.x, neckPitch, lerpFast);
     this.rig.headGroup.rotation.x = THREE.MathUtils.lerp(this.rig.headGroup.rotation.x, headPitch, lerpFast);

@@ -13,6 +13,9 @@ import {
 } from '../domain/worldCoordinates';
 import type { DinoRig, MeshFactory } from '../engine3d/MeshFactory';
 import { BranchSpring } from '../engine3d/FoliageMotion';
+import { MiniDinoMotion } from '../engine3d/creatureMotion';
+import { response, turnToward } from '../engine3d/locomotion';
+import { oval } from '../engine3d/organicGeometry';
 import type { ParticlePool } from '../engine3d/ParticlePool';
 import type { PhysicsWorld } from '../engine3d/PhysicsWorld';
 import { audioSystem } from '../systems/AudioSystem';
@@ -69,7 +72,7 @@ interface MiniDino3D {
   carriedMesh: THREE.Group | null;
   targetComalId: string | null;
   targetAssemblyId: string | null;
-  walkPhase: number;
+  motion: MiniDinoMotion;
 }
 
 export class ExteriorManager3D {
@@ -249,7 +252,7 @@ export class ExteriorManager3D {
       ammonite.position.y = 1.05;
       ammonite.castShadow = true;
       const coreGem = new THREE.Mesh(
-        new THREE.OctahedronGeometry(0.24, 0),
+        oval(0.42, 0.54, 0.42),
         new THREE.MeshBasicMaterial({ color: 0xfef08a }),
       );
       coreGem.position.y = 1.05;
@@ -278,7 +281,7 @@ export class ExteriorManager3D {
       roughness: 0.72,
     });
     for (const [id, wx, wz] of breakSpots) {
-      const mesh = new THREE.Mesh(new THREE.DodecahedronGeometry(1.15, 0), crackedMat);
+      const mesh = new THREE.Mesh(new THREE.DodecahedronGeometry(1.15, 1), crackedMat);
       mesh.position.set(wx, 1.0, wz);
       mesh.castShadow = true;
       mesh.receiveShadow = true;
@@ -508,11 +511,12 @@ export class ExteriorManager3D {
 
     this.plateA.padMat.color.setHex(pA ? 0x4ade80 : 0x94a3b8);
     this.plateA.padMat.emissive.setHex(pA ? 0x22c55e : 0x000000);
-    this.plateA.padMesh.position.y = pA ? 0.08 : 0.14;
+    const press = response(20, deltaSec);
+    this.plateA.padMesh.position.y = THREE.MathUtils.lerp(this.plateA.padMesh.position.y, pA ? 0.08 : 0.14, press);
 
     this.plateB.padMat.color.setHex(pB ? 0x4ade80 : 0x94a3b8);
     this.plateB.padMat.emissive.setHex(pB ? 0x22c55e : 0x000000);
-    this.plateB.padMesh.position.y = pB ? 0.08 : 0.14;
+    this.plateB.padMesh.position.y = THREE.MathUtils.lerp(this.plateB.padMesh.position.y, pB ? 0.08 : 0.14, press);
 
     const evalRes = evaluatePressurePuzzle(this.puzzleState, deltaSec, pA, pB);
     this.puzzleState = evalRes.nextState;
@@ -543,14 +547,14 @@ export class ExteriorManager3D {
       this.cage.barsGroup.position.y = THREE.MathUtils.lerp(
         this.cage.barsGroup.position.y,
         2.8,
-        deltaSec * 5,
+        response(5, deltaSec),
       );
     }
     if (this.chestOpenAnim) {
       this.chest.lidGroup.rotation.x = THREE.MathUtils.lerp(
         this.chest.lidGroup.rotation.x,
         -1.35,
-        deltaSec * 6,
+        response(6, deltaSec),
       );
     }
 
@@ -571,7 +575,7 @@ export class ExteriorManager3D {
       carriedMesh: null,
       targetComalId: null,
       targetAssemblyId: null,
-      walkPhase: 0,
+      motion: new MiniDinoMotion(),
     });
   }
 
@@ -643,25 +647,15 @@ export class ExteriorManager3D {
       const dz = wpW.z - m.wz;
       const dist = Math.hypot(dx, dz);
 
-      if (dist > 0.25) {
+      const moving = dist > 0.25;
+      if (moving) {
         const speed = 235 / WORLD_UNITS_PER_METER;
-        m.wx += (dx / dist) * speed * deltaSec;
-        m.wz += (dz / dist) * speed * deltaSec;
-        m.rig.root.rotation.y = Math.atan2(dx, dz);
-        m.walkPhase += deltaSec * 16;
-        const s = Math.sin(m.walkPhase);
-        m.rig.legL.rotation.x = s * 0.72;
-        m.rig.kneeL.rotation.x = Math.max(0.05, -s * 0.48 + 0.16);
-        m.rig.legR.rotation.x = -s * 0.72;
-        m.rig.kneeR.rotation.x = Math.max(0.05, s * 0.48 + 0.16);
-        m.rig.pelvisGroup.position.y = m.rig.pelvisRestY + Math.abs(s) * 0.09;
-        m.rig.tail1.rotation.y = Math.sin(m.walkPhase * 0.8) * 0.22;
-      } else {
-        m.rig.legL.rotation.x = THREE.MathUtils.lerp(m.rig.legL.rotation.x, 0, 0.2);
-        m.rig.legR.rotation.x = THREE.MathUtils.lerp(m.rig.legR.rotation.x, 0, 0.2);
-        m.rig.pelvisGroup.position.y = m.rig.pelvisRestY + Math.sin(timeSec * 4) * 0.03;
-        m.rig.tail1.rotation.y = Math.sin(timeSec * 2.5) * 0.16;
+        const travel = Math.min(dist, speed * deltaSec);
+        m.wx += (dx / dist) * travel;
+        m.wz += (dz / dist) * travel;
+        m.rig.root.rotation.y = turnToward(m.rig.root.rotation.y, Math.atan2(dx, dz), deltaSec);
       }
+      m.motion.update(m.rig, deltaSec, timeSec, moving);
       m.rig.root.position.set(m.wx, 0, m.wz);
     }
   }

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { oval, softBox, teardrop } from './organicGeometry';
 import type { CarriedItem, DinoClass, StationType } from '../types/gameTypes';
 import type { AssetRegistry } from './AssetRegistry';
 import { DinoRigBuilder, type DinoRig } from './DinoRigBuilder';
@@ -186,13 +187,13 @@ export class MeshFactory {
         emissive: 0x0f172a,
         emissiveIntensity: 0.45,
       });
-      const base = new THREE.Mesh(new THREE.CylinderGeometry(1.78, 2.02, 0.55, 8), sandstoneMat);
+      const base = new THREE.Mesh(new THREE.CylinderGeometry(1.78, 2.02, 0.55, 32), sandstoneMat);
       base.position.y = 0.275;
       base.castShadow = true;
       base.receiveShadow = true;
       group.add(base);
 
-      const tier = new THREE.Mesh(new THREE.CylinderGeometry(1.42, 1.62, 0.36, 8), baseMat);
+      const tier = new THREE.Mesh(new THREE.CylinderGeometry(1.42, 1.62, 0.36, 32), baseMat);
       tier.position.y = 0.72;
       tier.castShadow = true;
       group.add(tier);
@@ -205,13 +206,13 @@ export class MeshFactory {
       // 4 angled energy focusing pylons
       for (let i = 0; i < 4; i++) {
         const angle = (i * Math.PI) / 2 + Math.PI / 4;
-        const prong = new THREE.Mesh(new THREE.BoxGeometry(0.24, 1.05, 0.24), metalMat);
+        const prong = new THREE.Mesh(softBox(0.24, 1.05, 0.24), metalMat);
         prong.position.set(Math.cos(angle) * 1.02, 1.32, Math.sin(angle) * 1.02);
         prong.rotation.z = Math.cos(angle) * 0.22;
         prong.rotation.x = -Math.sin(angle) * 0.22;
         prong.castShadow = true;
         const tipGlow = new THREE.Mesh(
-          new THREE.OctahedronGeometry(0.14, 0),
+          oval(0.26, 0.32, 0.26),
           new THREE.MeshStandardMaterial({
             color: 0x7dd3fc,
             emissive: 0x0ea5e9,
@@ -232,7 +233,7 @@ export class MeshFactory {
         roughness: 0.32,
         metalness: 0.25,
       });
-      const crystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.54, 0), crystalMat);
+      const crystal = new THREE.Mesh(oval(0.92, 1.14, 0.92), crystalMat);
       coreGroup.add(crystal);
 
       const gyroMat = new THREE.MeshStandardMaterial({
@@ -294,7 +295,7 @@ export class MeshFactory {
       group.add(ped, bin, rim, hole);
     } else if (type === 'EXTINGUISHER_STAND') {
       const stand = new THREE.Mesh(
-        new THREE.BoxGeometry(1.16, 0.18, 1.16),
+        softBox(1.16, 0.18, 1.16),
         new THREE.MeshStandardMaterial({ color: 0x991b1b, roughness: 0.48 }),
       );
       stand.position.y = 0.09;
@@ -313,16 +314,16 @@ export class MeshFactory {
     } else {
       // Upgraded wooden / stone counter frame with overhanging bevel top & corner posts
       const bodyMat = type === 'COMAL' || type === 'ASSEMBLY' ? stoneMat : woodMat;
-      const base = new THREE.Mesh(new THREE.BoxGeometry(1.56, 0.84, 1.56), bodyMat);
+      const base = new THREE.Mesh(softBox(1.56, 0.84, 1.56, 0.15), bodyMat);
       base.position.y = 0.42;
       base.castShadow = true;
       base.receiveShadow = true;
       group.add(base);
 
-      const plinth = new THREE.Mesh(new THREE.BoxGeometry(1.68, 0.1, 1.68), stoneMat);
+      const plinth = new THREE.Mesh(softBox(1.68, 0.1, 1.68), stoneMat);
       plinth.position.y = 0.05;
       plinth.receiveShadow = true;
-      const topSlab = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.12, 1.7), woodMat);
+      const topSlab = new THREE.Mesh(softBox(1.7, 0.12, 1.7), woodMat);
       topSlab.position.y = 0.89;
       topSlab.castShadow = true;
       topSlab.receiveShadow = true;
@@ -361,7 +362,7 @@ export class MeshFactory {
         }
       } else if (type === 'CRATE_MEAT') {
         const iceTray = new THREE.Mesh(
-          new THREE.BoxGeometry(1.42, 0.08, 1.42),
+          softBox(1.42, 0.08, 1.42),
           new THREE.MeshStandardMaterial({ color: 0xe0f2fe, roughness: 0.2, metalness: 0.1 }),
         );
         iceTray.position.y = 0.97;
@@ -402,7 +403,7 @@ export class MeshFactory {
         }
       } else if (type === 'CHOP_BOARD') {
         const board = new THREE.Mesh(
-          new THREE.BoxGeometry(1.22, 0.08, 0.94),
+          softBox(1.22, 0.08, 0.94),
           new THREE.MeshStandardMaterial({ color: 0xfbbf24, roughness: 0.48 }),
         );
         board.position.y = 0.98;
@@ -448,7 +449,7 @@ export class MeshFactory {
         group.add(emberBed, copperRim, pan);
       } else if (type === 'ASSEMBLY') {
         const marble = new THREE.Mesh(
-          new THREE.BoxGeometry(1.72, 0.09, 1.72),
+          softBox(1.72, 0.09, 1.72),
           new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.24 }),
         );
         marble.position.y = 0.97;
@@ -539,7 +540,7 @@ export class MeshFactory {
     // Leaf fronds crowning the chili bush
     for (let i = 0; i < 4; i++) {
       const a = (i / 4) * Math.PI * 2 + 0.4;
-      const frond = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.48, 5), leafLightMat);
+      const frond = new THREE.Mesh(oval(0.26, 0.54, 0.16, 10), leafLightMat);
       frond.position.set(Math.cos(a) * 0.48, 0.95, Math.sin(a) * 0.48);
       frond.rotation.z = -Math.cos(a) * 0.8;
       frond.rotation.x = Math.sin(a) * 0.8;
@@ -624,11 +625,11 @@ export class MeshFactory {
     );
 
     // Stepped pyramid base
-    const step1 = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.45, 1.9), sandstoneMat);
+    const step1 = new THREE.Mesh(softBox(1.9, 0.45, 1.9), sandstoneMat);
     step1.position.y = 0.225;
     step1.castShadow = true;
     step1.receiveShadow = true;
-    const step2 = new THREE.Mesh(new THREE.BoxGeometry(1.45, 0.55, 1.45), sandstoneMat);
+    const step2 = new THREE.Mesh(softBox(1.45, 0.55, 1.45), sandstoneMat);
     step2.position.y = 0.72;
     step2.castShadow = true;
     root.add(step1, step2);
@@ -640,7 +641,7 @@ export class MeshFactory {
     root.add(col);
 
     for (const side of [-1, 1] as const) {
-      const wing = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.92, 0.18), gold);
+      const wing = new THREE.Mesh(oval(0.45, 0.92, 0.18), gold);
       wing.position.set(side * 0.62, 1.72, 0);
       wing.rotation.z = -side * 0.28;
       wing.castShadow = true;
@@ -650,11 +651,11 @@ export class MeshFactory {
     // Carved Ancient T-Rex Stone Head Idol atop pillar
     const idolHead = new THREE.Group();
     idolHead.position.set(0, 2.38, 0.08);
-    const cranium = new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.62, 0.88), obsidianMat);
+    const cranium = new THREE.Mesh(softBox(0.86, 0.62, 0.88, 0.22), obsidianMat);
     cranium.castShadow = true;
-    const snout = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.42, 0.54), sandstoneMat);
+    const snout = new THREE.Mesh(softBox(0.58, 0.42, 0.54, 0.15), sandstoneMat);
     snout.position.set(0, -0.02, 0.52);
-    const browCrown = new THREE.Mesh(new THREE.BoxGeometry(0.94, 0.14, 0.94), gold);
+    const browCrown = new THREE.Mesh(softBox(0.94, 0.14, 0.94), gold);
     browCrown.position.y = 0.34;
     idolHead.add(cranium, snout, browCrown);
 
@@ -674,7 +675,7 @@ export class MeshFactory {
 
     // Floating Amethyst Crystal with attached orbiting holographic rune rings
     const crystal = new THREE.Mesh(
-      new THREE.OctahedronGeometry(0.44, 0),
+      oval(0.72, 0.96, 0.72),
       new THREE.MeshStandardMaterial({
         color: 0xc084fc,
         emissive: 0x9333ea,
@@ -712,7 +713,7 @@ export class MeshFactory {
       hasNormal: true,
       hasRoughness: true,
     });
-    const frame = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.14, 2.2), frameMat);
+    const frame = new THREE.Mesh(softBox(2.2, 0.14, 2.2), frameMat);
     frame.position.y = 0.07;
     frame.receiveShadow = true;
 
@@ -722,7 +723,7 @@ export class MeshFactory {
       emissiveIntensity: 0.9,
       roughness: 0.4,
     });
-    const padMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.88, 0.96, 0.14, 8), padMat);
+    const padMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.88, 0.96, 0.14, 24), padMat);
     padMesh.position.y = 0.15;
     root.add(frame, padMesh);
     return { root, padMesh, padMat };
@@ -746,7 +747,7 @@ export class MeshFactory {
   createCageMesh(): { root: THREE.Group; barsGroup: THREE.Group } {
     const root = new THREE.Group();
     const base = new THREE.Mesh(
-      new THREE.BoxGeometry(2.2, 0.16, 2.2),
+      softBox(2.2, 0.16, 2.2),
       new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.7 }),
     );
     base.position.y = 0.08;
@@ -759,7 +760,7 @@ export class MeshFactory {
       metalness: 0.8,
       roughness: 0.3,
     });
-    const roof = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.14, 2.1), ironMat);
+    const roof = new THREE.Mesh(softBox(2.1, 0.14, 2.1), ironMat);
     roof.position.y = 1.95;
     roof.castShadow = true;
     barsGroup.add(roof);
@@ -807,10 +808,10 @@ export class MeshFactory {
       metalness: 0.85,
       roughness: 0.22,
     });
-    const box = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.75, 1.05), wood);
+    const box = new THREE.Mesh(softBox(1.5, 0.75, 1.05), wood);
     box.position.y = 0.375;
     box.castShadow = true;
-    const band = new THREE.Mesh(new THREE.BoxGeometry(1.54, 0.14, 1.08), gold);
+    const band = new THREE.Mesh(softBox(1.54, 0.14, 1.08), gold);
     band.position.y = 0.68;
 
     const lidGroup = new THREE.Group();
@@ -840,6 +841,8 @@ export class MeshFactory {
       })
       .clone();
     bodyMat.color.setHex(0x9333ea);
+    bodyMat.normalScale.set(0.28, 0.28);
+    bodyMat.roughness = 0.7;
 
     const wingMat = new THREE.MeshStandardMaterial({
       color: 0xa855f7,
@@ -860,20 +863,20 @@ export class MeshFactory {
     neck.position.set(0, 0.16, 0.48);
     bodyGroup.add(neck);
 
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.22, 10, 8), bodyMat);
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.22, 18, 12), bodyMat);
     head.position.set(0, 0.3, 0.66);
-    const upperBeak = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.72, 8), beakMat);
+    const upperBeak = new THREE.Mesh(teardrop(0.11, 0.72), beakMat);
     upperBeak.rotation.x = Math.PI / 2;
     upperBeak.position.set(0, 0.28, 1.12);
     upperBeak.castShadow = true;
 
-    const crest = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.68, 6), crestMat);
+    const crest = new THREE.Mesh(teardrop(0.14, 0.68), crestMat);
     crest.rotation.x = -Math.PI * 0.42;
     crest.position.set(0, 0.42, 0.38);
 
     const jawGroup = new THREE.Group();
     jawGroup.position.set(0, 0.22, 0.72);
-    const lowerBeak = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.56, 6), beakMat);
+    const lowerBeak = new THREE.Mesh(teardrop(0.08, 0.56), beakMat);
     lowerBeak.rotation.x = Math.PI / 2;
     lowerBeak.position.set(0, -0.02, 0.28);
     jawGroup.add(lowerBeak);
@@ -889,8 +892,7 @@ export class MeshFactory {
 
     bodyGroup.add(head, upperBeak, crest, jawGroup);
 
-    // Diamond tail rudder
-    const tailRudder = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.55, 4), crestMat);
+    const tailRudder = new THREE.Mesh(oval(0.42, 0.62, 0.13), crestMat);
     tailRudder.rotation.x = -Math.PI / 2;
     tailRudder.position.set(0, 0.05, -0.68);
     bodyGroup.add(tailRudder);
@@ -902,9 +904,9 @@ export class MeshFactory {
 
       const innerShape = new THREE.Shape();
       innerShape.moveTo(0, 0.35);
-      innerShape.lineTo(side * 0.95, 0.28);
-      innerShape.lineTo(side * 0.9, -0.35);
-      innerShape.lineTo(0, -0.32);
+      innerShape.bezierCurveTo(side * 0.4, 0.49, side * 0.74, 0.38, side * 0.95, 0.28);
+      innerShape.lineTo(side * 0.95, -0.35);
+      innerShape.bezierCurveTo(side * 0.66, -0.2, side * 0.34, -0.24, 0, -0.32);
       innerShape.closePath();
 
       const innerBlade = new THREE.Mesh(
@@ -920,9 +922,8 @@ export class MeshFactory {
 
       const outerShape = new THREE.Shape();
       outerShape.moveTo(0, 0.28);
-      outerShape.lineTo(side * 1.15, -0.08);
-      outerShape.lineTo(side * 0.85, -0.32);
-      outerShape.lineTo(0, -0.35);
+      outerShape.bezierCurveTo(side * 0.52, 0.22, side * 1.12, 0.02, side * 1.15, -0.18);
+      outerShape.bezierCurveTo(side * 0.96, -0.26, side * 0.42, -0.14, 0, -0.35);
       outerShape.closePath();
 
       const outerBlade = new THREE.Mesh(
@@ -1002,7 +1003,7 @@ export class MeshFactory {
 
     // Sculpted blazing atmospheric entry plasma tail streaming behind
     const tailOuter = new THREE.Mesh(
-      new THREE.ConeGeometry(4.3, 18.0, 16, 1, true),
+      teardrop(4.3, 18, 20),
       new THREE.MeshBasicMaterial({
         color: 0xf97316,
         transparent: true,
@@ -1016,7 +1017,7 @@ export class MeshFactory {
     tailOuter.position.set(-2.0, 7.6, -5.0);
 
     const tailInner = new THREE.Mesh(
-      new THREE.ConeGeometry(2.6, 13.5, 14, 1, true),
+      teardrop(2.6, 13.5, 16),
       new THREE.MeshBasicMaterial({
         color: 0xfef08a,
         transparent: true,

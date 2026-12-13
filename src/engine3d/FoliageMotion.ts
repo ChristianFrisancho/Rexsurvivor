@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { oval } from './organicGeometry';
 
 interface Walker {
   x: number;
@@ -27,11 +28,19 @@ export class BranchSpring {
       x += dx * force;
       z += dz * force;
     }
-    const decay = Math.exp(-7 * dt);
-    this.vx = (this.vx + (x - this.x) * 115 * dt) * decay;
-    this.vz = (this.vz + (z - this.z) * 115 * dt) * decay;
-    this.x += this.vx * dt;
-    this.z += this.vz * dt;
+    // Exact damped spring for a stationary target during this frame.
+    const damping = 3.5;
+    const stiffness = 115;
+    const frequency = Math.sqrt(stiffness - damping ** 2);
+    const decay = Math.exp(-damping * dt);
+    const c = decay * Math.cos(frequency * dt);
+    const s = decay * Math.sin(frequency * dt) / frequency;
+    const dx = this.x - x;
+    const dz = this.z - z;
+    this.x = x + dx * (c + damping * s) + this.vx * s;
+    this.z = z + dz * (c + damping * s) + this.vz * s;
+    this.vx = this.vx * (c - damping * s) - dx * stiffness * s;
+    this.vz = this.vz * (c - damping * s) - dz * stiffness * s;
   }
 }
 
@@ -48,8 +57,7 @@ export class FoliageMotion {
   ) {
     this.springs = spots.map(([x, z]) => new BranchSpring(x, z));
     // A tapered leaf with the pivot at the stem, shared by every palm.
-    const geometry = new THREE.OctahedronGeometry(1);
-    geometry.scale(0.49, 0.13, 1.04);
+    const geometry = oval(0.88, 0.22, 2.08, 10);
     geometry.translate(0, 0, 1.04);
     this.fronds = new THREE.InstancedMesh(
       geometry, new THREE.MeshStandardMaterial({ color: 0x4eae39, roughness: 0.8 }),
@@ -78,7 +86,7 @@ export class FoliageMotion {
       pivot.updateMatrix();
       this.crowns.setMatrixAt(i, pivot.matrix);
 
-      pivot.position.y += 0.4 * size;
+      pivot.position.y += 0.55 * size;
       for (let j = 0; j < leaves; j++) {
         const angle = i + j * 2 * Math.PI / leaves;
         const bend = sway * Math.sin(angle) + lean * Math.cos(angle);

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { oval, taperedSegment, teardrop } from './organicGeometry';
 import type { DinoClass } from '../types/gameTypes';
 import type { AssetRegistry } from './AssetRegistry';
 
@@ -58,7 +59,7 @@ function addBoneSegment(
 ): THREE.Mesh {
   const dir = new THREE.Vector3().subVectors(to, from);
   const len = dir.length();
-  const geo = new THREE.CylinderGeometry(rTop, rBot, Math.max(0.04, len), 10);
+  const geo = taperedSegment(rBot, rTop, Math.max(0.04, len));
   const mesh = new THREE.Mesh(geo, mat);
   mesh.position.copy(from).addScaledVector(dir, 0.5);
   mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.clone().normalize());
@@ -125,8 +126,8 @@ export class DinoRigBuilder {
       .getPbrMaterial(`dino_rig_${dinoClass}`, {
         key: 'scales',
         color: pal.main,
-        roughness: 0.42,
-        metalness: 0.08,
+        roughness: 0.72,
+        metalness: 0,
         hasNormal: true,
         hasRoughness: true,
         repeatX: 3,
@@ -134,6 +135,7 @@ export class DinoRigBuilder {
       })
       .clone();
     bodyMat.color.setHex(pal.main);
+    bodyMat.normalScale.set(0.28, 0.28);
 
     const bellyMat = this.getMat(
       `rig_belly_${dinoClass}`,
@@ -190,7 +192,7 @@ export class DinoRigBuilder {
     root.add(pelvisGroup);
 
     const pelvisMesh = new THREE.Mesh(
-      new THREE.SphereGeometry(isTri ? 0.43 : 0.34, 14, 12),
+      new THREE.SphereGeometry(isTri ? 0.43 : 0.34, 22, 16),
       bodyMat,
     );
     pelvisMesh.scale.set(isTri ? 1.08 : 0.96, 0.88, 1.05);
@@ -243,7 +245,7 @@ export class DinoRigBuilder {
 
       // Sculpted foot sitting with sole flush at y = -limb.footH -> world y = 0.00!
       const footPad = new THREE.Mesh(
-        new THREE.BoxGeometry(isTri ? 0.28 : 0.22, limb.footH, isTri ? 0.36 : 0.34),
+        oval(isTri ? 0.31 : 0.26, limb.footH, isTri ? 0.41 : 0.38),
         bodyMat,
       );
       footPad.position.set(0, -limb.footH * 0.5, 0.09);
@@ -301,7 +303,7 @@ export class DinoRigBuilder {
     pelvisGroup.add(torsoGroup);
 
     const lowerTorso = new THREE.Mesh(
-      new THREE.CapsuleGeometry(isTri ? 0.38 : 0.30, isTri ? 0.28 : 0.24, 8, 14),
+      new THREE.CapsuleGeometry(isTri ? 0.38 : 0.30, isTri ? 0.28 : 0.24, 10, 20),
       bodyMat,
     );
     lowerTorso.position.set(0, 0.18, 0.08);
@@ -315,7 +317,7 @@ export class DinoRigBuilder {
     torsoGroup.add(chestGroup);
 
     const ribcage = new THREE.Mesh(
-      new THREE.SphereGeometry(isTri ? 0.42 : 0.32, 14, 12),
+      new THREE.SphereGeometry(isTri ? 0.42 : 0.32, 22, 16),
       bodyMat,
     );
     ribcage.scale.set(isTri ? 1.08 : 0.94, 0.96, 1.12);
@@ -334,7 +336,7 @@ export class DinoRigBuilder {
     // Dorsal ridge armor plates / stripes
     for (let i = 0; i < 4; i++) {
       const scute = new THREE.Mesh(
-        new THREE.ConeGeometry(isTri ? 0.085 : 0.065, isTri ? 0.16 : 0.14, 6),
+        teardrop(isTri ? 0.085 : 0.065, isTri ? 0.16 : 0.14),
         isPyro ? accentMat : stripeMat,
       );
       scute.position.set(0, 0.24 - i * 0.08, -0.18 - i * 0.09);
@@ -376,7 +378,7 @@ export class DinoRigBuilder {
       if (!isTri) {
         for (let f = 0; f < 3; f++) {
           const feather = new THREE.Mesh(
-            new THREE.ConeGeometry(0.045, 0.22, 5),
+            oval(0.078, 0.23, 0.055, 10),
             isPyro ? accentMat : bellyMat,
           );
           feather.rotation.x = -Math.PI * 0.42;
@@ -419,7 +421,7 @@ export class DinoRigBuilder {
 
     // Sculpted cranium + brow ridge + upper muzzle
     const cranium = new THREE.Mesh(
-      new THREE.SphereGeometry(isTri ? 0.34 : 0.27, 16, 14),
+      new THREE.SphereGeometry(isTri ? 0.34 : 0.27, 24, 18),
       bodyMat,
     );
     cranium.scale.set(isTri ? 1.06 : 0.94, 0.92, 1.14);
@@ -438,7 +440,7 @@ export class DinoRigBuilder {
 
     // Brow ridges & nostrils
     for (const side of [-1, 1] as const) {
-      const brow = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.065, 0.19), stripeMat);
+      const brow = new THREE.Mesh(oval(0.13, 0.08, 0.22), stripeMat);
       brow.position.set(side * (isTri ? 0.2 : 0.16), 0.16, 0.17);
       brow.rotation.z = -side * 0.18;
       headGroup.add(brow);
@@ -500,7 +502,7 @@ export class DinoRigBuilder {
       }
     } else {
       // Ceratopsian parrot beak tip
-      const beak = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.2, 8), hornMat);
+      const beak = new THREE.Mesh(teardrop(0.11, 0.2), hornMat);
       beak.rotation.x = Math.PI * 0.58;
       beak.position.set(0, -0.04, 0.54);
       headGroup.add(beak);
@@ -516,7 +518,7 @@ export class DinoRigBuilder {
     const hatAnchor = new THREE.Group();
     if (dinoClass === 'VELOCIRAPTOR') {
       for (let i = 0; i < 3; i++) {
-        const crest = new THREE.Mesh(new THREE.ConeGeometry(0.055, 0.22, 6), accentMat);
+        const crest = new THREE.Mesh(oval(0.1, 0.24, 0.12), accentMat);
         crest.position.set((i - 1) * 0.055, 0.21, -0.14 - Math.abs(i - 1) * 0.04);
         crest.rotation.x = -0.68;
         headGroup.add(crest);
@@ -524,13 +526,13 @@ export class DinoRigBuilder {
       hatAnchor.position.set(0, 0.27, 0.06);
     } else if (dinoClass === 'TRICERATOPS') {
       // Wide scalloped shield frill angled cleanly behind hatAnchor
-      const frill = new THREE.Mesh(new THREE.CylinderGeometry(0.54, 0.46, 0.11, 18), bodyMat);
+      const frill = new THREE.Mesh(oval(1.08, 0.16, 1.04, 24), bodyMat);
       frill.rotation.x = Math.PI * 0.34;
       frill.position.set(0, 0.16, -0.27);
       frill.castShadow = true;
       headGroup.add(frill);
 
-      const innerShield = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.36, 0.125, 16), stripeMat);
+      const innerShield = new THREE.Mesh(oval(0.84, 0.19, 0.82, 22), stripeMat);
       innerShield.rotation.x = Math.PI * 0.34;
       innerShield.position.set(0, 0.165, -0.26);
       headGroup.add(innerShield);
@@ -538,7 +540,7 @@ export class DinoRigBuilder {
       // Ornate ivory epoccipital border studs around frill rim
       for (let s = -3; s <= 3; s++) {
         const angle = s * 0.34;
-        const stud = new THREE.Mesh(new THREE.ConeGeometry(0.055, 0.13, 6), hornMat);
+        const stud = new THREE.Mesh(teardrop(0.055, 0.13, 9), hornMat);
         stud.position.set(
           Math.sin(angle) * 0.5,
           0.32 + Math.cos(angle) * 0.24,
@@ -550,13 +552,13 @@ export class DinoRigBuilder {
       }
 
       // Nose horn + Twin forward-swept brow horns (positioned cleanly ahead of hatAnchor)
-      const noseHorn = new THREE.Mesh(new THREE.ConeGeometry(0.062, 0.24, 10), hornMat);
+      const noseHorn = new THREE.Mesh(teardrop(0.062, 0.24), hornMat);
       noseHorn.rotation.x = Math.PI * 0.42;
       noseHorn.position.set(0, 0.13, 0.49);
       headGroup.add(noseHorn);
 
       for (const side of [-1, 1] as const) {
-        const browHorn = new THREE.Mesh(new THREE.ConeGeometry(0.068, 0.44, 10), hornMat);
+        const browHorn = new THREE.Mesh(teardrop(0.068, 0.44), hornMat);
         browHorn.rotation.x = Math.PI * 0.38;
         browHorn.rotation.z = -side * 0.18;
         browHorn.position.set(side * 0.23, 0.23, 0.36);
@@ -568,7 +570,7 @@ export class DinoRigBuilder {
       // Pyroraptor fiery feathered crown placed behind hatAnchor
       for (let i = 0; i < 4; i++) {
         const plume = new THREE.Mesh(
-          new THREE.ConeGeometry(0.065, 0.28, 6),
+          oval(0.11, 0.30, 0.14),
           i % 2 === 0 ? accentMat : bellyMat,
         );
         plume.position.set((i - 1.5) * 0.045, 0.21, -0.15 - i * 0.03);
@@ -584,7 +586,8 @@ export class DinoRigBuilder {
     tail1.position.set(0, 0.04, -0.26);
     pelvisGroup.add(tail1);
 
-    const t1Seg = new THREE.Mesh(new THREE.ConeGeometry(isTri ? 0.24 : 0.19, 0.44, 10), bodyMat);
+    const middleRadius = isTri ? 0.16 : 0.13;
+    const t1Seg = new THREE.Mesh(taperedSegment(isTri ? 0.24 : 0.19, middleRadius, 0.38), bodyMat);
     t1Seg.rotation.x = -Math.PI * 0.48;
     t1Seg.position.set(0, 0.02, -0.2);
     t1Seg.castShadow = true;
@@ -594,7 +597,7 @@ export class DinoRigBuilder {
     tail2.position.set(0, 0.03, -0.38);
     tail1.add(tail2);
 
-    const t2Seg = new THREE.Mesh(new THREE.ConeGeometry(isTri ? 0.16 : 0.13, 0.4, 10), bodyMat);
+    const t2Seg = new THREE.Mesh(taperedSegment(middleRadius, 0.085, 0.34), bodyMat);
     t2Seg.rotation.x = -Math.PI * 0.48;
     t2Seg.position.set(0, 0.01, -0.18);
     t2Seg.castShadow = true;
@@ -604,14 +607,14 @@ export class DinoRigBuilder {
     tail3.position.set(0, 0.02, -0.34);
     tail2.add(tail3);
 
-    const t3Seg = new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.34, 8), bodyMat);
+    const t3Seg = new THREE.Mesh(taperedSegment(0.085, 0.024, 0.34), bodyMat);
     t3Seg.rotation.x = -Math.PI * 0.48;
     t3Seg.position.set(0, 0.01, -0.16);
     tail3.add(t3Seg);
 
     if (isPyro) {
       for (const side of [-1, 0, 1]) {
-        const fan = new THREE.Mesh(new THREE.ConeGeometry(0.095, 0.36, 6), accentMat);
+        const fan = new THREE.Mesh(oval(0.16, 0.38, 0.12), accentMat);
         fan.rotation.x = -Math.PI * 0.48;
         fan.rotation.z = side * 0.28;
         fan.position.set(side * 0.06, 0.02, -0.26);
@@ -620,7 +623,9 @@ export class DinoRigBuilder {
     }
 
     // Ground selection ring + radial Hat Cooldown indicator ring
-    const ringMat = new THREE.MeshBasicMaterial({ color: 0xfacc15, side: THREE.DoubleSide });
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: 0xfacc15, side: THREE.DoubleSide, transparent: true, depthWrite: false,
+    });
     const ringMesh = new THREE.Mesh(new THREE.RingGeometry(0.58, 0.72, 32), ringMat);
     ringMesh.rotation.x = -Math.PI / 2;
     ringMesh.position.y = 0.03;
