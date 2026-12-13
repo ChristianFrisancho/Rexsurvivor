@@ -317,6 +317,13 @@ export class GameApp3D {
         this.songDemoPlaying = playing && this.activeGuidedSong !== null;
         this.songDemoIdx = 0;
         this.songDemoTimer = 0;
+        if (this.songDemoPlaying && this.activeGuidedSong && this.activeGuidedSong.notes.length > 0) {
+          const song = this.activeGuidedSong;
+          const first = song.notes[0];
+          this.triggerMusicNote(first.midi, undefined, song.instrument, true);
+          this.songDemoTimer = (60 / song.bpm) * first.beats;
+          this.songDemoIdx = 1 % song.notes.length;
+        }
       },
     });
 

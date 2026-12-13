@@ -516,10 +516,29 @@ class HybridAudioSystem {
     const ctx = this.ctx;
     if (!ctx) return;
 
+    if (ctx.state === 'suspended') {
+      void ctx
+        .resume()
+        .then(() => {
+          this.synthMusicalNoteNow(ctx, midi, instrument, velocity);
+        })
+        .catch(() => {});
+      return;
+    }
+
+    this.synthMusicalNoteNow(ctx, midi, instrument, velocity);
+  }
+
+  private synthMusicalNoteNow(
+    ctx: AudioContext,
+    midi: number,
+    instrument: InstrumentId,
+    velocity: number,
+  ): void {
     const freq = midiToFrequency(midi);
     const now = ctx.currentTime;
     const bus = this.sfxGain ?? ctx.destination;
-    const vel = Math.max(0.15, Math.min(1, velocity));
+    const vel = Math.max(0.2, Math.min(1, velocity));
 
     if (instrument === 'MARIMBA') {
       const fund = ctx.createOscillator();
@@ -533,11 +552,11 @@ class HybridAudioSystem {
       over.frequency.setValueAtTime(freq * 4, now);
 
       gFund.gain.setValueAtTime(0.001, now);
-      gFund.gain.linearRampToValueAtTime(0.32 * vel, now + 0.006);
+      gFund.gain.linearRampToValueAtTime(0.55 * vel, now + 0.006);
       gFund.gain.exponentialRampToValueAtTime(0.001, now + 0.65);
 
       gOver.gain.setValueAtTime(0.001, now);
-      gOver.gain.linearRampToValueAtTime(0.14 * vel, now + 0.003);
+      gOver.gain.linearRampToValueAtTime(0.24 * vel, now + 0.003);
       gOver.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
 
       fund.connect(gFund);
@@ -564,11 +583,11 @@ class HybridAudioSystem {
 
       filter.type = 'lowpass';
       filter.frequency.setValueAtTime(Math.min(7200, freq * 7.5), now);
-      filter.frequency.exponentialRampToValueAtTime(Math.max(320, freq * 1.4), now + 0.45);
+      filter.frequency.exponentialRampToValueAtTime(Math.max(360, freq * 1.6), now + 0.48);
       filter.Q.setValueAtTime(1.4, now);
 
       gain.gain.setValueAtTime(0.001, now);
-      gain.gain.linearRampToValueAtTime(0.24 * vel, now + 0.008);
+      gain.gain.linearRampToValueAtTime(0.48 * vel, now + 0.008);
       gain.gain.exponentialRampToValueAtTime(0.001, now + 1.15);
 
       osc.connect(filter);
@@ -597,11 +616,11 @@ class HybridAudioSystem {
       oscB.detune.setValueAtTime(6, now);
 
       filter.type = 'lowpass';
-      filter.frequency.setValueAtTime(Math.min(5400, freq * 5.2), now);
-      filter.frequency.exponentialRampToValueAtTime(Math.max(420, freq * 1.8), now + 0.65);
+      filter.frequency.setValueAtTime(Math.min(5800, freq * 5.6), now);
+      filter.frequency.exponentialRampToValueAtTime(Math.max(460, freq * 2.0), now + 0.65);
 
       gain.gain.setValueAtTime(0.001, now);
-      gain.gain.linearRampToValueAtTime(0.2 * vel, now + 0.024);
+      gain.gain.linearRampToValueAtTime(0.42 * vel, now + 0.02);
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.95);
 
       oscA.connect(filter);
@@ -632,17 +651,17 @@ class HybridAudioSystem {
     const g1 = ctx.createGain();
     const g2 = ctx.createGain();
     const g3 = ctx.createGain();
-    g1.gain.value = 0.72;
-    g2.gain.value = 0.24;
-    g3.gain.value = 0.08;
+    g1.gain.value = 0.74;
+    g2.gain.value = 0.28;
+    g3.gain.value = 0.12;
 
     filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(Math.min(8200, freq * 7.0), now);
-    filter.frequency.exponentialRampToValueAtTime(Math.max(480, freq * 2.1), now + 0.55);
+    filter.frequency.setValueAtTime(Math.min(9000, freq * 7.5), now);
+    filter.frequency.exponentialRampToValueAtTime(Math.max(520, freq * 2.4), now + 0.55);
 
     gain.gain.setValueAtTime(0.001, now);
-    gain.gain.linearRampToValueAtTime(0.32 * vel, now + 0.007);
-    gain.gain.exponentialRampToValueAtTime(0.09 * vel, now + 0.26);
+    gain.gain.linearRampToValueAtTime(0.56 * vel, now + 0.006);
+    gain.gain.exponentialRampToValueAtTime(0.18 * vel, now + 0.26);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 1.35);
 
     osc1.connect(g1);
