@@ -153,6 +153,90 @@ export const GUIDED_SONGS: readonly GuidedSong[] = [
       { midi: 84, beats: 1.5 }, // C6
     ],
   },
+  {
+    id: 'super_jefe_colosal',
+    title: 'Música Épica',
+    originNote: 'Original 100% libre de copyright · Batalla Épica 168 BPM',
+    bpm: 168,
+    instrument: 'SYNTH',
+    notes: [
+      // Phase 1: Driving C-harmonic-minor arcade boss ostinato
+      { midi: 60, beats: 0.5 }, // C4
+      { midi: 67, beats: 0.5 }, // G4
+      { midi: 72, beats: 0.5 }, // C5
+      { midi: 75, beats: 0.5 }, // Eb5
+      { midi: 74, beats: 0.5 }, // D5
+      { midi: 71, beats: 0.5 }, // B4
+      { midi: 72, beats: 0.5 }, // C5
+      { midi: 67, beats: 0.5 }, // G4
+
+      { midi: 68, beats: 0.5 }, // Ab4
+      { midi: 75, beats: 0.5 }, // Eb5
+      { midi: 74, beats: 0.5 }, // D5
+      { midi: 72, beats: 0.5 }, // C5
+      { midi: 71, beats: 0.5 }, // B4
+      { midi: 67, beats: 0.5 }, // G4
+      { midi: 71, beats: 0.5 }, // B4
+      { midi: 74, beats: 0.5 }, // D5
+
+      // Phase 2: Frantic syncopated boss duel
+      { midi: 72, beats: 0.75 }, // C5
+      { midi: 75, beats: 0.25 }, // Eb5
+      { midi: 79, beats: 0.5 }, // G5
+      { midi: 80, beats: 0.5 }, // Ab5
+      { midi: 79, beats: 0.5 }, // G5
+      { midi: 77, beats: 0.5 }, // F5
+      { midi: 75, beats: 0.5 }, // Eb5
+      { midi: 74, beats: 0.5 }, // D5
+
+      { midi: 75, beats: 0.75 }, // Eb5
+      { midi: 74, beats: 0.25 }, // D5
+      { midi: 72, beats: 0.5 }, // C5
+      { midi: 71, beats: 0.5 }, // B4
+      { midi: 72, beats: 0.5 }, // C5
+      { midi: 74, beats: 0.5 }, // D5
+      { midi: 75, beats: 0.5 }, // Eb5
+      { midi: 79, beats: 0.5 }, // G5
+
+      // Phase 3: Chromatic & diminished adrenaline overload
+      { midi: 77, beats: 0.25 }, // F5
+      { midi: 78, beats: 0.25 }, // F#5
+      { midi: 79, beats: 0.25 }, // G5
+      { midi: 80, beats: 0.25 }, // Ab5
+      { midi: 79, beats: 0.5 }, // G5
+      { midi: 77, beats: 0.5 }, // F5
+
+      { midi: 75, beats: 0.25 }, // Eb5
+      { midi: 76, beats: 0.25 }, // E5
+      { midi: 77, beats: 0.25 }, // F5
+      { midi: 79, beats: 0.25 }, // G5
+      { midi: 77, beats: 0.5 }, // F5
+      { midi: 75, beats: 0.5 }, // Eb5
+
+      { midi: 74, beats: 0.5 }, // D5
+      { midi: 77, beats: 0.5 }, // F5
+      { midi: 80, beats: 0.5 }, // Ab5
+      { midi: 83, beats: 0.5 }, // B5
+
+      // Phase 4: Explosive Super-Boss Climax
+      { midi: 84, beats: 0.75 }, // C6
+      { midi: 83, beats: 0.25 }, // B5
+      { midi: 84, beats: 0.5 }, // C6
+      { midi: 79, beats: 0.5 }, // G5
+      { midi: 80, beats: 0.5 }, // Ab5
+      { midi: 79, beats: 0.5 }, // G5
+      { midi: 77, beats: 0.5 }, // F5
+      { midi: 75, beats: 0.5 }, // Eb5
+
+      { midi: 74, beats: 0.5 }, // D5
+      { midi: 79, beats: 0.5 }, // G5
+      { midi: 83, beats: 0.5 }, // B5
+      { midi: 74, beats: 0.5 }, // D5
+      { midi: 72, beats: 0.5 }, // C5
+      { midi: 79, beats: 0.5 }, // G5
+      { midi: 84, beats: 1.5 }, // C6
+    ],
+  },
 ];
 
 export function getGuidedSongById(id: string): GuidedSong | null {
