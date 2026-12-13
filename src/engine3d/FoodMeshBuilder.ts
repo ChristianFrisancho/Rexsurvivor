@@ -1,6 +1,22 @@
 import * as THREE from 'three';
 import type { CarriedItem } from '../types/gameTypes';
 import type { AssetRegistry } from './AssetRegistry';
+import { oval } from './organicGeometry';
+
+// Project a small sphere onto a rounded cube, keeping the cuts broad and soft.
+function buildDicedFoodGeometry(): THREE.BufferGeometry {
+  const geo = new THREE.SphereGeometry(1, 8, 6);
+  const pos = geo.attributes.position;
+  const normal = new THREE.Vector3();
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+    const radius = 0.5 / (x ** 4 + y ** 4 + z ** 4) ** 0.25;
+    pos.setXYZ(i, x * radius, y * radius, z * radius);
+    normal.set(x ** 3, y ** 3, z ** 3).normalize();
+    geo.attributes.normal.setXYZ(i, normal.x, normal.y, normal.z);
+  }
+  return geo;
+}
 
 function buildCurvedChiliGeometry(lengthScale = 1.0, radiusScale = 1.0): THREE.BufferGeometry {
   const curve = new THREE.CatmullRomCurve3([
@@ -19,11 +35,8 @@ function buildCurvedChiliGeometry(lengthScale = 1.0, radiusScale = 1.0): THREE.B
   for (let i = 0; i <= tubularSegs; i++) {
     const t = i / tubularSegs;
     const center = curve.getPointAt(t);
-    // Swells near t = 0.2 then tapers sharply to 0.12 at tip
-    const profile =
-      t < 0.22
-        ? 0.72 + (t / 0.22) * 0.35
-        : Math.max(0.08, 1.07 * Math.pow(1 - (t - 0.22) / 0.78, 0.75));
+    const shoulder = THREE.MathUtils.smoothstep(t, 0, 0.22);
+    const profile = (0.72 + shoulder * 0.35) * Math.sqrt(1 - t * t) * (1 - t ** 3);
     for (let j = 0; j < ringVerts; j++) {
       const idx = i * ringVerts + j;
       if (idx >= pos.count) continue;
@@ -62,30 +75,31 @@ function buildSteakShape(scale = 1.0): THREE.ExtrudeGeometry {
 }
 
 function buildFoldedTacoShellGeometry(): THREE.ExtrudeGeometry {
-  // U-shaped cross section extruded cleanly along Z to cradle fillings inside
-  const outerR = 0.28;
-  const innerR = 0.235;
-  const wallH = 0.22;
+  // Keep the base on the plate and flare the two lips around the filling.
   const shape = new THREE.Shape();
-  shape.moveTo(-outerR, wallH);
-  shape.lineTo(-innerR, wallH);
-  shape.lineTo(-innerR, 0.12);
-  shape.absarc(0, 0.12, innerR, Math.PI, 0, true);
-  shape.lineTo(innerR, wallH);
-  shape.lineTo(outerR, wallH);
-  shape.lineTo(outerR, 0.12);
-  shape.absarc(0, 0.12, outerR, 0, Math.PI, false);
+  shape.moveTo(-0.22, 0.22);
+  shape.lineTo(-0.19, 0.22);
+  shape.bezierCurveTo(-0.15, -0.025, 0.15, -0.025, 0.19, 0.22);
+  shape.lineTo(0.22, 0.22);
+  shape.bezierCurveTo(0.18, -0.07, -0.18, -0.07, -0.22, 0.22);
   shape.closePath();
 
   const geo = new THREE.ExtrudeGeometry(shape, {
     depth: 0.56,
+    steps: 6,
     bevelEnabled: true,
     bevelThickness: 0.015,
-    bevelSize: 0.014,
+    bevelSize: 0.01,
     bevelSegments: 2,
-    curveSegments: 18,
+    curveSegments: 10,
   });
   geo.translate(0, 0, -0.28);
+  const pos = geo.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const end = pos.getZ(i) / 0.295;
+    pos.setY(i, pos.getY(i) * (1 - 0.32 * end ** 2));
+  }
+  geo.computeVertexNormals();
   return geo;
 }
 
@@ -95,6 +109,10 @@ export class FoodMeshBuilder {
   private sharedChiliGeo?: THREE.BufferGeometry;
   private sharedSteakGeo?: THREE.ExtrudeGeometry;
   private sharedTacoShellGeo?: THREE.ExtrudeGeometry;
+  private readonly diced = buildDicedFoodGeometry();
+  private readonly leaf = oval(0.16, 0.04, 0.1, 8);
+  private readonly chiliSlice = new THREE.TorusGeometry(0.085, 0.028, 8, 12);
+  private readonly seed = oval(0.052, 0.024, 0.038, 6);
 
   constructor(assets: AssetRegistry) {
     this.assets = assets;
@@ -190,7 +208,8 @@ export class FoodMeshBuilder {
           [-0.14, 0.16, 0.02, 0.4],
         ];
         for (const [cx, cy, cz, rot] of cubeOffsets) {
-          const cube = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.1, 0.13), rawMeatMat);
+          const cube = new THREE.Mesh(this.diced, rawMeatMat);
+          cube.scale.set(0.13, 0.1, 0.13);
           cube.position.set(cx, cy, cz);
           cube.rotation.set(rot * 0.2, rot, 0.1);
           cube.castShadow = true;
@@ -240,7 +259,8 @@ export class FoodMeshBuilder {
           'food_butter',
           () => new THREE.MeshStandardMaterial({ color: 0xfef08a, roughness: 0.28 }),
         );
-        const butter = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.045, 0.14), butterMat);
+        const butter = new THREE.Mesh(this.diced, butterMat);
+        butter.scale.set(0.14, 0.045, 0.14);
         butter.position.set(0, 0.2, 0);
         butter.rotation.y = 0.45;
         g.add(butter);
@@ -280,11 +300,11 @@ export class FoodMeshBuilder {
           [0, 0.18, -0.02, 0.1],
         ];
         for (const [rx, ry, rz, tilt] of ringPositions) {
-          const ring = new THREE.Mesh(new THREE.TorusGeometry(0.085, 0.028, 8, 12), chiliMat);
+          const ring = new THREE.Mesh(this.chiliSlice, chiliMat);
           ring.rotation.x = Math.PI / 2 + tilt;
           ring.position.set(rx, ry, rz);
           ring.castShadow = true;
-          const seed = new THREE.Mesh(new THREE.SphereGeometry(0.022, 6, 6), seedMat);
+          const seed = new THREE.Mesh(this.seed, seedMat);
           seed.position.set(rx, ry + 0.01, rz);
           g.add(ring, seed);
         }
@@ -342,8 +362,8 @@ export class FoodMeshBuilder {
       for (let i = 0; i < 9; i++) {
         const z = -0.21 + i * 0.052;
         const xOff = ((i % 3) - 1) * 0.055;
-        const meatBit = new THREE.Mesh(new THREE.DodecahedronGeometry(0.085, 0), cookedMeatMat);
-        meatBit.scale.set(1.15, 0.82, 1.0);
+        const meatBit = new THREE.Mesh(this.diced, cookedMeatMat);
+        meatBit.scale.set(0.16, 0.12, 0.14);
         meatBit.position.set(xOff, 0.21 + (i % 2) * 0.03, z);
         meatBit.rotation.set(i * 0.7, i * 1.1, 0.3);
         meatBit.castShadow = true;
@@ -358,7 +378,7 @@ export class FoodMeshBuilder {
       for (let i = 0; i < 8; i++) {
         const side = i % 2 === 0 ? -1 : 1;
         const z = -0.2 + i * 0.058;
-        const leaf = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.035, 0.09), lettuceMat);
+        const leaf = new THREE.Mesh(this.leaf, lettuceMat);
         leaf.position.set(side * 0.13, 0.25, z);
         leaf.rotation.set(0.2 * side, i * 0.6, side * 0.42);
         g.add(leaf);
@@ -375,13 +395,15 @@ export class FoodMeshBuilder {
       );
       for (let i = 0; i < 6; i++) {
         const z = -0.18 + i * 0.072;
-        const tom = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.055, 0.065), tomatoMat);
+        const tom = new THREE.Mesh(this.diced, tomatoMat);
+        tom.scale.set(0.065, 0.055, 0.065);
         tom.position.set(((i % 2) - 0.5) * 0.09, 0.3, z);
         tom.rotation.y = i * 0.8;
         g.add(tom);
 
         if (i % 2 === 0) {
-          const oni = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.045, 0.05), onionMat);
+          const oni = new THREE.Mesh(this.diced, onionMat);
+          oni.scale.set(0.05, 0.045, 0.05);
           oni.position.set(-((i % 2) - 0.5) * 0.08, 0.31, z + 0.02);
           g.add(oni);
         }
