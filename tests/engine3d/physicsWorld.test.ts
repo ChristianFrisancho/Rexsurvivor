@@ -36,18 +36,18 @@ describe('PhysicsWorld (Rapier3D)', () => {
 
   it('enforces the non-square organic oval perimeter along diagonal corners', async () => {
     const physics = await PhysicsWorld.create();
-    physics.createDinoController(1, 38, 30);
+    physics.createDinoController(1, 52, 40);
 
-    // Try walking straight toward old square corner (65, 50)
-    for (let i = 0; i < 90; i++) {
+    // Try walking straight toward the excluded outer box corner (82, 65)
+    for (let i = 0; i < 100; i++) {
       physics.moveDino(1, 0.35, 0.28);
       physics.step(1 / 60);
     }
 
     const pos = physics.getDinoPosition(1);
-    // Must stay blocked well inside the organic cliff boundary (old square corner is outside!)
+    // Must stay blocked well inside the organic cliff boundary (rectangular corner is outside!)
     expect(isInsidePlayableValley(pos.x, pos.z, -1.5)).toBe(true);
-    expect(pos.x).toBeLessThan(62);
+    expect(pos.x).toBeLessThan(78);
     physics.dispose();
   });
 

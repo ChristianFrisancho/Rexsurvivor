@@ -30,8 +30,8 @@ export const GAME_CONFIG = {
     },
   },
   openWorld: {
-    halfWidth: 68,
-    halfDepth: 54,
+    halfWidth: 86,
+    halfDepth: 68,
   },
   timers: {
     meteorSeconds: 240,

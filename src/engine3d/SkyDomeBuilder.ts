@@ -26,7 +26,7 @@ const PALETTES: Record<RealmId, RealmPalette> = {
     sunColor: 0xfef08a,
     sunDir: [-0.38, 0.36, -0.85],
     fogColor: 0x3b3556,
-    fogDensity: 0.0042,
+    fogDensity: 0.0021,
     hemiSky: 0xfff3d6,
     hemiGround: 0x3b4252,
     hemiIntensity: 1.25,
@@ -188,7 +188,7 @@ export class SkyDomeBuilder {
       `,
     });
 
-    this.mesh = new THREE.Mesh(new THREE.SphereGeometry(240, 32, 20), mat);
+    this.mesh = new THREE.Mesh(new THREE.SphereGeometry(420, 32, 20), mat);
     this.mesh.frustumCulled = false;
     scene.add(this.mesh);
   }

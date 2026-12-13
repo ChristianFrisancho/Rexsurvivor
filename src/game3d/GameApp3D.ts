@@ -28,6 +28,10 @@ import {
 import { selectCryoHuntSpots } from '../domain/laserOverheatLogic';
 import { getNextDinoClass } from '../domain/puzzleLogic';
 import {
+  evaluateVictoryCutscene,
+  VICTORY_CUTSCENE_TIMINGS,
+} from '../domain/victoryCutsceneLogic';
+import {
   logicalToWorld,
   WORLD_UNITS_PER_METER,
   worldToLogical,
@@ -37,6 +41,7 @@ import { MeshFactory } from '../engine3d/MeshFactory';
 import { ParticlePool } from '../engine3d/ParticlePool';
 import { PhysicsWorld } from '../engine3d/PhysicsWorld';
 import type { RealmId } from '../engine3d/SkyDomeBuilder';
+import { VictoryCutscene3D } from '../engine3d/VictoryCutscene3D';
 import {
   WorldBuilder,
   type WorldEnvironmentHandles,
@@ -85,11 +90,14 @@ declare global {
       laserCharge: number;
       timeRemaining: number;
       physicsBodies: number;
+      cutscenePhase?: string;
+      tacoRainCount?: number;
       dino1: { x: number; z: number; class: string; hasHat: boolean };
       dino2: { x: number; z: number; class: string; hasHat: boolean };
       boulder: { x: number; z: number };
     };
     __REX_SET_PAUSED__?: (paused: boolean) => void;
+    __REX_DEV_TRIGGER_VICTORY__?: () => void;
   }
 }
 
@@ -138,7 +146,8 @@ export class GameApp3D {
   private secondHatMesh?: THREE.Group;
 
   private meteorMesh!: THREE.Group;
-  private laserBeamMesh?: THREE.Mesh;
+  private victoryCutscene: VictoryCutscene3D | null = null;
+  private pendingEndPayload: GameEndPayload | null = null;
   private endDefeatReason: string | null = null;
 
   private appState: AppState = 'MENU';
@@ -218,7 +227,7 @@ export class GameApp3D {
     container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
-    this.camera = new THREE.PerspectiveCamera(48, w / h, 0.5, 360);
+    this.camera = new THREE.PerspectiveCamera(48, w / h, 0.5, 560);
 
     if (!this.isSoftwareRenderer) {
       try {
@@ -496,7 +505,6 @@ export class GameApp3D {
     this.meteorMesh.position.set(0, 34, -26);
     this.scene.add(this.meteorMesh);
 
-    this.laserBeamMesh = undefined;
     if (this.isSoftwareRenderer) {
       this.renderer.shadowMap.needsUpdate = true;
       this.lastShadowUpdateMs = performance.now();
@@ -694,36 +702,6 @@ export class GameApp3D {
     this.cutsceneTimer = 0;
     this.endDefeatReason = defeatReason ?? null;
 
-    if (victory) {
-      audioSystem.playLaserBlast();
-      const beamGeo = new THREE.CylinderGeometry(0.48, 0.78, 36, 16);
-      const beamMat = new THREE.MeshBasicMaterial({
-        color: 0x7dd3fc,
-        transparent: true,
-        opacity: 0.94,
-      });
-      this.laserBeamMesh = new THREE.Mesh(beamGeo, beamMat);
-      this.laserBeamMesh.position.set(0, 18, 0);
-      this.scene.add(this.laserBeamMesh);
-
-      this.meteorMesh.position.set(0, 24, 0);
-      this.particles.emitBurst(0, 24, 0, 0xfacc15, 70, 14, -5, 1.4, 2.5);
-      this.particles.emitBurst(0, 24, 0, 0x38bdf8, 50, 12, -3, 1.3, 2.2);
-      this.meteorMesh.visible = false;
-      this.shakeIntensity = 0.5;
-    } else if (defeatReason) {
-      audioSystem.playDefeatExplosion();
-      this.particles.emitBurst(0, 1.8, 0, 0xef4444, 100, 14, -4, 1.3, 1.6);
-      this.particles.emitBurst(0, 2.0, 0, 0x475569, 70, 7, -1.5, 1.8, 1.7);
-      this.particles.emitBurst(0, 2.0, 0, 0xfacc15, 42, 10, -5, 0.9, 1.1);
-      this.meteorMesh.visible = false;
-      this.shakeIntensity = 1.0;
-    } else {
-      audioSystem.playDefeatExplosion();
-      this.meteorMesh.position.set(0, 18, -6);
-      this.shakeIntensity = 0.7;
-    }
-
     const summary = computeMatchSummary({
       victory,
       difficulty: this.difficulty,
@@ -751,6 +729,33 @@ export class GameApp3D {
       laserCharge: this.kitchen.laserCharge,
       defeatReason,
     };
+
+    if (victory) {
+      this.victoryCutscene?.dispose();
+      this.victoryCutscene = new VictoryCutscene3D(
+        this.scene,
+        this.factory,
+        this.particles,
+        this.meteorMesh,
+      );
+      this.pendingEndPayload = payload;
+      this.hud.hidePlayingForCutscene('⚡ ¡LÁSER GIGANTE AL 100% — CARGANDO DISPARO!');
+      this.shakeIntensity = 0.25;
+      return;
+    }
+
+    if (defeatReason) {
+      audioSystem.playDefeatExplosion();
+      this.particles.emitBurst(0, 1.8, 0, 0xef4444, 100, 14, -4, 1.3, 1.6);
+      this.particles.emitBurst(0, 2.0, 0, 0x475569, 70, 7, -1.5, 1.8, 1.7);
+      this.particles.emitBurst(0, 2.0, 0, 0xfacc15, 42, 10, -5, 0.9, 1.1);
+      this.meteorMesh.visible = false;
+      this.shakeIntensity = 1.0;
+    } else {
+      audioSystem.playDefeatExplosion();
+      this.meteorMesh.position.set(0, 18, -6);
+      this.shakeIntensity = 0.7;
+    }
     this.hud.showEnd(payload);
   }
 
@@ -843,14 +848,35 @@ export class GameApp3D {
 
     if (this.appState === 'END') {
       this.cutsceneTimer += dt;
-      if (this.cutsceneVictory) {
-        this.camera.position.lerp(new THREE.Vector3(0, 11, 24), dt * 2.5);
-        this.camera.lookAt(0, 12, 0);
-        if (this.laserBeamMesh) {
-          const fade = Math.max(0, 1 - this.cutsceneTimer * 0.75);
-          (this.laserBeamMesh.material as THREE.MeshBasicMaterial).opacity = fade;
-          if (fade <= 0.01) {
-            this.laserBeamMesh.visible = false;
+      if (this.cutsceneVictory && this.victoryCutscene) {
+        const res = this.victoryCutscene.update(dt, this.cutsceneTimer);
+        if (res.shakePulse > 0) {
+          this.shakeIntensity = Math.max(this.shakeIntensity, res.shakePulse);
+        }
+        this.camera.position.lerp(res.camPos, Math.min(1, dt * 3.0));
+        this.camera.lookAt(res.camLookAt);
+
+        this.kitchen.update(dt, this.totalTimeSec, []);
+        this.worldEnv.foliage.update(dt, this.totalTimeSec, []);
+        this.worldEnv.updateCoreLight(100, this.totalTimeSec);
+        this.worldEnv.updateLightsTarget(0, 0);
+        this.dino1.animate(dt, this.totalTimeSec, true, 0);
+        this.dino2.animate(dt, this.totalTimeSec, false, 0);
+        if (res.state.phase === 'EXPLOSION' || res.state.phase === 'TACO_RAIN') {
+          this.dino1.rig.root.position.y = Math.abs(Math.sin(this.cutsceneTimer * 6.5)) * 0.65;
+          this.dino2.rig.root.position.y =
+            Math.abs(Math.sin(this.cutsceneTimer * 6.5 + 1.4)) * 0.65;
+        }
+
+        if (this.pendingEndPayload) {
+          this.hud.setCutsceneCaption(res.state.captionText);
+          const skipPressed =
+            this.cutsceneTimer >= VICTORY_CUTSCENE_TIMINGS.skipAllowedSec &&
+            (this.consumeJustPressed('Space') || this.consumeJustPressed('Enter'));
+          if (res.state.shouldRevealEndModal || skipPressed) {
+            const payload = this.pendingEndPayload;
+            this.pendingEndPayload = null;
+            this.hud.showEnd(payload);
           }
         }
       } else if (this.endDefeatReason) {
@@ -936,7 +962,7 @@ export class GameApp3D {
       this.volcanoEruptTimer -= dt;
       if (this.volcanoEruptTimer <= 0) {
         this.volcanoEruptTimer = 5.5;
-        this.particles.emitBurst(-95, 36, -74, 0xf97316, 16, 12.0, 18.0, 2.2, 2.8);
+        this.particles.emitBurst(-108, 70, -82, 0xf97316, 22, 16.0, 24.0, 2.8, 3.4);
       }
     }
 
@@ -1367,9 +1393,11 @@ export class GameApp3D {
       { id: 'cryo_w_south', wx: -28, wz: 12 },
       { id: 'cryo_w_far', wx: -45, wz: 3 },
       { id: 'cryo_w_nw', wx: -43, wz: -17 },
+      { id: 'cryo_sw_outer', wx: -50, wz: 24 },
       { id: 'cryo_e_north', wx: 22, wz: -16 },
       { id: 'cryo_e_south', wx: 35, wz: 14 },
       { id: 'cryo_e_far', wx: 43, wz: -4 },
+      { id: 'cryo_ne_outer', wx: 54, wz: -24 },
       { id: 'cryo_n_glade', wx: -5, wz: -32 },
       { id: 'cryo_s_mid', wx: 4, wz: 28 },
       { id: 'cryo_s_deep', wx: -2, wz: 40 },
@@ -1893,9 +1921,22 @@ export class GameApp3D {
         x: Number(b.x.toFixed(2)),
         z: Number(b.z.toFixed(2)),
       },
+      cutscenePhase:
+        this.appState === 'END' && this.cutsceneVictory && this.victoryCutscene
+          ? evaluateVictoryCutscene(this.cutsceneTimer).phase
+          : undefined,
+      tacoRainCount: this.victoryCutscene?.getActiveTacoCount(),
     };
     window.__REX_DEBUG__ = dbg;
     window.__REX_SET_PAUSED__ = this.setPausedHook;
+    if (import.meta.env.DEV) {
+      window.__REX_DEV_TRIGGER_VICTORY__ = () => {
+        if (this.appState === 'PLAYING') {
+          this.kitchen.addBonusLaserCharge(100);
+          this.finishMatch(true);
+        }
+      };
+    }
     const nowMs = performance.now();
     if (
       this.appState === this.lastTelemetryState &&
@@ -1951,6 +1992,10 @@ export class GameApp3D {
   private bindInputEvents(): void {
     window.addEventListener('keydown', (ev) => {
       if (this.hud.isTypingInInput()) return;
+      if (import.meta.env.DEV && ev.code === 'F9') {
+        window.__REX_DEV_TRIGGER_VICTORY__?.();
+        return;
+      }
       if (!this.keysDown.has(ev.code)) {
         this.keysJustPressed.add(ev.code);
       }
@@ -2006,6 +2051,9 @@ export class GameApp3D {
   }
 
   private disposeSessionEntities(): void {
+    this.victoryCutscene?.dispose();
+    this.victoryCutscene = null;
+    this.pendingEndPayload = null;
     this.chefHat?.dispose();
     if (this.physics) {
       this.physics.dispose();

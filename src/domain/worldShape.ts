@@ -70,7 +70,7 @@ export function clampToPlayableValley(
 
 /**
  * Gentle organic S-curve for the West volcanic lava river that passes
- * cleanly through x = -36 at both bridges (wz = 0 and wz = -12).
+ * cleanly through x = -36 at all three bridges (wz = -12, wz = 0, and wz = 24).
  */
 export function getWestLavaRiverX(wz: number): number {
   return -36 + Math.sin((wz * Math.PI) / 12) * 1.85;

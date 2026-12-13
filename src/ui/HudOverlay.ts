@@ -74,6 +74,7 @@ export class HudOverlay {
   private playLayer!: HTMLDivElement;
   private pauseLayer!: HTMLDivElement;
   private endLayer!: HTMLDivElement;
+  private cutsceneCaptionEl!: HTMLDivElement;
 
   // Menu
   private recipeEl!: HTMLDivElement;
@@ -171,6 +172,12 @@ export class HudOverlay {
     this.buildPlayLayer();
     this.buildPauseLayer();
     this.buildEndLayer();
+
+    this.cutsceneCaptionEl = document.createElement('div');
+    this.cutsceneCaptionEl.className = 'rex-cutscene-caption';
+    this.cutsceneCaptionEl.style.display = 'none';
+    this.root.appendChild(this.cutsceneCaptionEl);
+
     this.showMenu();
   }
 
@@ -191,6 +198,8 @@ export class HudOverlay {
     this.playLayer.style.display = 'none';
     this.pauseLayer.style.display = 'none';
     this.endLayer.style.display = 'none';
+    this.endLayer.classList.remove('victory-rain');
+    this.setCutsceneCaption(null);
     this.resetAtmosphereOverlay();
     this.clearProjectedTags();
 
@@ -204,8 +213,31 @@ export class HudOverlay {
     this.playLayer.style.display = 'block';
     this.pauseLayer.style.display = 'none';
     this.endLayer.style.display = 'none';
+    this.endLayer.classList.remove('victory-rain');
+    this.setCutsceneCaption(null);
     this.lastLaser = 0;
     this.resetAtmosphereOverlay();
+  }
+
+  hidePlayingForCutscene(caption?: string): void {
+    this.menuLayer.style.display = 'none';
+    this.playLayer.style.display = 'none';
+    this.pauseLayer.style.display = 'none';
+    this.endLayer.style.display = 'none';
+    this.endLayer.classList.remove('victory-rain');
+    this.resetAtmosphereOverlay();
+    this.clearProjectedTags();
+    this.setCutsceneCaption(caption ?? null);
+  }
+
+  setCutsceneCaption(caption: string | null): void {
+    if (!caption) {
+      this.cutsceneCaptionEl.style.display = 'none';
+      this.cutsceneCaptionEl.textContent = '';
+      return;
+    }
+    this.cutsceneCaptionEl.textContent = caption;
+    this.cutsceneCaptionEl.style.display = 'block';
   }
 
   resetAtmosphereOverlay(): void {
@@ -269,6 +301,8 @@ export class HudOverlay {
     this.menuLayer.style.display = 'none';
     this.playLayer.style.display = 'none';
     this.pauseLayer.style.display = 'none';
+    this.setCutsceneCaption(null);
+    this.endLayer.classList.toggle('victory-rain', payload.victory);
     this.endLayer.style.display = 'flex';
     this.resetAtmosphereOverlay();
     this.clearProjectedTags();

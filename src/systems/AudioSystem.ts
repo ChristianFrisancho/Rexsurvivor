@@ -438,6 +438,70 @@ class HybridAudioSystem {
     this.playBufferOrFallback('laser_blast', (c) => this.synthSweep(c, 180, 1400, 0.65, 0.22));
   }
 
+  playLaserChargeUp(): void {
+    if (this.muted) return;
+    this.unlock();
+    const ctx = this.ctx;
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    const dur = 1.12;
+    const oscSaw = ctx.createOscillator();
+    const oscSine = ctx.createOscillator();
+    const gain = ctx.createGain();
+    oscSaw.type = 'sawtooth';
+    oscSaw.frequency.setValueAtTime(140, now);
+    oscSaw.frequency.exponentialRampToValueAtTime(780, now + dur);
+
+    oscSine.type = 'sine';
+    oscSine.frequency.setValueAtTime(280, now);
+    oscSine.frequency.exponentialRampToValueAtTime(1560, now + dur);
+
+    gain.gain.setValueAtTime(0.02, now);
+    gain.gain.exponentialRampToValueAtTime(0.18, now + dur * 0.9);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + dur + 0.04);
+
+    oscSaw.connect(gain);
+    oscSine.connect(gain);
+    gain.connect(this.sfxGain ?? ctx.destination);
+    oscSaw.start(now);
+    oscSine.start(now);
+    oscSaw.stop(now + dur + 0.05);
+    oscSine.stop(now + dur + 0.05);
+  }
+
+  playVictoryFanfare(): void {
+    if (this.muted) return;
+    this.unlock();
+    const ctx = this.ctx;
+    if (!ctx) return;
+
+    const notes = [523.25, 659.25, 783.99, 987.77, 1046.5, 1318.5];
+    notes.forEach((freq, idx) => {
+      const start = ctx.currentTime + idx * 0.085;
+      const noteDur = idx === notes.length - 1 ? 0.55 : 0.22;
+      const oscA = ctx.createOscillator();
+      const oscB = ctx.createOscillator();
+      const gain = ctx.createGain();
+
+      oscA.type = 'triangle';
+      oscA.frequency.setValueAtTime(freq, start);
+      oscB.type = 'sine';
+      oscB.frequency.setValueAtTime(freq * 1.5, start);
+
+      gain.gain.setValueAtTime(0.14, start);
+      gain.gain.exponentialRampToValueAtTime(0.001, start + noteDur);
+
+      oscA.connect(gain);
+      oscB.connect(gain);
+      gain.connect(this.sfxGain ?? ctx.destination);
+      oscA.start(start);
+      oscB.start(start);
+      oscA.stop(start + noteDur + 0.03);
+      oscB.stop(start + noteDur + 0.03);
+    });
+  }
+
   playDash(): void {
     this.playBufferOrFallback('dash', (c) => this.synthSweep(c, 420, 920, 0.14, 0.12));
   }

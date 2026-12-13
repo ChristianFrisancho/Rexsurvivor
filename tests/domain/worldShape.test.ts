@@ -24,12 +24,12 @@ describe('worldShape (organic non-square open world)', () => {
       [-48, -12], // Magma portal
       [48, -12], // Sun portal
       [0, -40], // Crystal portal
-      [-46, -26], // relic_nw
-      [-45, 25], // relic_sw
-      [46, 23], // relic_se
-      [47, -25], // relic_ne
-      [8, -42], // relic_north
-      [0, 44], // relic_south
+      [-58, -32], // relic_nw
+      [-56, 30], // relic_sw
+      [58, 28], // relic_se
+      [58, -32], // relic_ne
+      [10, -54], // relic_north
+      [0, 56], // relic_south
       [-46, -21], // chili_6
     ];
 
@@ -39,17 +39,17 @@ describe('worldShape (organic non-square open world)', () => {
   });
 
   it('excludes sharp rectangular box corners to enforce an organic oval perimeter', () => {
-    expect(isInsidePlayableValley(65, 52, 0)).toBe(false);
-    expect(isInsidePlayableValley(-65, -52, 0)).toBe(false);
-    expect(isInsidePlayableValley(65, -52, 0)).toBe(false);
-    expect(isInsidePlayableValley(-65, 52, 0)).toBe(false);
+    expect(isInsidePlayableValley(82, 65, 0)).toBe(false);
+    expect(isInsidePlayableValley(-82, -65, 0)).toBe(false);
+    expect(isInsidePlayableValley(82, -65, 0)).toBe(false);
+    expect(isInsidePlayableValley(-82, 65, 0)).toBe(false);
   });
 
   it('clamps exterior points cleanly inside the valley with margin', () => {
     const poly = getValleyBoundaryPolygon();
     expect(poly).toHaveLength(48);
 
-    const clamped = clampToPlayableValley(90, 80, 3.5);
+    const clamped = clampToPlayableValley(115, 95, 3.5);
     expect(isInsidePlayableValley(clamped.x, clamped.z, 3.4)).toBe(true);
     const inside = clampToPlayableValley(10, -10, 3.5);
     expect(inside).toEqual({ x: 10, z: -10 });
@@ -58,6 +58,7 @@ describe('worldShape (organic non-square open world)', () => {
   it('aligns curved river and stream splines exactly with their bridge centerlines', () => {
     expect(getWestLavaRiverX(0)).toBeCloseTo(-36, 5);
     expect(getWestLavaRiverX(-12)).toBeCloseTo(-36, 5);
+    expect(getWestLavaRiverX(24)).toBeCloseTo(-36, 5);
     expect(getNorthCrystalStreamZ(0)).toBeCloseTo(-24, 5);
   });
 });

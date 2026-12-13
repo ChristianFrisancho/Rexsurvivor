@@ -229,12 +229,12 @@ export class ExteriorManager3D {
   private buildOpenWorldFeatures(): void {
     // 6 Golden Fossil Relics hidden inside the organic open-world oval
     const relicSpots: [string, number, number][] = [
-      ['relic_nw', -46, -26],
-      ['relic_sw', -45, 25],
-      ['relic_se', 46, 23],
-      ['relic_ne', 47, -25],
-      ['relic_north', 8, -42],
-      ['relic_south', 0, 44],
+      ['relic_nw', -58, -32],
+      ['relic_sw', -56, 30],
+      ['relic_se', 58, 28],
+      ['relic_ne', 58, -32],
+      ['relic_north', 10, -54],
+      ['relic_south', 0, 56],
     ];
     const goldMat = new THREE.MeshStandardMaterial({
       color: 0xfacc15,
@@ -267,9 +267,9 @@ export class ExteriorManager3D {
 
     // 3 Cracked Breakable Obsidian/Sandstone Boulders (Triceratops Charge shatters them!)
     const breakSpots: [string, number, number][] = [
-      ['break_nw', -25, -32],
-      ['break_se', 42, 22],
-      ['break_south', -6, 42],
+      ['break_nw', -30, -38],
+      ['break_se', 50, 26],
+      ['break_south', -8, 48],
     ];
     const crackedMat = new THREE.MeshStandardMaterial({
       color: 0xb45309,
