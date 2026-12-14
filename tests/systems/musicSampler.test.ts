@@ -5,7 +5,7 @@ function setup() {
   const node = () => ({ connect: vi.fn(), disconnect: vi.fn() });
   const gain = () => ({
     ...node(),
-    gain: { value: 1, setValueAtTime: vi.fn(), setTargetAtTime: vi.fn(), cancelScheduledValues: vi.fn() },
+    gain: { value: 1, linearRampToValueAtTime: vi.fn(), setValueAtTime: vi.fn(), setTargetAtTime: vi.fn(), cancelScheduledValues: vi.fn() },
   });
   const source = () => ({ ...node(), playbackRate: { value: 1 }, start: vi.fn(), stop: vi.fn() });
   const ctx = {
@@ -87,4 +87,27 @@ it('cuts both channels on a miss and restores the actual melody on the next hit 
   expect(track.currentTime).toBe(10);
   expect(track.pause).not.toHaveBeenCalled();
   expect(ctx.createBufferSource).not.toHaveBeenCalled();
+});
+
+it('uses the recorded melodic channel and restarts local offsets on a repeated part', async () => {
+  const { ctx, sampler, fetch } = setup();
+  const part = { url: 'track.wav', guideUrl: 'melody.ogg', channelsUrl: 'channels.ogg', durationSec: 10 };
+  const parts = [part, part];
+  expect(sampler.playGuide(parts, 0, 20)).toBe(false);
+  expect(await sampler.prepareGuide(parts)).toBe(true);
+  expect(fetch).toHaveBeenCalledOnce();
+  expect(fetch).toHaveBeenCalledWith('melody.ogg');
+  expect(ctx.decodeAudioData).toHaveBeenCalledOnce();
+  expect(sampler.playGuide(parts, 0, 20)).toBe(true);
+  const [first, second] = ctx.createBufferSource.mock.results.map(result => result.value);
+  expect(first.start).toHaveBeenCalledWith(5, 0, 10);
+  expect(second.start).toHaveBeenCalledWith(15, 0, 10);
+  sampler.playGuide(parts, 10.5, 0.25, 'KeyB');
+  const tap = ctx.createBufferSource.mock.results[2].value;
+  expect(first.stop).toHaveBeenCalledOnce();
+  expect(second.stop).toHaveBeenCalledWith(5);
+  expect(tap.start).toHaveBeenCalledWith(5, 0.5, 0.25);
+  expect(tap.playbackRate.value).toBe(1);
+  sampler.release('KeyB');
+  expect(tap.stop).toHaveBeenCalledOnce();
 });

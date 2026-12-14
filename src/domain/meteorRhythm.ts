@@ -7,7 +7,7 @@ export const MAX_RHYTHM_HEALTH = 9;
 export const RHYTHM_TRAVEL = 2.35;
 
 const PERFECT_WINDOW = 0.065;
-const HIT_WINDOW = 0.145;
+const HIT_WINDOW = 0.19;
 const HOLD_END_TOLERANCE = 0.12;
 const HOLD_COMPLETE_RATIO = 0.94;
 const HOLD_TICK_SEC = 0.15;

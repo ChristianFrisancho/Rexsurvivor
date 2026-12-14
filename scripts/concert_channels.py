@@ -12,6 +12,24 @@ SIZE = 2048
 HOP = SIZE // 4
 
 
+def guide(name):
+    # Decode a compact, seekable mono bank for practice without expanding the
+    # entire stereo master and then copying it in the browser.
+    source = ROOT / 'concert' / (name + '.ogg')
+    dest = ROOT / 'guide' / (name + '.ogg')
+    dest.parent.mkdir(exist_ok=True)
+    original, original_rate = sf.read(source)
+    subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), '-v', 'error', '-y', '-f', 'f32le',
+                    '-ar', str(original_rate), '-ac', '1', '-i', '-', '-ar', '22050',
+                    '-c:a', 'libvorbis', '-q:a', '6', str(dest)],
+                   input=original[:, 1].astype('<f4').tobytes(), check=True)
+    line, rate = sf.read(dest)
+    assert line.ndim == 1 and rate == original_rate / 2
+    assert abs(len(line) * 2 - len(original)) <= 1, (len(line), len(original))
+    print(name, 'guide correlation', np.corrcoef(original[::2, 1], line)[0, 1],
+          'bytes', dest.stat().st_size)
+
+
 def split(name):
     audio, rate = sf.read(ROOT / (name + '.wav'), dtype='float32')
     assert rate == 44100 and audio.ndim == 1
@@ -55,3 +73,4 @@ def split(name):
 if __name__ == '__main__':
     for master in ('Base_Music', 'Frentic_Music'):
         split(master)
+        guide(master)

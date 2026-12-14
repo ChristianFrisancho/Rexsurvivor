@@ -1,3 +1,4 @@
+import type { ConcertAudioSegment } from '../domain/musicSongs';
 import type { InstrumentId } from '../domain/musicStudioLogic';
 
 const chromatic = (first: number, count: number) =>
@@ -15,11 +16,13 @@ const banks = {
 const guitarCents = [-19, 0, 0, 0, 19, 0, -10, -10, -10, -20, -20, -20, -20, -20];
 
 type Bank = InstrumentId | 'DRUMS';
-type Voice = { source: AudioBufferSourceNode; gain: GainNode; start: number; bank: Bank; token?: string };
+type Voice = { source: AudioBufferSourceNode; gain: GainNode; start: number; bank: Bank | 'GUIDE'; token?: string };
 
 export class MusicSampler {
   private readonly buffers = new Map<Bank, AudioBuffer>();
   private readonly loading = new Map<Bank, Promise<AudioBuffer>>();
+  private readonly guideBuffers = new Map<string, AudioBuffer>();
+  private readonly guideLoading = new Map<string, Promise<void>>();
   private readonly voices = new Set<Voice>();
   private readonly pending = new Map<string, symbol>();
   private generation = 0;
@@ -67,6 +70,59 @@ export class MusicSampler {
     }
   }
 
+  async prepareGuide(segments: readonly ConcertAudioSegment[]): Promise<boolean> {
+    if (!segments.length || segments.some(part => !part.guideUrl)) return false;
+    try {
+      await Promise.all(segments.map(({ guideUrl }) => {
+        const url = guideUrl!;
+        if (this.guideBuffers.has(url)) return;
+        const loading = this.guideLoading.get(url);
+        if (loading) return loading;
+        const task = fetch(url).then(async response => {
+          if (!response.ok) throw new Error('Missing guide ' + url);
+          const line = await this.ctx.decodeAudioData(await response.arrayBuffer());
+          this.guideBuffers.set(url, line);
+        }).finally(() => this.guideLoading.delete(url));
+        this.guideLoading.set(url, task);
+        return task;
+      }));
+      return true;
+    } catch (error) {
+      console.warn(error);
+      return false;
+    }
+  }
+
+  // Preview entire phrases seamlessly, or play only the attack just earned.
+  playGuide(segments: readonly ConcertAudioSegment[], at: number, duration: number, token?: string): boolean {
+    if (!segments.length || segments.some(part => !this.guideBuffers.has(part.guideUrl!))) return false;
+    const now = this.ctx.currentTime;
+    for (const voice of this.voices) {
+      if (voice.bank === 'GUIDE') this.fade(voice, now, 0.006);
+    }
+    let offset = 0;
+    for (const part of segments) {
+      const from = Math.max(at, offset);
+      const to = Math.min(at + duration, offset + part.durationSec);
+      if (to > from + 0.001) {
+        const source = this.ctx.createBufferSource();
+        source.buffer = this.guideBuffers.get(part.guideUrl!)!;
+        const start = now + from - at;
+        const length = to - from;
+        const gain = this.ctx.createGain();
+        const fade = Math.min(0.012, length / 4);
+        gain.gain.setValueAtTime(0, start);
+        gain.gain.linearRampToValueAtTime(1, start + Math.min(0.004, fade));
+        gain.gain.setValueAtTime(1, start + length - fade);
+        gain.gain.linearRampToValueAtTime(0, start + length);
+        this.connectVoice({ source, gain, token, start, bank: 'GUIDE' });
+        source.start(start, from - offset, length);
+      }
+      offset += part.durationSec;
+    }
+    return true;
+  }
+
   play(bank: Bank, midi: number, velocity: number, delay = 0, token?: string, duration?: number): void {
     if (token) this.release(token);
     const request = Symbol();
@@ -87,17 +143,8 @@ export class MusicSampler {
       source.playbackRate.value = 2 ** ((midi - root - cents / 100) / 12);
       const gain = this.ctx.createGain();
       gain.gain.value = Math.min(1, Math.max(0, velocity));
-      source.connect(gain);
-      gain.connect(this.output);
       const start = Math.max(when, now);
-      const voice = { source, gain, token, start, bank };
-      if (this.voices.size >= 32) this.fade(this.voices.values().next().value!, now);
-      this.voices.add(voice);
-      source.onended = () => {
-        this.voices.delete(voice);
-        source.disconnect();
-        gain.disconnect();
-      };
+      this.connectVoice({ source, gain, token, start, bank });
       source.start(start, slotIndex * slot, slot - 0.01);
       if (duration !== undefined) {
         gain.gain.setTargetAtTime(0, start + duration, 0.045);
@@ -109,21 +156,36 @@ export class MusicSampler {
     else void this.load(bank).then(startVoice).catch(error => console.warn(error));
   }
 
-  private fade(voice: Voice, now: number): void {
+  private connectVoice(voice: Voice): void {
+    const { source, gain } = voice;
+    source.connect(gain);
+    gain.connect(this.output);
+    if (this.voices.size >= 32) this.fade(this.voices.values().next().value!, this.ctx.currentTime);
+    this.voices.add(voice);
+    source.onended = () => {
+      this.voices.delete(voice);
+      source.disconnect();
+      gain.disconnect();
+    };
+  }
+
+  private fade(voice: Voice, now: number, decay = 0.043): void {
     this.voices.delete(voice);
     if (voice.start > now) {
       voice.source.stop(now);
       return;
     }
     voice.gain.gain.cancelScheduledValues(now);
-    voice.gain.gain.setTargetAtTime(0, now, 0.043);
-    voice.source.stop(now + 0.24);
+    voice.gain.gain.setTargetAtTime(0, now, decay);
+    voice.source.stop(now + Math.max(0.24, decay * 5));
   }
 
   release(token: string): void {
     this.pending.delete(token);
     for (const voice of this.voices) {
-      if (voice.token === token) this.fade(voice, this.ctx.currentTime);
+      if (voice.token !== token) continue;
+      const decay = voice.bank === 'PIANO' ? 0.105 : voice.bank === 'GUIDE' ? 0.025 : 0.075;
+      this.fade(voice, this.ctx.currentTime, decay);
     }
   }
 

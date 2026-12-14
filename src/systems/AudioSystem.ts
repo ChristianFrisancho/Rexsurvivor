@@ -889,6 +889,14 @@ class HybridAudioSystem {
     this.sampler.prepare();
   }
 
+  async prepareGuide(parts: readonly ConcertAudioSegment[]): Promise<boolean> {
+    return this.sampler?.prepareGuide(parts) ?? false;
+  }
+
+  playGuide(parts: readonly ConcertAudioSegment[], at: number, duration: number, token?: string): boolean {
+    return this.sampler?.playGuide(parts, at, duration, token) ?? false;
+  }
+
   playMusicalNote(
     midi: number,
     instrument: InstrumentId = 'PIANO',

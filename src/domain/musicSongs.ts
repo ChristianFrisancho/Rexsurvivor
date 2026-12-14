@@ -25,6 +25,7 @@ export function songPulse(song: GuidedSong, seconds: number) {
 export interface ConcertAudioSegment {
   url: string;
   channelsUrl?: string;
+  guideUrl?: string;
   durationSec: number;
   label?: string;
   bpm?: number;
@@ -48,6 +49,7 @@ export interface GuidedSong {
   bpm: number;
   instrument: InstrumentId;
   notes: GuidedSongNote[];
+  accompaniment?: readonly (GuidedSongNote & { atSec: number })[];
   audioUrl?: string;
   audioDurationSec?: number;
   audioSegments?: readonly ConcertAudioSegment[];

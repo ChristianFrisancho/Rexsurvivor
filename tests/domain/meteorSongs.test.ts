@@ -5,6 +5,7 @@ import {
   getMeteorSongById,
   METEOR_SONGS,
   ORIGINAL_METEOR_SONGS,
+  STUDIO_SONGS,
 } from '../../src/domain/meteorSongs';
 import { getSongAudioSegments, GUIDED_SONGS, songPulse } from '../../src/domain/musicSongs';
 import { DUET_PARTNER } from '../../src/domain/musicStudioLogic';
@@ -39,9 +40,9 @@ describe('Meteoritos & Full OST song catalog', () => {
       GUIDED_SONGS.some((s) => s.id === 'furia_jurasica' || s.id === 'tocata_bach'),
     ).toBe(false);
 
-    expect(METEOR_SONGS.slice(0, GAME_OST_SONGS.length)).toEqual(GAME_OST_SONGS);
+    expect(STUDIO_SONGS.slice(0, GAME_OST_SONGS.length)).toEqual(GAME_OST_SONGS);
     expect(
-      METEOR_SONGS.slice(GAME_OST_SONGS.length, GAME_OST_SONGS.length + GUIDED_SONGS.length),
+      STUDIO_SONGS.slice(GAME_OST_SONGS.length, GAME_OST_SONGS.length + GUIDED_SONGS.length),
     ).toEqual(GUIDED_SONGS);
 
     expect(new Set(METEOR_SONGS.map(({ id }) => id)).size).toBe(METEOR_SONGS.length);
@@ -49,6 +50,54 @@ describe('Meteoritos & Full OST song catalog', () => {
       expect(getMeteorSongById(song.id)).toBe(song);
     }
     expect(getMeteorSongById('missing_song')).toBeNull();
+  });
+
+  it('keeps the original attacks, downbeats and accompaniment with generous time between presses', () => {
+    for (const song of METEOR_SONGS) {
+      const studio = STUDIO_SONGS.find(full => full.id === song.id)!;
+      const original = buildMeteorChart(studio);
+      const simplified = buildMeteorChart(song);
+      expect(simplified.length).toBeLessThan(original.length);
+      expect(simplified.length).toBeGreaterThanOrEqual(original.length * 0.20);
+      const attacks = new Map(original.map(n => [n.time, n]));
+      const selected = new Set(simplified.map(n => n.time));
+      for (const [i, note] of simplified.entries()) {
+        const source = attacks.get(note.time)!;
+        expect(note.midi).toBe(source.midi);
+        expect(note.lane).toBe(source.lane);
+        if (i > 0) {
+          expect(note.time - simplified[i - 1].time).toBeGreaterThanOrEqual(0.4999);
+          expect(note.time - simplified[i - 1].endTime).toBeGreaterThanOrEqual(0.2399);
+        }
+      }
+      const downbeats = original.filter(note => {
+        const beat = songPulse(song, note.time).beat - (song.audioSegments ? 0 : 1);
+        return Math.abs(beat - Math.round(beat / 4) * 4) < 0.08;
+      });
+      expect(downbeats.every(note => selected.has(note.time))).toBe(true);
+      if (song.audioSegments) {
+        expect(song.audioDurationSec).toBe(studio.audioDurationSec);
+        expect(simplified.length).toBeLessThan(original.length * 0.56);
+      } else {
+        const backing = song.accompaniment!.map(note => note.atSec);
+        expect([...selected, ...backing].sort((a, b) => a - b)).toEqual(original.map(n => n.time));
+      }
+    }
+  });
+
+  it('keeps the same reduced notes in every act and accepts a slightly late hit', () => {
+    const [mix, base, alert] = METEOR_SONGS;
+    const times = (song: typeof mix) => song.notes.map(n => n.atSec!);
+    const all = times(mix);
+    expect(all.slice(0, base.notes.length)).toEqual(times(base));
+    expect(all).toHaveLength(base.notes.length + alert.notes.length);
+    times(alert).forEach((time, i) => {
+      expect(all[base.notes.length + i]).toBeCloseTo(time + base.audioDurationSec!, 6);
+    });
+    const run = new MeteorRhythm(mix);
+    const first = run.chart[0];
+    run.advance(first.time + 0.17);
+    expect(run.strike(first.lane)).toMatchObject({ perfect: false });
   });
 
   it('charts all full-length OST tracks across 5 balanced lanes with accessible spacing and holds', () => {

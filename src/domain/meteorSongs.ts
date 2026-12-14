@@ -1,3 +1,4 @@
+import { arrangeConcert } from './concertArrangement';
 import { baseChart, alertChart } from '../generated/concertCharts';
 import { GUIDED_SONGS, type GuidedSong, type GuidedSongNote } from './musicSongs';
 
@@ -41,6 +42,7 @@ function soundtrack(
     instrument: parts[0] === taqueria ? 'MARIMBA' : 'SYNTH',
     bpm: parts[0].chart.bpm, notes, audioUrl: parts[0].url, audioDurationSec: elapsed,
     audioSegments: parts.map(({ url, label, chart }) => ({
+      guideUrl: url.replace('/audio/', '/audio/guide/').replace('.wav', '.ogg'),
       channelsUrl: url.replace('/audio/', '/audio/concert/').replace('.wav', '.ogg'),
       url, label, durationSec: chart.duration, bpm: chart.bpm, beatOffsetSec: chart.offset,
     })),
@@ -152,11 +154,13 @@ export const ORIGINAL_METEOR_SONGS: readonly GuidedSong[] = [
   },
 ];
 
-export const METEOR_SONGS: readonly GuidedSong[] = [
+export const STUDIO_SONGS: readonly GuidedSong[] = [
   ...GAME_OST_SONGS,
   ...GUIDED_SONGS,
   ...ORIGINAL_METEOR_SONGS,
 ];
+
+export const METEOR_SONGS = STUDIO_SONGS.map(arrangeConcert);
 
 export function getMeteorSongById(id: string): GuidedSong | null {
   return METEOR_SONGS.find((song) => song.id === id) ?? null;
