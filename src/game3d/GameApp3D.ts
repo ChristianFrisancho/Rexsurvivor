@@ -588,7 +588,15 @@ export class GameApp3D {
           }
         },
         onRescueMiniDino: () => {
-          this.exterior.spawnMiniDinoAtKitchen();
+          if (this.realmManager.activeRealm === 'OVERWORLD') {
+            this.exterior.spawnMiniDinoAtKitchen();
+          } else {
+            this.exterior.spawnMiniDinoAtKitchen(
+              this.activeDino.x + 1.5,
+              this.activeDino.z + 1.5,
+              this.scene,
+            );
+          }
         },
         onGrantSunBlessing: () => {
           this.kitchen.cookSpeedMultiplier = 1.25;
@@ -678,6 +686,7 @@ export class GameApp3D {
 
     const sp = this.realmManager.getSpawnPointForRealm(realm);
     this.placeTeam(sp.x, sp.z);
+    this.exterior.moveMiniDinoTo(this.scene, sp.x + 1.5, sp.z + 1.5);
 
     this.camTarget.set(this.activeDino.x, 1.5, this.activeDino.z);
     if (this.isSoftwareRenderer) {
@@ -697,6 +706,7 @@ export class GameApp3D {
     this.worldEnv.setRealmAtmosphere('OVERWORLD');
 
     this.placeTeam(sx, sz, 1.2);
+    this.exterior.moveMiniDinoTo(this.worldEnv.overworldGroup, sx + 1.5, sz + 1.5);
 
     this.camTarget.set(this.activeDino.x, 1.5, this.activeDino.z);
     if (this.isSoftwareRenderer) {

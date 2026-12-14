@@ -367,8 +367,19 @@ export class ExteriorManager3D {
     return this.miniDinos.reduce((m, d) => Math.max(m, d.remainingSeconds), 0);
   }
 
-  spawnMiniDinoAtKitchen(): void {
-    this.spawnMiniDino(0, 3.6);
+  spawnMiniDinoAtKitchen(wx = 0, wz = 3.6, parent: THREE.Object3D = this.scene): void {
+    if (this.miniDinos.length > 0) return;
+    this.spawnMiniDino(wx, wz, parent);
+  }
+
+  moveMiniDinoTo(parent: THREE.Object3D, wx: number, wz: number): void {
+    const miniDino = this.miniDinos[0];
+    if (!miniDino) return;
+    parent.add(miniDino.rig.root);
+    miniDino.wx = wx;
+    miniDino.wz = wz;
+    miniDino.rig.root.position.set(wx, 0, wz);
+    miniDino.navigator.reset();
   }
 
   setOnProgressChanged(cb: () => void): void {
@@ -537,7 +548,7 @@ export class ExteriorManager3D {
       const cagePos = logicalToWorld(1560, 1025);
       this.particles.emitBurst(cagePos.x, 1.5, cagePos.z, 0x5eead4, 20, 5.0);
       onFloatingText(cagePos.x, 2.4, cagePos.z, '¡MINI-DINO LIBERADO!', '#5eead4');
-      this.spawnMiniDino(cagePos.x, cagePos.z + 1.65);
+      this.spawnMiniDino(cagePos.x, cagePos.z + 1.65, this.scene);
       for (const d of dinos) d.dinobotHoldingPlate = false;
     } else if (evalRes.reward === 'GOLDEN_CHILI') {
       audioSystem.playPuzzleUnlock();
@@ -567,15 +578,15 @@ export class ExteriorManager3D {
       );
     }
 
-    if (isOverworldActive && this.miniDinos.length) {
-      this.updateMiniDinos(deltaSec, timeSec, kitchen, onFloatingText);
+    if (this.miniDinos.length) {
+      this.updateMiniDinos(deltaSec, timeSec, kitchen, onFloatingText, isOverworldActive);
     }
   }
 
-  private spawnMiniDino(wx: number, wz: number): void {
+  private spawnMiniDino(wx: number, wz: number, parent: THREE.Object3D): void {
     const rig = this.factory.createMiniDinoRig();
     rig.root.position.set(wx, 0, wz);
-    this.scene.add(rig.root);
+    parent.add(rig.root);
     audioSystem.playDinoVocalization('MINI_DINO', 'mini_dino');
     this.miniDinos.push({
       rig,
@@ -596,18 +607,22 @@ export class ExteriorManager3D {
     timeSec: number,
     kitchen: KitchenManager3D,
     onFloatingText: (wx: number, wy: number, wz: number, text: string, color: string) => void,
+    isOverworldActive: boolean,
   ): void {
     this.helperClaims.clear();
     for (let i = this.miniDinos.length - 1; i >= 0; i--) {
       const m = this.miniDinos[i];
-      m.remainingSeconds -= deltaSec;
+      if (isOverworldActive) m.remainingSeconds -= deltaSec;
       if (m.remainingSeconds <= 0) {
-        if (m.carriedItem) kitchen.spawnGroundItem(m.wx, m.wz, m.carriedItem);
+        if (isOverworldActive && m.carriedItem) {
+          kitchen.spawnGroundItem(m.wx, m.wz, m.carriedItem);
+        }
         this.particles.emitBurst(m.wx, 0.8, m.wz, 0x5eead4, 16, 4.0);
-        this.scene.remove(m.rig.root);
+        m.rig.root.removeFromParent();
         this.miniDinos.splice(i, 1);
         continue;
       }
+      if (!isOverworldActive) continue;
       m.retry = Math.max(0, m.retry - deltaSec);
       m.job = m.carriedItem && !m.retry ? kitchen.getHelperJob(m, this.helperClaims) : null;
       // A player may fill the last compatible assembly slot during the trip.
