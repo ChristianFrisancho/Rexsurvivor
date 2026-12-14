@@ -16,22 +16,21 @@ const CAPSULE_HALF_SEGMENT = 0.42;
 // Horizontal sweeps must start outside the floor's contact margin. The rig
 // remains grounded at y=0 independently of this invisible physics offset.
 const CAPSULE_Y = CAPSULE_HALF_SEGMENT + DINO_RADIUS + CLEARANCE + 0.01;
-// Project the shoulders, snout and articulated tail onto the line of contact.
-// Scenery and puzzle interactions still use the smaller upright Rapier capsule.
-const SHOULDER = 0.94;
-const SNOUT = 1.68;
-const TAIL = 1.42;
-export const PARTNER_PASS_DISTANCE = SNOUT * 2 + CLEARANCE;
+// Rapier stores positions as f32, including in realms hundreds of metres from the origin.
+const POSITION_EPSILON = 0.00005;
 
-function reach(dino: DinoPhysicsHandle, nx: number, nz: number): number {
-  const forward = nx * dino.forwardX + nz * dino.forwardZ;
-  return Math.max(SHOULDER, 0.55 + (SNOUT - 0.55) * forward, 0.4 - (TAIL - 0.4) * forward);
-}
-
-function usableFraction(step: RAPIER.Vector, nx: number, nz: number, limit: number): number {
-  const projected = step.x * nx + step.z * nz;
-  const minTravel = Math.min(0, limit);
-  return projected < minTravel - 1e-5 ? minTravel / projected : 1;
+// Upright player capsules share a height. Sweep their horizontal circles in
+// relative coordinates, using the same first contact for movement and routing.
+export function contactFraction(
+  x: number, z: number, dx: number, dz: number, radius: number,
+): number {
+  const approach = -(x * dx + z * dz);
+  if (approach <= 0) return 1;
+  const gap = x * x + z * z - radius * radius;
+  if (gap <= 0) return 0;
+  const discriminant = approach * approach - (dx * dx + dz * dz) * gap;
+  if (discriminant <= 0) return 1;
+  return Math.min(1, gap / (approach + Math.sqrt(discriminant)));
 }
 
 export async function ensureRapierInitialized(): Promise<void> {
@@ -43,8 +42,6 @@ export async function ensureRapierInitialized(): Promise<void> {
 
 export interface DinoPhysicsHandle {
   id: 1 | 2;
-  forwardX: number;
-  forwardZ: number;
   body: RAPIER.RigidBody;
   collider: RAPIER.Collider;
   controller: RAPIER.KinematicCharacterController;
@@ -282,7 +279,7 @@ export class PhysicsWorld {
     controller.setCharacterMass(65);
     controller.setMaxSlopeClimbAngle((45 * Math.PI) / 180);
 
-    const handle: DinoPhysicsHandle = { id, body, collider, controller, forwardX: 0, forwardZ: 1 };
+    const handle: DinoPhysicsHandle = { id, body, collider, controller };
     this.dinos.set(id, handle);
     this.dirtyBroadphase = true;
     return handle;
@@ -296,7 +293,7 @@ export class PhysicsWorld {
     this.world.propagateModifiedBodyPositionsToColliders();
   }
 
-  moveDino(id: 1 | 2, desiredDx: number, desiredDz: number, yaw?: number): { x: number; z: number } {
+  moveDino(id: 1 | 2, desiredDx: number, desiredDz: number): { x: number; z: number } {
     const handle = this.dinos.get(id);
     if (!handle) {
       return { x: 0, z: 0 };
@@ -310,60 +307,20 @@ export class PhysicsWorld {
 
     const cur = handle.body.translation();
     // The first mover has already reserved its endpoint when the second one runs.
-    const other = this.dinos.get(id === 1 ? 2 : 1);
-    const partner = other?.body.nextTranslation();
-    if (yaw !== undefined) {
-      handle.forwardX = Math.sin(yaw);
-      handle.forwardZ = Math.cos(yaw);
-    } else if (totalDist > 0) {
-      handle.forwardX = desiredDx / totalDist;
-      handle.forwardZ = desiredDz / totalDist;
+    const partner = this.getPendingPartner(id);
+    if (!totalDist && (!partner ||
+      Math.hypot(cur.x - partner.x, cur.z - partner.z) >= partner.radius - POSITION_EPSILON)) {
+      return { x: cur.x, z: cur.z };
     }
     let curX = cur.x;
     let curZ = cur.z;
 
     for (let i = 0; i < substeps; i++) {
-      const rx = partner ? curX - partner.x : 0;
-      const rz = partner ? curZ - partner.z : 0;
-      const distance = partner ? Math.hypot(rx, rz) : Infinity;
-      const nx = distance > 1e-6 ? rx / distance : id === 1 ? -1 : 1;
-      const nz = distance > 1e-6 ? rz / distance : 0;
-      const normal = stepDx * nx + stepDz * nz;
-      // All gameplay cameras foreshorten Z. Leave more room when one player
-      // passes in front of the other, keeping side-by-side travel compact.
-      const spacing = other ? CLEARANCE + Math.max(
-        reach(handle, -nx, -nz) + reach(other, nx, nz),
-        2 * SHOULDER + 0.8 * nz * nz,
-      ) : 0;
-      if (!totalDist && distance >= spacing - 0.001) return { x: cur.x, z: cur.z };
-      // Keep the outward and tangential components. On a head-on approach both
-      // players turn to their own right, with a bounded correction for overlaps.
-      const limit = Math.min(0.16, spacing - distance);
-      let dx = stepDx;
-      let dz = stepDz;
-      let side = 0;
-      if (normal < limit && normal <= 0) {
-        const tangent = stepDz * nx - stepDx * nz;
-        const assist = Math.max(0, Math.min(0, limit) - normal) * 0.95;
-        side = Math.abs(tangent) < assist ? (tangent < -0.001 ? -assist : assist) : tangent;
-        dx = nx * limit - nz * side;
-        dz = nz * limit + nx * side;
-      }
-      let corrected = this.sweepDino(handle, dx, dz);
-      // Wall sliding can redirect a valid step back into the partner.
-      let allowed = usableFraction(corrected, nx, nz, limit);
-      // Check usable travel after both constraints, even when overlap recovery
-      // gives a blocked sidestep a nonzero outward component.
-      if (side && Math.abs(corrected.z * nx - corrected.x * nz) * allowed < Math.abs(side) * 0.2) {
-        const alt = this.sweepDino(handle, nx * limit + nz * side, nz * limit - nx * side);
-        const fraction = usableFraction(alt, nx, nz, limit);
-        if (Math.hypot(alt.x, alt.z) * fraction > Math.hypot(corrected.x, corrected.z) * allowed) {
-          corrected = alt;
-          allowed = fraction;
-        }
-      }
-      curX += corrected.x * allowed;
-      curZ += corrected.z * allowed;
+      const move = partner
+        ? this.slidePastPartner(handle, curX - partner.x, curZ - partner.z, stepDx, stepDz, partner.radius)
+        : this.sweepDino(handle, stepDx, stepDz);
+      curX += move.x;
+      curZ += move.z;
       if (i < substeps - 1) {
         handle.body.setTranslation({ x: curX, y: CAPSULE_Y, z: curZ }, true);
         this.world.propagateModifiedBodyPositionsToColliders();
@@ -378,6 +335,52 @@ export class PhysicsWorld {
     return { x: curX, z: curZ };
   }
 
+  private slidePastPartner(
+    handle: DinoPhysicsHandle, x: number, z: number, dx: number, dz: number, radius: number,
+  ): { x: number; z: number } {
+    const distance = Math.hypot(x, z);
+    if (distance < radius - POSITION_EPSILON) {
+      // Repair only actual penetration (e.g. a shared spawn). Keep any
+      // requested outward motion, and let scenery constrain the correction.
+      const nx = distance ? x / distance : handle.id === 1 ? -1 : 1;
+      const nz = distance ? z / distance : 0;
+      const correction = Math.max(0, radius - distance - (dx * nx + dz * nz));
+      return this.sweepDino(handle, dx + correction * nx, dz + correction * nz);
+    }
+    const sweep = (moveX: number, moveZ: number) => {
+      const step = this.sweepDino(handle, moveX, moveZ);
+      // A wall can redirect Rapier's slide into the other player.
+      if (Math.hypot(x + step.x, z + step.z) >= radius - POSITION_EPSILON) return step;
+      const allowed = contactFraction(x, z, step.x, step.z, radius);
+      return { x: step.x * allowed, z: step.z * allowed };
+    };
+    const hit = contactFraction(x, z, dx, dz, radius);
+    if (hit === 1) return sweep(dx, dz);
+
+    // Reproject near-contact f32 positions so rounding cannot accumulate.
+    const scale = hit === 0 ? radius / distance : 1;
+    const touchX = (x + dx * hit) * scale;
+    const touchZ = (z + dz * hit) * scale;
+    const tangent = (dz * touchX - dx * touchZ) / radius;
+    // Stop at the first direct touch. Under continued pressure, use the
+    // remaining stride as arc length. Opposing players turn to their own right.
+    const direct = Math.abs(tangent) <= POSITION_EPSILON;
+    const arc = direct && distance > radius + POSITION_EPSILON
+      ? 0 : (1 - hit) * Math.hypot(dx, dz) / radius;
+    const cos = Math.cos(arc);
+    const sin = Math.sin(arc) * (direct || tangent > 0 ? 1 : -1);
+    const slide = (side: number) => sweep(
+      touchX * cos - touchZ * side - x,
+      touchZ * cos + touchX * side - z,
+    );
+    const move = slide(sin);
+    if (sin && Math.abs(move.z * touchX - move.x * touchZ) / radius <= POSITION_EPSILON) {
+      const alternate = slide(-sin);
+      if (Math.hypot(alternate.x, alternate.z) > Math.hypot(move.x, move.z)) return alternate;
+    }
+    return move;
+  }
+
   private sweepDino(handle: DinoPhysicsHandle, x: number, z: number): RAPIER.Vector {
     // Only the two players are kinematic. Rapier still handles scenery and dynamic puzzle bodies.
     handle.controller.computeColliderMovement(
@@ -386,8 +389,12 @@ export class PhysicsWorld {
     return handle.controller.computedMovement();
   }
 
-  getPendingPartner(id: 1 | 2): RAPIER.Vector | undefined {
-    return this.dinos.get(id === 1 ? 2 : 1)?.body.nextTranslation();
+  getPendingPartner(id: 1 | 2): { x: number; z: number; radius: number } | undefined {
+    const self = this.dinos.get(id);
+    const other = this.dinos.get(id === 1 ? 2 : 1);
+    if (!self || !other) return undefined;
+    const { x, z } = other.body.nextTranslation();
+    return { x, z, radius: self.collider.radius() + other.collider.radius() };
   }
 
   getDinoPosition(id: 1 | 2): { x: number; z: number } {

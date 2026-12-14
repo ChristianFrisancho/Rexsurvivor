@@ -37,8 +37,12 @@ function walkBot(
 it('routes around a parked partner while ignoring its own capsule', async () => {
   const physics = await PhysicsWorld.create();
   try {
-    physics.createDinoController(1, -5, 0);
-    physics.createDinoController(2, 0, 0);
+    const bot = physics.createDinoController(1, -5, 0);
+    const player = physics.createDinoController(2, 0, 0);
+    const radius = bot.collider.radius() + player.collider.radius();
+    // Room for a real pass, but not for an artificial buffer around the player.
+    physics.addStaticBox(0, -3, 8, 0.5);
+    physics.addStaticBox(0, 3, 8, 0.5);
     physics.step(DT);
     const nav = new DinobotNavigator();
     let from = { id: 1 as const, x: -5, z: 0 };
@@ -53,10 +57,10 @@ it('routes around a parked partner while ignoring its own capsule', async () => 
       from = { id: 1, x: from.x + dx * scale, z: from.z + dz * scale };
       physics.teleportDino(1, from.x, from.z);
       physics.step(DT);
-      expect(Math.hypot(from.x, from.z)).toBeGreaterThan(3.35);
+      expect(Math.hypot(from.x, from.z)).toBeGreaterThanOrEqual(radius);
       detour = Math.max(detour, Math.abs(from.z));
     }
-    expect(detour).toBeGreaterThan(3.35);
+    expect(detour).toBeGreaterThanOrEqual(radius);
     expect(from.x).toBeGreaterThanOrEqual(4);
   } finally {
     physics.dispose();

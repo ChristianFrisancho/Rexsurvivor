@@ -1,5 +1,5 @@
 import RAPIER from '@dimforge/rapier3d-compat';
-import { PARTNER_PASS_DISTANCE, type PhysicsWorld } from '../engine3d/PhysicsWorld';
+import { contactFraction, type PhysicsWorld } from '../engine3d/PhysicsWorld';
 
 interface Position {
   x: number;
@@ -30,7 +30,7 @@ const distance = (a: Position, b: Position) => Math.hypot(a.x - b.x, a.z - b.z);
 export class DinobotNavigator {
   // A horizontal sweep with the character's radius plus its controller clearance.
   private readonly probe: RAPIER.Ball;
-  private partner?: Position;
+  private partner?: Position & { radius: number };
 
   constructor(radius = 0.6, private readonly avoidAllPlayers = false) {
     this.probe = new RAPIER.Ball(radius);
@@ -48,28 +48,6 @@ export class DinobotNavigator {
     this.goal = null;
     this.clearRoute();
     this.reroutes = 0;
-  }
-
-  // Give a moving player the lane before physical contact. Pick the nearer
-  // shoulder of the lane and try the other side if a prop blocks the step.
-  yieldDirection(
-    physics: PhysicsWorld, from: Position,
-    player: Position & { facingX: number; facingZ: number; isMoving: boolean },
-  ): Position | null {
-    if (!player.isMoving) return null;
-    const dx = from.x - player.x;
-    const dz = from.z - player.z;
-    const ahead = dx * player.facingX + dz * player.facingZ;
-    const offset = dz * player.facingX - dx * player.facingZ;
-    if (ahead <= 0 || ahead > 4.8 || Math.abs(offset) >= PARTNER_PASS_DISTANCE) return null;
-    this.partner = player;
-    const side = offset < 0 ? -1 : 1;
-    for (const sign of [side, -side]) {
-      const x = -player.facingZ * sign;
-      const z = player.facingX * sign;
-      if (this.isClear(physics, from, { x: from.x + x, z: from.z + z })) return { x, z };
-    }
-    return null;
   }
 
   // A null waypoint means wait (including while searching); false means the task is blocked.
@@ -151,19 +129,10 @@ export class DinobotNavigator {
   }
 
   private isClear(physics: PhysicsWorld, from: Position, to: Position): boolean {
-    // Test the whole segment against the player's reserved position. Allow
-    // an outward escape when the player just moved inside the planning margin.
-    if (this.partner) {
-      const x = from.x - this.partner.x;
-      const z = from.z - this.partner.z;
-      const dx = to.x - from.x;
-      const dz = to.z - from.z;
-      const dot = x * dx + z * dz;
-      if (dot < 0) {
-        const t = Math.min(1, -dot / (dx * dx + dz * dz));
-        if ((x + t * dx) ** 2 + (z + t * dz) ** 2 < PARTNER_PASS_DISTANCE ** 2) return false;
-      }
-    }
+    if (this.partner && contactFraction(
+      from.x - this.partner.x, from.z - this.partner.z,
+      to.x - from.x, to.z - from.z, this.partner.radius,
+    ) < 1) return false;
     return !physics.world.castShape(
       { x: from.x, y: 0.85, z: from.z },
       { x: 0, y: 0, z: 0, w: 1 },

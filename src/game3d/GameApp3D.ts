@@ -645,9 +645,9 @@ export class GameApp3D {
     }
   }
 
-  private placeTeam(cx: number, z: number): void {
+  private placeTeam(cx: number, z: number, offset = 1.4): void {
     for (const dino of [this.dino1, this.dino2]) {
-      const x = cx + (dino.id === 1 ? -1.8 : 1.8);
+      const x = cx + (dino.id === 1 ? -offset : offset);
       this.physics.teleportDino(dino.id, x, z);
       dino.setWorldPosition(x, z);
     }
@@ -695,7 +695,7 @@ export class GameApp3D {
     this.meteorMesh.visible = true;
     this.worldEnv.setRealmAtmosphere('OVERWORLD');
 
-    this.placeTeam(sx, sz);
+    this.placeTeam(sx, sz, 1.2);
 
     this.camTarget.set(this.activeDino.x, 1.5, this.activeDino.z);
     if (this.isSoftwareRenderer) {
@@ -1681,15 +1681,6 @@ export class GameApp3D {
       return;
     }
 
-    if (!bot.dinobotHoldingPlate && bot.dinobotState !== 'HARVESTING') {
-      const yieldStep = this.dinobotNavigator.yieldDirection(this.physics, bot, this.activeDino);
-      if (yieldStep) {
-        this.dinobotNavigator.reset();
-        bot.applyMove(yieldStep.x, yieldStep.z, dt);
-        return;
-      }
-    }
-
     const readySummaries = bot.carriedItem || bot.dinobotHoldingPlate ? [] : this.exterior.resourceNodes
       .filter((n) => n.ready && !isBlocked(n.id))
       .map((n) => ({ id: n.id, kind: n.kind, x: n.lx, y: n.ly }));
@@ -1788,9 +1779,9 @@ export class GameApp3D {
 
     bot.dinobotState = 'IDLE';
     const gap = Math.hypot(bot.x - this.activeDino.x, bot.z - this.activeDino.z);
-    this.dinobotFollowing = gap > (this.dinobotFollowing ? 4.1 : 6);
+    this.dinobotFollowing = gap > (this.dinobotFollowing ? 3.5 : 5.5);
     if (this.dinobotFollowing) {
-      this.moveDinobot(bot, 'follow', this.activeDino, 4.1, dt, 0.8);
+      this.moveDinobot(bot, 'follow', this.activeDino, 3.5, dt, 0.8);
     } else {
       this.dinobotNavigator.reset();
       bot.applyMove(0, 0, dt);

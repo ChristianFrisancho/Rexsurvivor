@@ -4,7 +4,6 @@ import { AssetRegistry } from '../../src/engine3d/AssetRegistry';
 import { MeshFactory } from '../../src/engine3d/MeshFactory';
 import { PhysicsWorld } from '../../src/engine3d/PhysicsWorld';
 import { DinoController3D } from '../../src/game3d/DinoController3D';
-import { DinobotNavigator } from '../../src/game3d/DinobotNavigator';
 
 async function pair() {
   const scene = new Scene();
@@ -40,7 +39,7 @@ it.each([24, 60, 120])('keeps animated heads apart through a head-on pass at %i 
       expect(headA.intersectsBox(headB), 'head contact at frame ' + i).toBe(false);
       expect(headB.distanceToPoint(a.rig.chestGroup.getWorldPosition(chest))).toBeGreaterThan(0.32);
       expect(headA.distanceToPoint(b.rig.chestGroup.getWorldPosition(chest))).toBeGreaterThan(0.42);
-      expect(Math.hypot(a.x - b.x, a.z - b.z)).toBeGreaterThan(1.85);
+      expect(Math.hypot(a.x - b.x, a.z - b.z)).toBeGreaterThanOrEqual(physics.getPendingPartner(1)!.radius - 1e-5);
     }
     expect(a.x).toBeLessThan(-2);
     expect(b.x).toBeGreaterThan(2);
@@ -76,21 +75,63 @@ it('keeps a pursuing triceratops out of the raptor when both stop and turn', asy
   }
 });
 
-it('has the solo partner step aside without blocking the player against a wall', async () => {
+it('holds contact while both turn in place, then releases on the first input', async () => {
   const { physics, a, b } = await pair();
-  const nav = new DinobotNavigator();
+  const dt = 1 / 60;
+  const radius = physics.getPendingPartner(1)!.radius;
+  try {
+    for (let i = 0; i < 30 && a.x - b.x > radius + 1e-5; i++) {
+      a.applyMove(-1, 0, dt);
+      b.applyMove(0, 0, dt);
+      physics.step(dt);
+      a.animate(dt, i * dt, true);
+      b.animate(dt, i * dt, false);
+    }
+    const contactX = a.x;
+    expect(a.x - b.x).toBeCloseTo(radius, 5);
+    for (let i = 0; i < 120; i++) {
+      const previous = [a.rig.root.rotation.y, b.rig.root.rotation.y];
+      const direction = i < 60 ? 1 : -1;
+      a.facePoint(a.x - direction, a.z);
+      b.facePoint(b.x + direction, b.z);
+      a.applyMove(0, 0, dt);
+      b.applyMove(0, 0, dt);
+      physics.step(dt);
+      a.animate(dt, i * dt, true);
+      b.animate(dt, i * dt, false);
+      for (const [index, dino] of [a, b].entries()) {
+        const turn = dino.rig.root.rotation.y - previous[index];
+        expect(Math.abs(Math.atan2(Math.sin(turn), Math.cos(turn)))).toBeLessThan(Math.PI / 2);
+      }
+      expect(a.x).toBeCloseTo(contactX, 5);
+      expect(a.x - b.x).toBeCloseTo(radius, 5);
+      expect(a.z).toBeCloseTo(4.2, 5);
+      expect(b.z).toBeCloseTo(4.2, 5);
+    }
+    a.applyMove(1, 0, dt);
+    expect(a.x).toBeGreaterThan(contactX + 0.19);
+  } finally {
+    physics.dispose();
+  }
+});
+
+it('can touch and pass a parked Dinobot beside a wall without moving it', async () => {
+  const { physics, a, b } = await pair();
+  const parked = { x: b.x, z: b.z };
+  let closest = Infinity;
   physics.addStaticBox(0, 3.1, 15, 0.5);
   try {
     for (let i = 0; i < 60; i++) {
       a.applyMove(-1, 0, 1 / 60);
-      const step = nav.yieldDirection(physics, b, a);
-      b.applyMove(step?.x ?? 0, step?.z ?? 0, 1 / 60);
+      b.applyMove(0, 0, 1 / 60);
       physics.step(1 / 60);
       expect(a.z).toBeGreaterThan(4.12);
       expect(b.z).toBeGreaterThan(4.12);
-      expect(Math.hypot(a.x - b.x, a.z - b.z)).toBeGreaterThan(1.85);
+      closest = Math.min(closest, Math.hypot(a.x - b.x, a.z - b.z));
     }
-    expect(b.z).toBeGreaterThan(5.5);
+    expect(closest).toBeCloseTo(physics.getPendingPartner(1)!.radius, 4);
+    expect(b.x).toBeCloseTo(parked.x, 5);
+    expect(b.z).toBeCloseTo(parked.z, 5);
     expect(a.x).toBeLessThan(-4);
   } finally {
     physics.dispose();

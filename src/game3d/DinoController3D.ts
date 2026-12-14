@@ -35,6 +35,8 @@ export class DinoController3D {
   facingX = 0;
   facingZ = 1;
   private yaw = 0;
+  private readonly muzzle = new THREE.Vector3();
+  private turnOffset = 0;
   private yawVelocity = 0;
   private strideSpeed = 0;
   isMoving = false;
@@ -111,6 +113,7 @@ export class DinoController3D {
   }
 
   setWorldPosition(wx: number, wz: number): void {
+    this.turnOffset = 0;
     this.isMoving = false;
     this.burstTimer = 0;
     this.isCharging = false;
@@ -227,7 +230,7 @@ export class DinoController3D {
 
     const aimYaw = Math.atan2(this.facingX, this.facingZ);
     const expectedYaw = turnToward(this.yaw, aimYaw, deltaSec);
-    const next = this.physics.moveDino(this.id, desiredDx, desiredDz, expectedYaw);
+    const next = this.physics.moveDino(this.id, desiredDx, desiredDz);
     const dx = next.x - this.x;
     const dz = next.z - this.z;
     const distance = Math.hypot(dx, dz);
@@ -245,6 +248,31 @@ export class DinoController3D {
     this.yawVelocity = deltaSec > 0.0005 ? deltaYaw / deltaSec : 0;
     this.yaw = nextYaw;
     this.rig.root.rotation.y = this.yaw;
+  }
+
+  // Turn the visible pose sideways as the snout reaches the shared space.
+  // This never moves either capsule or changes the player's interaction aim.
+  private poseForContact(dt: number): void {
+    const other = this.physics.getPendingPartner(this.id);
+    if (!other) return;
+    const dx = other.x - this.x;
+    const dz = other.z - this.z;
+    const gap = Math.max(0, Math.hypot(dx, dz) - other.radius);
+    this.rig.mouthAnchor.getWorldPosition(this.muzzle);
+    const reach = Math.hypot(this.muzzle.x - this.x, this.muzzle.z - this.z);
+    this.turnOffset = turnToward(this.turnOffset, 0, dt);
+    if (gap < 2 * reach) {
+      const turn = Math.acos(gap / (2 * reach));
+      const angle = this.yaw - Math.atan2(dx, dz);
+      const relative = Math.atan2(Math.sin(angle), Math.cos(angle));
+      if (Math.abs(relative) < turn) {
+        // Keep the side the rendered pose is already on. Prefer the slide
+        // direction for a head-on tie, even with a tiny residual yaw.
+        const side = relative + this.turnOffset;
+        this.turnOffset = (side < -0.001 ? -turn : turn) - relative;
+      }
+    }
+    this.rig.root.rotation.y = this.yaw + this.turnOffset;
   }
 
   animate(
@@ -309,6 +337,7 @@ export class DinoController3D {
         );
       },
     });
+    this.poseForContact(deltaSec);
     this.strideSpeed = 0;
     this.yawVelocity = 0;
     if (this.carriedMesh) {
