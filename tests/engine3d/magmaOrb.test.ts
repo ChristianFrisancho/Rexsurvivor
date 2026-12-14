@@ -51,17 +51,17 @@ describe('MAGMA orb pushing', () => {
     const physics = await PhysicsWorld.create();
     try {
       const orb = physics.createNamedDynamicBoulder('magma_orb_a', 215, -8.5);
-      const sun = physics.createNamedDynamicBoulder('sun_sphere', 360, -16);
+      const testBoulder = physics.createNamedDynamicBoulder('test_boulder', 360, -16);
       physics.pushMagmaOrb('magma_orb_a', 0, 0, true, 1 / 60);
       physics.pushMagmaOrb('magma_orb_a', 1, 0, true, 0);
       expect(orb.body.linvel().x).toBe(0);
       orb.body.setTranslation({ x: 215, y: 2, z: -8.5 }, true);
       physics.pushMagmaOrb('magma_orb_a', 1, 0, true, 1 / 60);
       expect(orb.body.linvel().x).toBe(0);
-      physics.shoveNamedBoulder('sun_sphere', 1, 0);
-      physics.pushMagmaOrb('sun_sphere', -1, 0, true, 1 / 60);
+      physics.shoveNamedBoulder('test_boulder', 1, 0);
+      physics.pushRealmOrb('test_boulder', -1, 0, true, 1 / 60);
       physics.step(1 / 60);
-      expect(sun.body.linvel().x).toBeGreaterThan(10);
+      expect(testBoulder.body.linvel().x).toBeGreaterThan(10);
     } finally {
       physics.dispose();
     }

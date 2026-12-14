@@ -3,6 +3,7 @@ import {
   getDinoAbilityCooldown,
   getDinoSpeed,
 } from '../config/gameConfig';
+import type { InstrumentId } from '../domain/musicStudioLogic';
 import { WORLD_UNITS_PER_METER } from '../domain/worldCoordinates';
 import { DinoAnimator3D } from '../engine3d/DinoAnimator3D';
 import { response, turnToward } from '../engine3d/locomotion';
@@ -122,6 +123,10 @@ export class DinoController3D {
     this.animator.triggerRoar(duration);
   }
 
+  cueRhythm(hit: boolean, lane: number): void {
+    this.animator.cueRhythm(hit, lane);
+  }
+
   setCarriedItem(item: CarriedItem | null): void {
     this.carriedItem = item;
     if (this.carriedMesh) {
@@ -176,7 +181,7 @@ export class DinoController3D {
     return this.rig.mouthAnchor.getWorldPosition(out);
   }
 
-  applyMove(vxDir: number, vzDir: number, deltaSec: number): void {
+  applyMove(vxDir: number, vzDir: number, deltaSec: number, maxDistance = Infinity): void {
     this.abilityCooldownRemaining = Math.max(0, this.abilityCooldownRemaining - deltaSec);
     this.slowTimer = Math.max(0, this.slowTimer - deltaSec);
     this.boostTimer = Math.max(0, this.boostTimer - deltaSec);
@@ -207,9 +212,9 @@ export class DinoController3D {
         this.facingZ = nz;
         const slowFactor = this.slowTimer > 0 ? 0.55 : 1;
         const boostFactor = this.boostTimer > 0 ? 1.55 : 1;
-        const effSpeed = speedMeters * slowFactor * boostFactor;
-        desiredDx = nx * effSpeed * deltaSec;
-        desiredDz = nz * effSpeed * deltaSec;
+        const travel = Math.min(maxDistance, speedMeters * slowFactor * boostFactor * deltaSec);
+        desiredDx = nx * travel;
+        desiredDz = nz * travel;
         this.isMoving = true;
       } else {
         this.isMoving = false;
@@ -239,6 +244,7 @@ export class DinoController3D {
     hatCooldownRatio = 0,
     danceEnergy = 0,
     dancePhase = 0,
+    danceInstrument?: InstrumentId,
   ): void {
     const ringMat = this.rig.ringMesh.material as THREE.MeshBasicMaterial;
     ringMat.color.setHex(
@@ -277,6 +283,7 @@ export class DinoController3D {
       worldZ: this.z,
       danceEnergy,
       dancePhase,
+      danceInstrument,
       onFootstep: (fx, fz, heavy) => {
         if (!this.particles) return;
         this.particles.emitBurst(

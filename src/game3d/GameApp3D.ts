@@ -8,10 +8,7 @@ import {
   computeExtinctionShakeIntensity,
   isExtinctionWindowActive,
 } from '../domain/atmosphereAndAudioLogic';
-import {
-  computeNavigationTarget,
-  decideDinobotAction,
-} from '../domain/dinobotBrain';
+import { decideDinobotAction } from '../domain/dinobotBrain';
 import {
   COMBO_WINDOW_SECONDS,
   computeMatchSummary,
@@ -28,6 +25,7 @@ import {
 import {
   buildChromaticKeyboard,
   findKeyByCode,
+  DUET_PARTNER,
   type InstrumentId,
   type PianoKeySpec,
 } from '../domain/musicStudioLogic';
@@ -36,6 +34,8 @@ import {
   getGuidedSongById,
   type GuidedSong,
 } from '../domain/musicSongs';
+import { MeteorRhythm, RHYTHM_INTRO, RHYTHM_KEYS } from '../domain/meteorRhythm';
+import { MUSIC_GROOVES, type MusicGroove } from '../domain/musicGrooves';
 import { selectCryoHuntSpots } from '../domain/laserOverheatLogic';
 import { getNextDinoClass } from '../domain/puzzleLogic';
 import {
@@ -49,7 +49,7 @@ import {
 } from '../domain/worldCoordinates';
 import { AssetRegistry } from '../engine3d/AssetRegistry';
 import { MeshFactory } from '../engine3d/MeshFactory';
-import { MusicWorld3D, MUSIC_WORLD_CENTER } from '../engine3d/MusicWorld3D';
+import { MusicWorld3D, MUSIC_WORLD_CENTER, RHYTHM_STAGE_CENTER } from '../engine3d/MusicWorld3D';
 import { ParticlePool } from '../engine3d/ParticlePool';
 import { PhysicsWorld } from '../engine3d/PhysicsWorld';
 import type { RealmId } from '../engine3d/SkyDomeBuilder';
@@ -65,6 +65,7 @@ import {
 } from '../services/openWorldSave';
 import { audioSystem } from '../systems/AudioSystem';
 import { HudOverlay } from '../ui/HudOverlay';
+import { RhythmStage } from '../ui/RhythmStage';
 import type {
   CameraPreset,
   DifficultyLevel,
@@ -75,6 +76,7 @@ import type {
   PlayStyle,
 } from '../types/gameTypes';
 import { DinoController3D } from './DinoController3D';
+import { DinobotNavigator } from './DinobotNavigator';
 import { ChefHat3D } from './ChefHat3D';
 import { response } from '../engine3d/locomotion';
 import { CameraMotion, tremor } from '../engine3d/cameraMotion';
@@ -156,6 +158,9 @@ export class GameApp3D {
   private dino1!: DinoController3D;
   private dino2!: DinoController3D;
   private activeDino!: DinoController3D;
+  private readonly dinobotNavigator = new DinobotNavigator();
+  private readonly blockedDinobotTasks = new Map<string, number>();
+  private dinobotFollowing = false;
   private chefHat!: ChefHat3D;
   private secondHatMesh?: THREE.Group;
 
@@ -163,7 +168,16 @@ export class GameApp3D {
   private victoryCutscene: VictoryCutscene3D | null = null;
   private pendingEndPayload: GameEndPayload | null = null;
   private musicWorld: MusicWorld3D | null = null;
+  private meteorRhythm: MeteorRhythm | null = null;
+  private rhythmStage: RhythmStage | null = null;
+  private rhythmStartMs = 0;
+  private rhythmSuspendedAt: number | null = null;
+  private rhythmLastBeat = -Infinity;
+  private rhythmFeedbackId = 0;
+  private rhythmCrowdCueId = 0;
+  private rhythmPreviousPositions: { x: number; z: number; facingX: number; facingZ: number }[] = [];
   private chillBeatEnabled = false;
+  private chillGroove: MusicGroove = MUSIC_GROOVES[0];
   private chillBeatTimer = 0;
   private chillBeatStep = 0;
   private activeGuidedSong: GuidedSong | null = null;
@@ -304,6 +318,11 @@ export class GameApp3D {
         this.chillBeatTimer = 0;
         this.chillBeatStep = 0;
       },
+      onSelectMusicGroove: (groove) => {
+        this.chillGroove = groove;
+        this.chillBeatTimer = 0;
+        this.chillBeatStep = 0;
+      },
       onSelectGuidedSong: (songId) => {
         this.songDemoPlaying = false;
         this.songDemoIdx = 0;
@@ -330,6 +349,10 @@ export class GameApp3D {
           this.songDemoTimer = (60 / song.bpm) * first.beats;
           this.songDemoIdx = 1 % song.notes.length;
         }
+      },
+      onStartMeteorRhythm: () => {
+        const song = this.activeGuidedSong ?? getGuidedSongById('lluvia_ambar');
+        if (song && this.musicWorld) this.startMeteorRhythm(song);
       },
     });
 
@@ -378,6 +401,7 @@ export class GameApp3D {
     nextPhysics: PhysicsWorld,
   ): void {
     this.disposeSessionEntities();
+    this.resetDinobotNavigation();
     this.mode = mode;
     this.playStyle = playStyle;
     this.timeRemaining = GAME_CONFIG.timers.meteorSeconds;
@@ -494,7 +518,6 @@ export class GameApp3D {
     this.realmManager = new RealmManager3D(
       this.scene,
       this.worldEnv.overworldGroup,
-      this.factory,
       this.assets,
       this.physics,
       this.particles,
@@ -577,6 +600,7 @@ export class GameApp3D {
   }
 
   private warpToRealm(realm: Exclude<RealmId, 'OVERWORLD'>): void {
+    this.resetDinobotAfterWarp();
     const colorCss =
       realm === 'MAGMA_SANCTUARY'
         ? 'rgba(249, 115, 22, 0.85)'
@@ -610,6 +634,7 @@ export class GameApp3D {
   }
 
   private warpToOverworld(sx: number, sz: number): void {
+    this.resetDinobotAfterWarp();
     this.hud.triggerWarpFlash('rgba(74, 222, 128, 0.8)');
 
     this.clearChannel(this.dino1);
@@ -661,8 +686,12 @@ export class GameApp3D {
 
   private toggleUserPause(): void {
     if (this.appState !== 'PLAYING') return;
+    if (this.meteorRhythm) {
+      this.stopMeteorRhythm(true);
+      return;
+    }
     this.userPaused = !this.userPaused;
-    audioSystem.setMusicPaused(this.userPaused);
+    audioSystem.setMusicPaused(this.userPaused || this.playStyle === 'MUSIC_CHILL');
     if (this.userPaused) {
       audioSystem.stopExtinctionAlarm();
       this.hud.showPause({
@@ -682,6 +711,7 @@ export class GameApp3D {
     if (this.realmManager.activeRealm !== 'OVERWORLD') {
       this.warpToOverworld(0, 4.2);
     } else {
+      this.resetDinobotAfterWarp();
       this.hud.triggerWarpFlash('rgba(74, 222, 128, 0.72)');
       this.physics.teleportDino(1, -1.4, 4.2);
       this.physics.teleportDino(2, 1.4, 4.2);
@@ -717,6 +747,7 @@ export class GameApp3D {
     this.timeRemaining = diffCfg.timerSeconds;
     this.hazards.setDifficultyScale(diffCfg.hazardCadenceScale, diffCfg.fireSpreadScale);
     this.chillBeatEnabled = false;
+    this.chillGroove = MUSIC_GROOVES[0];
     this.chillBeatTimer = 0;
     this.chillBeatStep = 0;
     this.activeGuidedSong = null;
@@ -1141,8 +1172,13 @@ export class GameApp3D {
     this.handlePlayingInputs(dt, pads);
     if (this.chefHat.inFlight) {
       this.chefHat.prepareCatch(dt);
-    } else if (this.mode === '1P' && isOverworld) {
-      this.updateDinobot(dt);
+    } else if (this.mode === '1P') {
+      const bot = this.activeDino === this.dino1 ? this.dino2 : this.dino1;
+      if (this.realmManager.activeRealm === 'OVERWORLD') {
+        this.updateDinobot(bot, dt);
+      } else if (this.realmManager.activeRealm === 'SUN_TEMPLE') {
+        this.updateSunCompanion(bot, dt);
+      }
     }
 
     this.physics.step(dt);
@@ -1537,30 +1573,48 @@ export class GameApp3D {
           (plate) => Math.hypot(fromDino.x - plate.x, fromDino.z - plate.z) <= 1.9,
         );
       fromDino.dinobotHarvestTimer = 0;
+      fromDino.dinobotTargetNodeId = null;
+      fromDino.burstTimer = 0;
+      fromDino.isCharging = false;
 
       toDino.dinobotState = 'IDLE';
       toDino.dinobotHarvestTimer = 0;
       toDino.dinobotTargetNodeId = null;
       toDino.dinobotHoldingPlate = false;
       this.clearChannel(fromDino);
+      this.resetDinobotNavigation();
 
       this.activeDino = toDino;
       audioSystem.playDinoVocalization(toDino.dinoClass, `dino_${toDino.id}`);
     });
   }
 
-  private updateDinobot(dt: number): void {
-    const bot = this.activeDino === this.dino1 ? this.dino2 : this.dino1;
-    if (bot.hasHat) return;
+  private resetDinobotNavigation(): void {
+    this.dinobotNavigator.reset();
+    this.blockedDinobotTasks.clear();
+    this.dinobotFollowing = false;
+  }
 
-    const prevState = bot.dinobotState;
-    const botLogical = worldToLogical(bot.x, bot.z);
+  private resetDinobotAfterWarp(): void {
+    this.resetDinobotNavigation();
+    for (const dino of [this.dino1, this.dino2]) {
+      dino.dinobotState = 'IDLE';
+      dino.dinobotHarvestTimer = 0;
+      dino.dinobotTargetNodeId = null;
+      dino.dinobotHoldingPlate = false;
+    }
+  }
+
+  private updateDinobot(bot: DinoController3D, dt: number): void {
+    const now = this.totalTimeSec;
+    const isBlocked = (task: string) => (this.blockedDinobotTasks.get(task) ?? 0) > now;
+
     const readySummaries = this.exterior.resourceNodes
-      .filter((n) => n.ready)
+      .filter((n) => n.ready && !isBlocked(n.id))
       .map((n) => ({ id: n.id, kind: n.kind, x: n.lx, y: n.ly }));
 
     const decision = decideDinobotAction({
-      pos: botLogical,
+      pos: worldToLogical(bot.x, bot.z),
       carriedItem: bot.carriedItem,
       meatStock: this.kitchen.getMeatStock(),
       meatMax: GAME_CONFIG.stocks.meatMax,
@@ -1568,20 +1622,30 @@ export class GameApp3D {
       chiliMax: GAME_CONFIG.stocks.chiliMax,
       holdingPlate: bot.dinobotHoldingPlate,
       readyNodes: readySummaries,
+      targetNodeId: bot.dinobotTargetNodeId,
     });
+    const targetChanged = bot.dinobotTargetNodeId !== decision.targetNodeId;
+    if (targetChanged) {
+      bot.dinobotTargetNodeId = decision.targetNodeId;
+      bot.dinobotHarvestTimer = 0;
+    }
 
     if (decision.state === 'HOLDING_PLATE') {
       bot.dinobotState = 'HOLDING_PLATE';
+      this.dinobotFollowing = false;
+      this.dinobotNavigator.reset();
       bot.applyMove(0, 0, dt);
       return;
     }
 
-    if (decision.state === 'RETURNING_TO_CRATE' && decision.targetKind) {
+    const crateTask = `crate:${decision.targetKind}`;
+    if (decision.state === 'RETURNING_TO_CRATE' && decision.targetKind && !isBlocked(crateTask)) {
       bot.dinobotState = 'RETURNING_TO_CRATE';
-      bot.dinobotHarvestTimer = 0;
+      this.dinobotFollowing = false;
       const crateL = this.kitchen.getCrateLogicalPosition(decision.targetKind);
       const crateW = logicalToWorld(crateL.x, crateL.y);
       if (Math.hypot(bot.x - crateW.x, bot.z - crateW.z) <= 2.4) {
+        this.dinobotNavigator.reset();
         if (this.kitchen.depositToCrate(decision.targetKind)) {
           bot.gestureAt('place', crateW.x, crateW.z);
           bot.setCarriedItem(null);
@@ -1597,24 +1661,14 @@ export class GameApp3D {
         bot.applyMove(0, 0, dt);
         return;
       }
-      const wpL = computeNavigationTarget(botLogical, crateL);
-      const wpW = logicalToWorld(wpL.x, wpL.y);
-      this.steerBotToward(bot, wpW.x, wpW.z, dt, 0.85);
+      this.moveDinobot(bot, crateTask, crateW, 2.4, dt, 5);
       return;
     }
 
-    if (decision.state === 'MOVING_TO_RESOURCE' && decision.targetNodeId) {
-      const node = this.exterior.resourceNodes.find(
-        (n) => n.id === decision.targetNodeId && n.ready,
-      );
-      if (!node) {
-        bot.dinobotState = 'IDLE';
-        bot.dinobotHarvestTimer = 0;
-        bot.applyMove(0, 0, dt);
-        return;
-      }
-
-      if (prevState === 'IDLE') {
+    const node = this.exterior.resourceNodes.find((n) => n.id === decision.targetNodeId);
+    if (node) {
+      this.dinobotFollowing = false;
+      if (targetChanged) {
         this.spawnWorldFloatingText(
           bot.x,
           2.4,
@@ -1626,7 +1680,7 @@ export class GameApp3D {
 
       if (Math.hypot(bot.x - node.wx, bot.z - node.wz) <= 2.7) {
         bot.dinobotState = 'HARVESTING';
-        bot.dinobotTargetNodeId = node.id;
+        this.dinobotNavigator.reset();
         bot.facePoint(node.wx, node.wz);
         bot.applyMove(0, 0, dt);
         bot.dinobotHarvestTimer += dt;
@@ -1647,32 +1701,58 @@ export class GameApp3D {
 
       bot.dinobotState = 'MOVING_TO_RESOURCE';
       bot.dinobotHarvestTimer = 0;
-      const wpL = computeNavigationTarget(botLogical, { x: node.lx, y: node.ly });
-      const wpW = logicalToWorld(wpL.x, wpL.y);
-      this.steerBotToward(bot, wpW.x, wpW.z, dt, 0.85);
+      this.moveDinobot(bot, node.id, { x: node.wx, z: node.wz }, 2.7, dt, 5);
       return;
     }
 
     bot.dinobotState = 'IDLE';
-    bot.dinobotHarvestTimer = 0;
-    bot.applyMove(0, 0, dt);
+    const gap = Math.hypot(bot.x - this.activeDino.x, bot.z - this.activeDino.z);
+    this.dinobotFollowing = gap > (this.dinobotFollowing ? 3.5 : 5.5);
+    if (this.dinobotFollowing) {
+      this.moveDinobot(bot, 'follow', this.activeDino, 3.5, dt, 0.8);
+    } else {
+      this.dinobotNavigator.reset();
+      bot.applyMove(0, 0, dt);
+    }
   }
 
-  private steerBotToward(
+  private updateSunCompanion(bot: DinoController3D, dt: number): void {
+    const target = this.realmManager.getSunCompanionTarget();
+    if (target) {
+      this.moveDinobot(bot, 'sun-switch', target, 1.25, dt, 0.8);
+    } else {
+      this.dinobotNavigator.reset();
+      bot.applyMove(0, 0, dt);
+    }
+  }
+
+  private moveDinobot(
     bot: DinoController3D,
-    tx: number,
-    tz: number,
+    task: string,
+    target: { x: number; z: number },
+    stopRadius: number,
     dt: number,
-    scale: number,
+    retrySeconds: number,
   ): void {
-    const dx = tx - bot.x;
-    const dz = tz - bot.z;
-    const len = Math.hypot(dx, dz);
-    if (len < 0.2) {
+    const now = this.totalTimeSec;
+    if ((this.blockedDinobotTasks.get(task) ?? 0) > now) {
       bot.applyMove(0, 0, dt);
       return;
     }
-    bot.applyMove((dx / len) * scale, (dz / len) * scale, dt);
+    const waypoint = this.dinobotNavigator.nextWaypoint(
+      this.physics, task, bot, target, stopRadius, dt,
+    );
+    if (!waypoint) {
+      if (waypoint === false) {
+        this.blockedDinobotTasks.set(task, now + retrySeconds);
+        this.dinobotNavigator.reset();
+      }
+      bot.applyMove(0, 0, dt);
+      return;
+    }
+    const dx = waypoint.x - bot.x;
+    const dz = waypoint.z - bot.z;
+    bot.applyMove(dx, dz, dt, Math.hypot(dx, dz));
   }
 
   private updatePlayingCamera(dt: number): void {
@@ -1725,6 +1805,20 @@ export class GameApp3D {
   ): void {
     const mw = this.musicWorld;
     if (!mw) return;
+    const rhythm = this.meteorRhythm;
+    const rhythmTime = rhythm ? this.rhythmTime() : undefined;
+    const song = rhythm?.song ?? this.activeGuidedSong;
+    const instrument = rhythm?.song.instrument ??
+      (this.songDemoPlaying ? song?.instrument : undefined) ?? this.hud.getMusicInstrument();
+    const bpm = rhythm?.song.bpm ?? (this.songDemoPlaying ? song?.bpm : undefined) ??
+      (this.chillBeatEnabled ? this.chillGroove.bpm : song?.bpm) ?? MUSIC_GROOVES[0].bpm;
+    mw.setPerformance(instrument, bpm);
+    const lead = rhythm ? this.dino1 : this.activeDino;
+    const backing = lead === this.dino1 ? this.dino2 : this.dino1;
+    mw.equipInstrument(lead.id, lead.rig.carryAnchor, instrument, [lead.rig.elbowL, lead.rig.elbowR]);
+    mw.equipInstrument(backing.id, backing.rig.carryAnchor, DUET_PARTNER[instrument],
+      [backing.rig.elbowL, backing.rig.elbowR]);
+    if (rhythm) this.updateMeteorRhythm();
 
     if (this.consumeJustPressed('KeyM')) {
       audioSystem.toggleMute();
@@ -1742,37 +1836,45 @@ export class GameApp3D {
       (this.keysDown.has('ArrowUp') ? 1 : 0);
     const vx = THREE.MathUtils.clamp(kx + pads[0].moveX, -1, 1);
     const vz = THREE.MathUtils.clamp(kz + pads[0].moveZ, -1, 1);
-    this.activeDino.applyMove(vx, vz, dt);
+    this.activeDino.applyMove(rhythm ? 0 : vx, rhythm ? 0 : vz, dt);
 
     const companion = this.activeDino === this.dino1 ? this.dino2 : this.dino1;
     companion.applyMove(0, 0, dt);
 
-    if (this.consumeJustPressed('ShiftLeft') || this.consumeJustPressed('ShiftRight')) {
+    if (!rhythm && (this.consumeJustPressed('ShiftLeft') || this.consumeJustPressed('ShiftRight'))) {
       this.throwHat();
     }
-    if (this.consumeJustPressed('Space')) {
+    if (!rhythm && this.consumeJustPressed('Space')) {
       companion.triggerRoar();
       mw.danceEnergy = 1.0;
       audioSystem.playDinoVocalization(companion.dinoClass, `dino_${companion.id}`, true);
     }
 
-    if (this.chillBeatEnabled) {
+    if (!rhythm && this.chillBeatEnabled) {
       this.chillBeatTimer -= dt;
       if (this.chillBeatTimer <= 0) {
-        this.chillBeatTimer = 0.3125; // 96 BPM 8th-note lo-fi groove
-        audioSystem.playChillBeatStep(this.chillBeatStep);
+        this.chillBeatTimer += 30 / bpm;
+        audioSystem.playChillBeatStep(this.chillBeatStep, this.chillGroove);
         mw.pulseBeat(this.chillBeatStep);
+        if (!this.songDemoPlaying && this.chillGroove.accents.includes(this.chillBeatStep)) {
+          const pitch = this.chillBeatStep === 0 ? 48 : 55;
+          audioSystem.playMusicalNote(pitch, DUET_PARTNER[instrument], 0.36);
+          backing.cueRhythm(true, this.chillBeatStep % 2);
+          mw.triggerNoteVisual(pitch, backing);
+        }
         this.chillBeatStep = (this.chillBeatStep + 1) % 8;
       }
     }
 
-    if (this.songDemoPlaying && this.activeGuidedSong) {
+    if (!rhythm && this.songDemoPlaying && this.activeGuidedSong) {
       this.songDemoTimer -= dt;
       if (this.songDemoTimer <= 0) {
         const song = this.activeGuidedSong;
         const note = song.notes[this.songDemoIdx];
-        this.triggerMusicNote(note.midi, undefined, song.instrument, true);
-        this.songDemoTimer = (60 / song.bpm) * note.beats;
+        const performer = this.songDemoIdx % 2 === 0 ? lead : backing;
+        const voice = performer === lead ? song.instrument : DUET_PARTNER[song.instrument];
+        this.triggerMusicNote(note.midi, undefined, voice, true, performer);
+        this.songDemoTimer += (60 / song.bpm) * note.beats;
         this.songDemoIdx = (this.songDemoIdx + 1) % song.notes.length;
       }
     }
@@ -1782,15 +1884,14 @@ export class GameApp3D {
     }
     this.physics.step(dt);
 
-    mw.update(dt, this.totalTimeSec, this.activeDino.x, this.activeDino.z, (midi) => {
-      this.triggerMusicNote(midi);
-    });
+    mw.update(dt, this.totalTimeSec, this.activeDino.x, this.activeDino.z,
+      (midi) => { if (!rhythm) this.triggerMusicNote(midi); }, rhythmTime);
 
     const compEnergy =
       this.chillBeatEnabled || this.songDemoPlaying
         ? Math.max(0.68, mw.danceEnergy)
         : mw.danceEnergy;
-    const playerEnergy = mw.danceEnergy * 0.65;
+    const playerEnergy = rhythm ? Math.max(0.28, mw.danceEnergy) : mw.danceEnergy * 0.65;
     const hatCdRatio = this.chefHat.getCooldownRatio();
 
     this.dino1.animate(
@@ -1800,6 +1901,7 @@ export class GameApp3D {
       hatCdRatio,
       this.activeDino === this.dino1 ? playerEnergy : compEnergy,
       mw.dancePhase,
+      this.dino1 === lead ? instrument : DUET_PARTNER[instrument],
     );
     this.dino2.animate(
       dt,
@@ -1808,6 +1910,7 @@ export class GameApp3D {
       hatCdRatio,
       this.activeDino === this.dino2 ? playerEnergy : compEnergy,
       mw.dancePhase,
+      this.dino2 === lead ? instrument : DUET_PARTNER[instrument],
     );
     this.chefHat.update(dt);
 
@@ -1829,7 +1932,20 @@ export class GameApp3D {
       Math.max(5.5, presetOffset.h + this.camZoom * 0.72),
       this.camTarget.z + Math.max(8.5, presetOffset.back + this.camZoom * 0.85),
     );
-    this.camera.lookAt(this.camTarget.x, this.camTarget.y, this.camTarget.z);
+    if (rhythm) {
+      const desktop = this.container.clientWidth >= 880 && this.camera.aspect >= 1.25;
+      const compactLandscape = !desktop && this.container.clientHeight <= 480 && this.camera.aspect >= 1.25;
+      const distance = desktop ? 10.4 : compactLandscape ? 18 : Math.max(13.2, 8.8 / this.camera.aspect);
+      const horizontalOffset = this.camera.aspect * (desktop ? 1.94 : compactLandscape ? 4.55 : 0);
+      const x = RHYTHM_STAGE_CENTER.x + horizontalOffset;
+      this.applyCameraFov(42);
+      this.camera.position.set(x, 5.35, RHYTHM_STAGE_CENTER.z + distance);
+      const sideBySide = desktop || compactLandscape;
+      this.camera.lookAt(x, sideBySide ? 1.48 : -0.9 - (distance - 13.2) * 0.24,
+        RHYTHM_STAGE_CENTER.z + (sideBySide ? 0 : 2.6));
+    } else {
+      this.camera.lookAt(this.camTarget.x, this.camTarget.y, this.camTarget.z);
+    }
     this.worldEnv.updateLightsTarget(this.camTarget.x, this.camTarget.z);
     this.applyCameraShake(dt);
     this.camera.updateMatrixWorld(true);
@@ -1842,16 +1958,122 @@ export class GameApp3D {
     this.updateDebugState();
   }
 
+  private startMeteorRhythm(song: GuidedSong): void {
+    if (this.chefHat.inFlight) {
+      this.hud.showAlertBanner('Esperá a que aterrice el sombrero', '#fde047');
+      return;
+    }
+    audioSystem.unlock();
+    this.songDemoPlaying = false;
+    this.hud.setSongDemoPlaying(false);
+    this.keysDown.clear();
+    this.keysJustPressed.clear();
+    this.rhythmStartMs = performance.now() + RHYTHM_INTRO * 1000;
+    this.rhythmSuspendedAt = document.hidden ? performance.now() : null;
+    this.rhythmLastBeat = -Infinity;
+    this.rhythmFeedbackId = 0;
+    this.rhythmCrowdCueId = 0;
+    this.meteorRhythm = new MeteorRhythm(song);
+    this.musicWorld?.setRhythmConcert(true);
+    if (!this.rhythmStage) {
+      this.rhythmPreviousPositions = [this.dino1, this.dino2].map(({ x, z, facingX, facingZ }) =>
+        ({ x, z, facingX, facingZ }));
+      for (const [index, performer] of [this.dino1, this.dino2].entries()) {
+        const x = RHYTHM_STAGE_CENTER.x + (index === 0 ? -2.5 : 2.5);
+        const z = RHYTHM_STAGE_CENTER.z - 0.35;
+        this.physics.teleportDino(performer.id, x, z);
+        performer.setWorldPosition(x, z);
+        performer.facePoint(x + (index === 0 ? 1 : -1), z + 1.5);
+      }
+      this.hud.setMeteorRhythmActive(true);
+      this.rhythmStage = new RhythmStage(
+        this.container,
+        (lane) => this.strikeMeteor(lane),
+        () => this.startMeteorRhythm(song),
+        () => this.stopMeteorRhythm(true),
+      );
+    }
+    this.rhythmStage.update(this.meteorRhythm.frame());
+  }
+
+  private stopMeteorRhythm(restoreFocus: boolean): void {
+    if (!this.rhythmStage) return;
+    this.rhythmStage.dispose();
+    this.rhythmStage = null;
+    this.meteorRhythm = null;
+    this.musicWorld?.setRhythmConcert(false);
+    this.rhythmSuspendedAt = null;
+    if (restoreFocus) {
+      for (const [index, performer] of [this.dino1, this.dino2].entries()) {
+        const previous = this.rhythmPreviousPositions[index];
+        if (!previous) continue;
+        this.physics.teleportDino(performer.id, previous.x, previous.z);
+        performer.setWorldPosition(previous.x, previous.z);
+        performer.facePoint(previous.x + previous.facingX, previous.z + previous.facingZ);
+      }
+    }
+    this.rhythmPreviousPositions = [];
+    this.hud.setMeteorRhythmActive(false, restoreFocus);
+  }
+
+  private rhythmTime(): number {
+    return ((this.rhythmSuspendedAt ?? performance.now()) - this.rhythmStartMs) / 1000;
+  }
+
+  private updateMeteorRhythm(): void {
+    const rhythm = this.meteorRhythm;
+    if (!rhythm || this.rhythmSuspendedAt !== null) return;
+    const time = this.rhythmTime();
+    rhythm.advance(time);
+    const frame = rhythm.frame();
+    // Use absolute song time: a slow frame skips a beat rather than moving the entire chart.
+    const step = Math.floor(time / (30 / rhythm.song.bpm));
+    if (!frame.finished && time >= 0 && step !== this.rhythmLastBeat) {
+      this.rhythmLastBeat = step;
+      audioSystem.playChillBeatStep(step);
+      this.musicWorld?.pulseBeat(step % 8);
+    }
+    if (frame.feedbackId !== this.rhythmFeedbackId) {
+      this.rhythmFeedbackId = frame.feedbackId;
+      if (frame.feedback === 'miss') {
+        this.dino1.cueRhythm(false, 0);
+        this.dino2.cueRhythm(false, 3);
+      }
+    }
+    if (frame.crowdCue && frame.crowdCueId !== this.rhythmCrowdCueId) {
+      this.rhythmCrowdCueId = frame.crowdCueId;
+      this.musicWorld?.reactCrowd(frame.crowdCue);
+      audioSystem.playRhythmCrowd(frame.crowdCue === 'cheer');
+    }
+    this.rhythmStage?.update(frame);
+  }
+
+  private strikeMeteor(lane: number): void {
+    const rhythm = this.meteorRhythm;
+    if (!rhythm || this.paused || this.userPaused || this.rhythmSuspendedAt !== null) return;
+    rhythm.advance(this.rhythmTime());
+    const midi = rhythm.strike(lane);
+    if (midi !== null) {
+      const performer = lane < 2 ? this.dino1 : this.dino2;
+      const voice = lane < 2 ? rhythm.song.instrument : DUET_PARTNER[rhythm.song.instrument];
+      this.triggerMusicNote(midi, undefined, voice, true, performer, lane);
+    }
+    this.updateMeteorRhythm();
+  }
+
   private triggerMusicNote(
     midi: number,
     spec?: PianoKeySpec,
     instrumentOverride?: InstrumentId,
     isDemo = false,
+    performer = this.activeDino,
+    lane = midi % 2,
   ): void {
     const inst = instrumentOverride ?? this.hud.getMusicInstrument();
     audioSystem.playMusicalNote(midi, inst, 0.88);
     this.hud.highlightMusicKey(midi, spec);
-    this.musicWorld?.triggerNoteVisual(midi);
+    performer.cueRhythm(true, lane);
+    this.musicWorld?.triggerNoteVisual(midi, performer);
 
     if (!isDemo && this.activeGuidedSong) {
       const outcome = evaluateGuidedStep(
@@ -2276,6 +2498,17 @@ export class GameApp3D {
   private bindInputEvents(): void {
     window.addEventListener('keydown', (ev) => {
       if (this.hud.isTypingInInput()) return;
+      if (this.meteorRhythm) {
+        const lane = RHYTHM_KEYS.findIndex((key) => key === ev.code);
+        if (lane >= 0 || ev.code === 'Escape' || ev.code === 'KeyM') {
+          ev.preventDefault();
+          if (ev.repeat) return;
+          if (lane >= 0) this.strikeMeteor(lane);
+          else if (ev.code === 'Escape') this.stopMeteorRhythm(true);
+          else audioSystem.toggleMute();
+        }
+        return;
+      }
       if (import.meta.env.DEV && ev.code === 'F9') {
         window.__REX_DEV_TRIGGER_VICTORY__?.();
         return;
@@ -2318,6 +2551,8 @@ export class GameApp3D {
       this.keysJustPressed.clear();
     });
 
+    document.addEventListener('visibilitychange', this.syncRhythmVisibility);
+
     this.renderer.domElement.addEventListener(
       'wheel',
       (ev) => {
@@ -2349,7 +2584,19 @@ export class GameApp3D {
     );
   }
 
+  private readonly syncRhythmVisibility = (): void => {
+    if (!this.meteorRhythm) return;
+    const now = performance.now();
+    if (document.hidden) {
+      this.rhythmSuspendedAt ??= now;
+    } else if (this.rhythmSuspendedAt !== null) {
+      this.rhythmStartMs += now - this.rhythmSuspendedAt;
+      this.rhythmSuspendedAt = null;
+    }
+  };
+
   private disposeSessionEntities(): void {
+    this.stopMeteorRhythm(false);
     this.victoryCutscene?.dispose();
     this.victoryCutscene = null;
     this.pendingEndPayload = null;
@@ -2365,6 +2612,7 @@ export class GameApp3D {
   }
 
   dispose(): void {
+    document.removeEventListener('visibilitychange', this.syncRhythmVisibility);
     audioSystem.stopExtinctionAlarm();
     if (this.rafId) {
       window.cancelAnimationFrame(this.rafId);

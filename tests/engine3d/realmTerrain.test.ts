@@ -4,7 +4,7 @@ import { PhysicsWorld } from '../../src/engine3d/PhysicsWorld';
 import { ARENAS, buildArena, solidBlock } from '../../src/engine3d/realmTerrain';
 import { frostTarget, nextCubePosition, occupiedByDino } from '../../src/engine3d/frostBoard';
 
-it.each(['magma', 'crystal'] as const)('matches the %s bridge, gate and walkable edges to actual collisions', async (kind) => {
+it.each(['magma', 'crystal', 'sun'] as const)('matches the %s bridge, gate and walkable edges to actual collisions', async (kind) => {
   const physics = await PhysicsWorld.create();
   const group = new Group();
   const material = new MeshBasicMaterial();

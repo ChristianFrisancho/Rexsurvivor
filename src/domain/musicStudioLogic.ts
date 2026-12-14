@@ -1,5 +1,12 @@
 export type InstrumentId = 'PIANO' | 'MARIMBA' | 'GUITAR' | 'SYNTH';
 
+export const DUET_PARTNER: Readonly<Record<InstrumentId, InstrumentId>> = {
+  PIANO: 'MARIMBA',
+  MARIMBA: 'PIANO',
+  GUITAR: 'SYNTH',
+  SYNTH: 'GUITAR',
+};
+
 export interface PianoKeySpec {
   midi: number;
   noteName: string;

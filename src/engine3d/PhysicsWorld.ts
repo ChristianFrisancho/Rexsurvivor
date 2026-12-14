@@ -7,7 +7,7 @@ import {
 
 let rapierReadyPromise: Promise<void> | null = null;
 
-const MAGMA_ORBS = ['magma_orb_a', 'magma_orb_b'];
+const GUIDED_ORBS = ['magma_orb_a', 'magma_orb_b', 'sun_sphere'];
 const MAGMA_PUSH_SPEED = 2.4;
 const MAGMA_CHARGE_SPEED = 3.6;
 
@@ -401,8 +401,12 @@ export class PhysicsWorld {
   }
 
   pushMagmaOrb(id: string, dx: number, dz: number, charging: boolean, dt: number): void {
+    this.pushRealmOrb(id, dx, dz, charging, dt);
+  }
+
+  pushRealmOrb(id: string, dx: number, dz: number, charging: boolean, dt: number): void {
     const orb = this.namedBoulders.get(id);
-    if (!orb || !MAGMA_ORBS.includes(id) || !Number.isFinite(dt) || dt <= 0) return;
+    if (!orb || !GUIDED_ORBS.includes(id) || !Number.isFinite(dt) || dt <= 0) return;
     const length = Math.hypot(dx, dz);
     if (!Number.isFinite(length) || length < 1e-6) return;
     if (orb.body.translation().y > orb.radius + 0.05) return;
@@ -440,7 +444,7 @@ export class PhysicsWorld {
     const clamped = Math.max(0, Math.min(deltaSec, this.fixedDt * 4));
     if (clamped <= 0) return;
     // The character controller applies impulses before step, ahead of realm updates.
-    for (const id of MAGMA_ORBS) {
+    for (const id of GUIDED_ORBS) {
       const orb = this.namedBoulders.get(id);
       if (!orb) continue;
       const v = orb.body.linvel();

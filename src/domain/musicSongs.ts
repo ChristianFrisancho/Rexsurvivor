@@ -18,6 +18,23 @@ export interface GuidedSong {
 // play every note directly in default Oct 4 without shifting octaves.
 export const GUIDED_SONGS: readonly GuidedSong[] = [
   {
+    id: 'lluvia_ambar',
+    title: 'Lluvia de ámbar',
+    originNote: 'Composición original · Marimba · 112 BPM',
+    bpm: 112,
+    instrument: 'MARIMBA',
+    notes: [
+      { midi: 60, beats: 1 }, { midi: 67, beats: 0.5 }, { midi: 72, beats: 0.5 },
+      { midi: 76, beats: 1 }, { midi: 72, beats: 1 },
+      { midi: 62, beats: 1 }, { midi: 69, beats: 0.5 }, { midi: 74, beats: 0.5 },
+      { midi: 77, beats: 1 }, { midi: 74, beats: 1 },
+      { midi: 64, beats: 1 }, { midi: 67, beats: 0.5 }, { midi: 72, beats: 0.5 },
+      { midi: 76, beats: 0.5 }, { midi: 79, beats: 0.5 }, { midi: 76, beats: 1 },
+      { midi: 74, beats: 1 }, { midi: 69, beats: 0.5 }, { midi: 67, beats: 0.5 },
+      { midi: 72, beats: 2 },
+    ],
+  },
+  {
     id: 'furia_jurasica',
     title: '🔥 Furia Jurásica',
     originNote: 'Original 100% libre de copyright',

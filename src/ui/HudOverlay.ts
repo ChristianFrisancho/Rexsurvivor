@@ -19,6 +19,7 @@ import {
   type PianoKeySpec,
 } from '../domain/musicStudioLogic';
 import { GUIDED_SONGS } from '../domain/musicSongs';
+import { MUSIC_GROOVES, type MusicGroove } from '../domain/musicGrooves';
 import { validateScoreSubmission } from '../domain/leaderboardValidation';
 import type { ProjectedLabel } from '../game3d/KitchenManager3D';
 import { getItemSpanishLabel } from '../game3d/itemLabels';
@@ -58,6 +59,8 @@ export interface HudCallbacks {
   onToggleChillBeat?: (enabled: boolean) => void;
   onSelectGuidedSong?: (songId: string | null) => void;
   onToggleSongDemo?: (playing: boolean) => void;
+  onStartMeteorRhythm?: () => void;
+  onSelectMusicGroove?: (groove: MusicGroove) => void;
 }
 
 interface PooledTagEl {
@@ -159,6 +162,7 @@ export class HudOverlay {
   private musicNoteBadge!: HTMLSpanElement;
   private musicOctaveLabel!: HTMLSpanElement;
   private musicBeatBtn!: HTMLButtonElement;
+  private musicGrooveSelect!: HTMLSelectElement;
   private musicInstrument: InstrumentId = 'PIANO';
   private musicOctave = 4;
   private musicBeatOn = false;
@@ -168,6 +172,7 @@ export class HudOverlay {
   private readonly musicKeyTimeouts = new Map<number, number>();
   private readonly musicSongBtns = new Map<string, HTMLButtonElement>();
   private musicDemoBtn!: HTMLButtonElement;
+  private meteorRhythmBtn!: HTMLButtonElement;
   private musicGuidePromptEl!: HTMLSpanElement;
   private musicDemoOn = false;
   private activeSongId: string | null = null;
@@ -215,7 +220,7 @@ export class HudOverlay {
   }
 
   isTypingInInput(): boolean {
-    return document.activeElement === this.teamInput;
+    return document.activeElement === this.teamInput || document.activeElement === this.musicGrooveSelect;
   }
 
   triggerWarpFlash(colorCss = 'rgba(56, 189, 248, 0.85)'): void {
@@ -277,18 +282,25 @@ export class HudOverlay {
     return this.musicInstrument;
   }
 
+  setMeteorRhythmActive(active: boolean, restoreFocus = false): void {
+    this.playLayer.inert = active;
+    this.playLayer.style.visibility = active ? 'hidden' : '';
+    if (!active && restoreFocus) this.meteorRhythmBtn.focus();
+  }
+
   getMusicOctave(): number {
     return this.musicOctave;
   }
 
   resetMusicChillState(): void {
+    this.musicGrooveSelect.selectedIndex = 0;
     this.musicBeatOn = false;
     this.musicDemoOn = false;
     this.activeSongId = null;
     this.activeGuideMidi = null;
     if (this.musicBeatBtn) {
       this.musicBeatBtn.classList.remove('active');
-      this.musicBeatBtn.textContent = '🥁 Ritmo Chill: OFF';
+      this.musicBeatBtn.textContent = '🥁 Activar ritmo';
     }
     if (this.musicDemoBtn) {
       this.musicDemoBtn.style.display = 'none';
@@ -1619,19 +1631,31 @@ export class HudOverlay {
 
     this.musicBeatBtn = document.createElement('button');
     this.musicBeatBtn.className = 'rex-music-pill';
-    this.musicBeatBtn.textContent = '🥁 Ritmo Chill: OFF';
+    this.musicBeatBtn.textContent = '🥁 Activar ritmo';
     this.musicBeatBtn.onclick = () => {
       audioSystem.unlock();
       audioSystem.playUiClick();
       this.musicBeatOn = !this.musicBeatOn;
       this.musicBeatBtn.classList.toggle('active', this.musicBeatOn);
       this.musicBeatBtn.textContent = this.musicBeatOn
-        ? '🥁 Ritmo Chill: ON'
-        : '🥁 Ritmo Chill: OFF';
+        ? '🥁 Pausar ritmo'
+        : '🥁 Activar ritmo';
       this.callbacks.onToggleChillBeat?.(this.musicBeatOn);
     };
 
-    octGroup.append(octDown, this.musicOctaveLabel, octUp, this.musicBeatBtn);
+    this.musicGrooveSelect = document.createElement('select');
+    this.musicGrooveSelect.className = 'rex-music-pill';
+    this.musicGrooveSelect.setAttribute('aria-label', 'Ritmo de acompañamiento');
+    for (const groove of MUSIC_GROOVES) {
+      const option = document.createElement('option');
+      option.textContent = `${groove.label} · ${groove.bpm} BPM`;
+      this.musicGrooveSelect.append(option);
+    }
+    this.musicGrooveSelect.onchange = () => {
+      const groove = MUSIC_GROOVES[this.musicGrooveSelect.selectedIndex];
+      if (groove) this.callbacks.onSelectMusicGroove?.(groove);
+    };
+    octGroup.append(octDown, this.musicOctaveLabel, octUp, this.musicGrooveSelect, this.musicBeatBtn);
 
     this.musicNoteBadge = document.createElement('span');
     this.musicNoteBadge.className = 'rex-music-note-badge';
@@ -1690,7 +1714,12 @@ export class HudOverlay {
       this.setSongDemoPlaying(!this.musicDemoOn);
       this.callbacks.onToggleSongDemo?.(this.musicDemoOn);
     };
-    songGroup.appendChild(this.musicDemoBtn);
+    this.meteorRhythmBtn = document.createElement('button');
+    this.meteorRhythmBtn.className = 'rex-music-pill';
+    this.meteorRhythmBtn.textContent = '☄ Meteoritos al ritmo';
+    this.meteorRhythmBtn.title = 'Jugar con la canción seleccionada';
+    this.meteorRhythmBtn.onclick = () => this.callbacks.onStartMeteorRhythm?.();
+    songGroup.append(this.musicDemoBtn, this.meteorRhythmBtn);
 
     this.musicGuidePromptEl = document.createElement('span');
     this.musicGuidePromptEl.className = 'rex-music-guide-prompt';
