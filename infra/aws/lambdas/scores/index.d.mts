@@ -13,7 +13,10 @@ export interface LambdaDependencies {
     query: (params: unknown) => Promise<{ Items?: unknown[] }>;
   };
   bedrockClient?: {
-    invokeModel: (params: unknown) => Promise<{ body: Uint8Array | Buffer }>;
+    converse?: (params: unknown) => Promise<{
+      output?: { message?: { content?: Array<{ text?: string }> } };
+    }>;
+    invokeModel?: (params: unknown) => Promise<{ body: Uint8Array | Buffer }>;
   };
 }
 
@@ -30,6 +33,25 @@ export function validatePayload(body: unknown):
       };
     }
   | { valid: false; error: string };
+
+export function validateCoachPayload(body: unknown):
+  | {
+      valid: true;
+      data: {
+        victory: boolean;
+        mode: '1P' | '2P';
+        difficulty: 'NORMAL' | 'VOLCANIC' | 'EXTINCTION';
+        timeRemaining: number;
+        tacosDelivered: number;
+        maxComboStreak: number;
+        worldsConquered: number;
+        relicsCollected: number;
+        laserCharge: number;
+      };
+    }
+  | { valid: false; error: string };
+
+export function extractJsonObject(rawText: unknown): Record<string, unknown> | null;
 
 export function createHandler(
   deps?: LambdaDependencies,

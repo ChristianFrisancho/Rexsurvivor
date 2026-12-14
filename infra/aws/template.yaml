@@ -1,6 +1,6 @@
 AWSTemplateFormatVersion: '2010-09-09'
 Transform: AWS::Serverless-2016-10-31
-Description: RexSurvivor Hackathon Serverless Backend (API Gateway HTTP API + Lambda + DynamoDB + optional Amazon Bedrock)
+Description: RexSurvivor Hackathon Serverless Backend (API Gateway HTTP API + Lambda + DynamoDB + Amazon Bedrock)
 
 Parameters:
   TableName:
@@ -9,13 +9,13 @@ Parameters:
     Description: DynamoDB table storing RexSurvivor leaderboard submissions.
   EnableBedrock:
     Type: String
-    Default: 'false'
+    Default: 'true'
     AllowedValues: ['true', 'false']
-    Description: Set to true to enable Amazon Bedrock prehistoric taco name generation.
+    Description: Set to true to enable Amazon Bedrock generative taco recipes and AI team coaching.
   BedrockModelId:
     Type: String
-    Default: anthropic.claude-3-5-haiku-20241022-v1:0
-    Description: Amazon Bedrock model identifier used by GET /recipe when enabled.
+    Default: amazon.nova-micro-v1:0
+    Description: Amazon Bedrock model or inference profile identifier used by GET /recipe and POST /coach.
 
 Conditions:
   UseBedrock: !Equals [!Ref EnableBedrock, 'true']
@@ -23,7 +23,7 @@ Conditions:
 Globals:
   Function:
     Runtime: nodejs22.x
-    Timeout: 10
+    Timeout: 15
     MemorySize: 256
     Architectures:
       - x86_64
@@ -88,7 +88,11 @@ Resources:
               - Effect: Allow
                 Action:
                   - bedrock:InvokeModel
-                Resource: !Sub arn:aws:bedrock:${AWS::Region}::foundation-model/${BedrockModelId}
+                Resource:
+                  - !Sub arn:aws:bedrock:*::foundation-model/${BedrockModelId}
+                  - arn:aws:bedrock:*::foundation-model/amazon.nova-*
+                  - arn:aws:bedrock:*::foundation-model/anthropic.claude-*
+                  - !Sub arn:aws:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/${BedrockModelId}
           - !Ref AWS::NoValue
       Events:
         PostScore:
@@ -109,6 +113,12 @@ Resources:
             ApiId: !Ref RexSurvivorApi
             Path: /recipe
             Method: GET
+        PostCoach:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref RexSurvivorApi
+            Path: /coach
+            Method: POST
 
 Outputs:
   ApiBaseUrl:
@@ -117,3 +127,6 @@ Outputs:
   TableName:
     Description: DynamoDB Leaderboard Table Name
     Value: !Ref RexSurvivorScoresTable
+  BedrockModelId:
+    Description: Active Amazon Bedrock Model ID configured for generative AI endpoints
+    Value: !Ref BedrockModelId

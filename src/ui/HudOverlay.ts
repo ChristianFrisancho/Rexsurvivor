@@ -24,8 +24,9 @@ import { validateScoreSubmission } from '../domain/leaderboardValidation';
 import type { ProjectedLabel } from '../game3d/KitchenManager3D';
 import { getItemSpanishLabel } from '../game3d/itemLabels';
 import {
+  fetchBedrockMatchCoach,
   fetchLeaderboard,
-  fetchPrehistoricRecipeName,
+  fetchPrehistoricRecipe,
   submitScore,
 } from '../services/awsService';
 import { audioSystem } from '../systems/AudioSystem';
@@ -91,8 +92,13 @@ export class HudOverlay {
   private endLayer!: HTMLDivElement;
   private cutsceneCaptionEl!: HTMLDivElement;
 
-  // Menu
-  private recipeEl!: HTMLDivElement;
+  // Menu & Bedrock Showcase
+  private bedrockSourceBadgeEl!: HTMLSpanElement;
+  private bedrockRefreshBtn!: HTMLButtonElement;
+  private bedrockRecipeNameEl!: HTMLDivElement;
+  private bedrockTaglineEl!: HTMLDivElement;
+  private recipeAiFooterEl!: HTMLDivElement;
+  private recipeRequestSeq = 0;
   private selectedDifficulty: DifficultyLevel = 'NORMAL';
   private readonly diffBtns = new Map<DifficultyLevel, HTMLButtonElement>();
 
@@ -184,6 +190,10 @@ export class HudOverlay {
   private endRankRow!: HTMLDivElement;
   private endStats!: HTMLDivElement;
   private endReasonEl!: HTMLDivElement;
+  private coachSourceEl!: HTMLSpanElement;
+  private coachFocusEl!: HTMLSpanElement;
+  private coachTextEl!: HTMLDivElement;
+  private coachRequestSeq = 0;
   private endSource!: HTMLSpanElement;
   private endRows!: HTMLDivElement;
   private endFormWrap!: HTMLDivElement;
@@ -241,9 +251,48 @@ export class HudOverlay {
     this.resetAtmosphereOverlay();
     this.clearProjectedTags();
 
-    void fetchPrehistoricRecipeName().then((name) => {
-      this.recipeEl.textContent = `🌮 Especial Jurásico de Hoy: ${name}`;
-    });
+    void this.loadBedrockRecipe(false);
+  }
+
+  private async loadBedrockRecipe(isManualRefresh = false): Promise<void> {
+    const seq = ++this.recipeRequestSeq;
+    if (this.bedrockRefreshBtn) {
+      this.bedrockRefreshBtn.disabled = true;
+      this.bedrockRefreshBtn.textContent = '⏳ Generando...';
+    }
+    if (isManualRefresh && this.bedrockSourceBadgeEl) {
+      this.bedrockSourceBadgeEl.textContent = 'CONSULTANDO...';
+      this.bedrockSourceBadgeEl.className = 'rex-bedrock-pill local';
+    }
+
+    const res = await fetchPrehistoricRecipe();
+    if (seq !== this.recipeRequestSeq) return;
+
+    if (this.bedrockRecipeNameEl) {
+      this.bedrockRecipeNameEl.textContent = `🌮 ${res.recipeName}`;
+    }
+    if (this.bedrockTaglineEl) {
+      this.bedrockTaglineEl.textContent = res.tagline;
+    }
+    if (this.recipeAiFooterEl) {
+      this.recipeAiFooterEl.textContent = `✨ Bedrock: ${res.recipeName}`;
+    }
+    if (this.bedrockSourceBadgeEl) {
+      if (res.source === 'bedrock') {
+        this.bedrockSourceBadgeEl.textContent = '⚡ EN VIVO';
+        this.bedrockSourceBadgeEl.className = 'rex-bedrock-pill live';
+      } else if (res.source === 'fallback') {
+        this.bedrockSourceBadgeEl.textContent = '☁️ API FALLBACK';
+        this.bedrockSourceBadgeEl.className = 'rex-bedrock-pill fallback';
+      } else {
+        this.bedrockSourceBadgeEl.textContent = '💾 LOCAL';
+        this.bedrockSourceBadgeEl.className = 'rex-bedrock-pill local';
+      }
+    }
+    if (this.bedrockRefreshBtn) {
+      this.bedrockRefreshBtn.disabled = false;
+      this.bedrockRefreshBtn.textContent = '🎲 Nueva Receta';
+    }
   }
 
   showPlaying(): void {
@@ -506,6 +555,28 @@ export class HudOverlay {
     this.endSource.textContent = 'CARGANDO...';
     this.endRows.textContent = 'Cargando puntajes...';
     void fetchLeaderboard().then((res) => this.renderLeaderboard(res));
+
+    const coachSeq = ++this.coachRequestSeq;
+    this.coachSourceEl.textContent = 'ANALIZANDO...';
+    this.coachSourceEl.className = 'rex-bedrock-pill local';
+    this.coachFocusEl.textContent = '🎯 Evaluando trabajo en equipo...';
+    this.coachTextEl.textContent =
+      'Amazon Bedrock está analizando comunicación, roles y desempeño bajo presión...';
+    void fetchBedrockMatchCoach(payload).then((coach) => {
+      if (coachSeq !== this.coachRequestSeq) return;
+      this.coachFocusEl.textContent = `🎯 ${coach.focusSkill}`;
+      this.coachTextEl.textContent = coach.feedback;
+      if (coach.source === 'bedrock') {
+        this.coachSourceEl.textContent = '⚡ AMAZON BEDROCK';
+        this.coachSourceEl.className = 'rex-bedrock-pill live';
+      } else if (coach.source === 'fallback') {
+        this.coachSourceEl.textContent = '☁️ COACH API';
+        this.coachSourceEl.className = 'rex-bedrock-pill fallback';
+      } else {
+        this.coachSourceEl.textContent = '💾 COACH LOCAL';
+        this.coachSourceEl.className = 'rex-bedrock-pill local';
+      }
+    });
   }
 
   showAlertBanner(text: string, color: string): void {
@@ -1212,9 +1283,45 @@ export class HudOverlay {
     sub.className = 'rex-subtitle';
     sub.textContent = 'Mundo Abierto 3D · 3 Reinos Dimensionales · Física Real';
 
-    this.recipeEl = document.createElement('div');
-    this.recipeEl.className = 'rex-recipe-banner';
-    this.recipeEl.textContent = '🌮 Especial Jurásico de Hoy: Cargando...';
+    const bedrockCard = document.createElement('div');
+    bedrockCard.className = 'rex-bedrock-card';
+
+    const bedrockHead = document.createElement('div');
+    bedrockHead.className = 'rex-bedrock-head';
+
+    const bedrockLabelGroup = document.createElement('div');
+    bedrockLabelGroup.className = 'rex-bedrock-label-group';
+    const bedrockTitle = document.createElement('span');
+    bedrockTitle.className = 'rex-bedrock-title';
+    bedrockTitle.textContent = '✨ AMAZON BEDROCK AI';
+    this.bedrockSourceBadgeEl = document.createElement('span');
+    this.bedrockSourceBadgeEl.className = 'rex-bedrock-pill local';
+    this.bedrockSourceBadgeEl.textContent = 'CARGANDO...';
+    bedrockLabelGroup.append(bedrockTitle, this.bedrockSourceBadgeEl);
+
+    this.bedrockRefreshBtn = document.createElement('button');
+    this.bedrockRefreshBtn.type = 'button';
+    this.bedrockRefreshBtn.className = 'rex-bedrock-refresh';
+    this.bedrockRefreshBtn.textContent = '🎲 Nueva Receta';
+    this.bedrockRefreshBtn.title = 'Generar un nuevo especial jurásico con Amazon Bedrock';
+    this.bedrockRefreshBtn.onclick = () => {
+      audioSystem.unlock();
+      audioSystem.playUiClick();
+      void this.loadBedrockRecipe(true);
+    };
+
+    bedrockHead.append(bedrockLabelGroup, this.bedrockRefreshBtn);
+
+    this.bedrockRecipeNameEl = document.createElement('div');
+    this.bedrockRecipeNameEl.className = 'rex-bedrock-name';
+    this.bedrockRecipeNameEl.textContent = '🌮 Especial Jurásico de Hoy: Cargando...';
+
+    this.bedrockTaglineEl = document.createElement('div');
+    this.bedrockTaglineEl.className = 'rex-bedrock-tagline';
+    this.bedrockTaglineEl.textContent =
+      'Conectando con Amazon Bedrock Nova Micro vía API Gateway...';
+
+    bedrockCard.append(bedrockHead, this.bedrockRecipeNameEl, this.bedrockTaglineEl);
 
     // Difficulty Strip
     const diffStrip = document.createElement('div');
@@ -1293,7 +1400,7 @@ export class HudOverlay {
       '<div><strong>Utilidades:</strong> Cámara [C] · Zoom [Rueda] · Taquería [H] · Audio [M] · Pausa [Esc]</div>';
     ctrlBox.append(ctrlTitle, ctrlLines);
 
-    card.append(title, sub, this.recipeEl, diffStrip, btns, ctrlBox);
+    card.append(title, sub, bedrockCard, diffStrip, btns, ctrlBox);
     this.menuLayer.appendChild(card);
     this.root.appendChild(this.menuLayer);
   }
@@ -1480,7 +1587,11 @@ export class HudOverlay {
     this.recipeSpicyRow = spicyBuilt.row;
     this.spicyChips = spicyBuilt.chips;
 
-    recBody.append(this.recipeClassicRow, this.recipeSpicyRow);
+    this.recipeAiFooterEl = document.createElement('div');
+    this.recipeAiFooterEl.className = 'rex-recipes-ai-footer';
+    this.recipeAiFooterEl.textContent = '✨ Bedrock: Taco Meteoro al Pastor Jurásico';
+
+    recBody.append(this.recipeClassicRow, this.recipeSpicyRow, this.recipeAiFooterEl);
     this.recipesCard.append(recHead, recBody);
 
     const bottomBar = document.createElement('div');
@@ -1921,6 +2032,30 @@ export class HudOverlay {
     this.endReasonEl.className = 'rex-end-reason';
     this.endReasonEl.style.display = 'none';
 
+    const coachBox = document.createElement('div');
+    coachBox.className = 'rex-coach-box';
+    const coachHeader = document.createElement('div');
+    coachHeader.className = 'rex-coach-header';
+    const coachTitle = document.createElement('span');
+    coachTitle.className = 'rex-coach-title';
+    coachTitle.textContent = '🤖 COACH DE EQUIPO · TEAM-BUILDING IA';
+    const coachMeta = document.createElement('div');
+    coachMeta.className = 'rex-coach-meta';
+    this.coachFocusEl = document.createElement('span');
+    this.coachFocusEl.className = 'rex-coach-skill';
+    this.coachFocusEl.textContent = '🎯 Coordinación Bajo Presión';
+    this.coachSourceEl = document.createElement('span');
+    this.coachSourceEl.className = 'rex-bedrock-pill local';
+    this.coachSourceEl.textContent = 'ANALIZANDO...';
+    coachMeta.append(this.coachFocusEl, this.coachSourceEl);
+    coachHeader.append(coachTitle, coachMeta);
+
+    this.coachTextEl = document.createElement('div');
+    this.coachTextEl.className = 'rex-coach-text';
+    this.coachTextEl.textContent =
+      'Evaluando coordinación, roles y manejo de crisis con Amazon Bedrock...';
+    coachBox.append(coachHeader, this.coachTextEl);
+
     const lbBox = document.createElement('div');
     lbBox.className = 'rex-leaderboard-box';
     const lbHeader = document.createElement('div');
@@ -2007,6 +2142,7 @@ export class HudOverlay {
       this.endRankRow,
       this.endStats,
       this.endReasonEl,
+      coachBox,
       lbBox,
       this.endFormWrap,
       actions,

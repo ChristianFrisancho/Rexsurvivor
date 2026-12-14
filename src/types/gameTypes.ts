@@ -189,6 +189,22 @@ export interface LeaderboardResponse {
   source: 'aws' | 'local';
 }
 
+export type BedrockSource = 'bedrock' | 'fallback' | 'local';
+
+export interface BedrockRecipeResponse {
+  recipeName: string;
+  tagline: string;
+  source: BedrockSource;
+  modelId?: string;
+}
+
+export interface BedrockCoachResponse {
+  feedback: string;
+  focusSkill: string;
+  source: BedrockSource;
+  modelId?: string;
+}
+
 export interface StationSnapshot {
   id: string;
   type: StationType;

@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+  fetchBedrockMatchCoach,
   fetchLeaderboard,
+  fetchPrehistoricRecipe,
   fetchPrehistoricRecipeName,
   submitScore,
 } from '../../src/services/awsService';
@@ -82,8 +84,80 @@ describe('awsService', () => {
     vi.unstubAllGlobals();
   });
 
-  it('returns a prehistoric recipe name locally when API URL is unset', async () => {
+  it('returns prehistoric recipes and team coach locally when API URL is unset', async () => {
     const name = await fetchPrehistoricRecipeName({ apiBaseUrl: '' });
     expect(name.length).toBeGreaterThan(5);
+
+    const recipe = await fetchPrehistoricRecipe({ apiBaseUrl: '' });
+    expect(recipe.source).toBe('local');
+    expect(recipe.tagline.length).toBeGreaterThan(10);
+
+    const coach = await fetchBedrockMatchCoach(
+      {
+        victory: true,
+        timeRemaining: 95.5,
+        tacosDelivered: 6,
+        mode: '2P',
+        maxComboStreak: 4,
+        laserCharge: 100,
+      },
+      { apiBaseUrl: '' },
+    );
+    expect(coach.source).toBe('local');
+    expect(coach.focusSkill.length).toBeGreaterThan(3);
+    expect(coach.feedback).toContain('x4');
+  });
+
+  it('parses remote Bedrock /recipe and /coach responses cleanly', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          recipeName: 'Taco Nova Estelar',
+          tagline: 'Salsa cósmica de chiles incandescentes.',
+          source: 'bedrock',
+          modelId: 'amazon.nova-micro-v1:0',
+        }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          focusSkill: 'Coordinación Ágil',
+          feedback: 'Excelente comunicación al priorizar pedidos calientes.',
+          source: 'bedrock',
+          modelId: 'amazon.nova-micro-v1:0',
+        }),
+      });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const recipe = await fetchPrehistoricRecipe({
+      apiBaseUrl: 'https://example.execute-api.us-east-1.amazonaws.com',
+    });
+    expect(recipe).toEqual({
+      recipeName: 'Taco Nova Estelar',
+      tagline: 'Salsa cósmica de chiles incandescentes.',
+      source: 'bedrock',
+      modelId: 'amazon.nova-micro-v1:0',
+    });
+
+    const coach = await fetchBedrockMatchCoach(
+      {
+        victory: true,
+        timeRemaining: 120,
+        tacosDelivered: 7,
+        mode: '1P',
+        laserCharge: 100,
+      },
+      { apiBaseUrl: 'https://example.execute-api.us-east-1.amazonaws.com' },
+    );
+    expect(coach).toEqual({
+      focusSkill: 'Coordinación Ágil',
+      feedback: 'Excelente comunicación al priorizar pedidos calientes.',
+      source: 'bedrock',
+      modelId: 'amazon.nova-micro-v1:0',
+    });
+
+    vi.unstubAllGlobals();
   });
 });

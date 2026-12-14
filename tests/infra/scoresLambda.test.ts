@@ -73,32 +73,133 @@ describe('scores Lambda handler', () => {
     expect(body.entries).toHaveLength(1);
   });
 
-  it('returns Bedrock recipe when enabled and falls back cleanly otherwise', async () => {
+  it('returns Bedrock recipe via Converse API when enabled and falls back cleanly otherwise', async () => {
     const fnOff = createHandler({ enableBedrock: false });
     const resOff = await fnOff({
       requestContext: { http: { method: 'GET' } },
       rawPath: '/recipe',
     });
     expect(resOff.statusCode).toBe(200);
-    expect(JSON.parse(resOff.body).source).toBe('fallback');
+    const bodyOff = JSON.parse(resOff.body);
+    expect(bodyOff.source).toBe('fallback');
+    expect(bodyOff.recipeName.length).toBeGreaterThan(5);
+    expect(bodyOff.tagline.length).toBeGreaterThan(5);
 
-    const invokeMock = vi.fn().mockResolvedValue({
-      body: Buffer.from(
-        JSON.stringify({ content: [{ text: 'Taco Magma de Triceratops' }] }),
-      ),
+    const converseMock = vi.fn().mockResolvedValue({
+      output: {
+        message: {
+          content: [
+            {
+              text: JSON.stringify({
+                recipeName: 'Taco Magma de Triceratops',
+                tagline: 'Cocido sobre lava activa con chile dorado jurásico.',
+              }),
+            },
+          ],
+        },
+      },
     });
     const fnOn = createHandler({
       enableBedrock: true,
-      bedrockClient: { invokeModel: invokeMock },
+      bedrockModelId: 'amazon.nova-micro-v1:0',
+      bedrockClient: { converse: converseMock },
     });
     const resOn = await fnOn({
       requestContext: { http: { method: 'GET' } },
       rawPath: '/recipe',
     });
     expect(resOn.statusCode).toBe(200);
+    expect(converseMock).toHaveBeenCalledTimes(1);
     expect(JSON.parse(resOn.body)).toEqual({
       recipeName: 'Taco Magma de Triceratops',
+      tagline: 'Cocido sobre lava activa con chile dorado jurásico.',
       source: 'bedrock',
+      modelId: 'amazon.nova-micro-v1:0',
+    });
+
+    const legacyInvokeMock = vi.fn().mockResolvedValue({
+      body: Buffer.from(
+        JSON.stringify({ content: [{ text: 'Taco Legacy Estelar' }] }),
+      ),
+    });
+    const fnLegacy = createHandler({
+      enableBedrock: true,
+      bedrockClient: { invokeModel: legacyInvokeMock },
+    });
+    const resLegacy = await fnLegacy({
+      requestContext: { http: { method: 'GET' } },
+      rawPath: '/recipe',
+    });
+    expect(resLegacy.statusCode).toBe(200);
+    expect(JSON.parse(resLegacy.body).recipeName).toBe('Taco Legacy Estelar');
+    expect(JSON.parse(resLegacy.body).source).toBe('bedrock');
+  });
+
+  it('validates POST /coach telemetry and returns Bedrock team-building coaching', async () => {
+    const fnOff = createHandler({ enableBedrock: false });
+    const bad = await fnOff({
+      requestContext: { http: { method: 'POST' } },
+      rawPath: '/coach',
+      body: JSON.stringify({ mode: '1P' }),
+    });
+    expect(bad.statusCode).toBe(400);
+
+    const fallbackRes = await fnOff({
+      requestContext: { http: { method: 'POST' } },
+      rawPath: '/coach',
+      body: JSON.stringify({
+        victory: true,
+        mode: '2P',
+        difficulty: 'VOLCANIC',
+        timeRemaining: 75.4,
+        tacosDelivered: 6,
+        maxComboStreak: 4,
+        laserCharge: 100,
+      }),
+    });
+    expect(fallbackRes.statusCode).toBe(200);
+    const fallbackJson = JSON.parse(fallbackRes.body);
+    expect(fallbackJson.source).toBe('fallback');
+    expect(fallbackJson.focusSkill.length).toBeGreaterThan(3);
+    expect(fallbackJson.feedback).toContain('x4');
+
+    const converseMock = vi.fn().mockResolvedValue({
+      output: {
+        message: {
+          content: [
+            {
+              text: '```json\n{"focusSkill":"Liderazgo Compartido","feedback":"Excelente relevo del sombrero entre la cocina y los portales."}\n```',
+            },
+          ],
+        },
+      },
+    });
+    const fnOn = createHandler({
+      enableBedrock: true,
+      bedrockModelId: 'amazon.nova-micro-v1:0',
+      bedrockClient: { converse: converseMock },
+    });
+    const liveRes = await fnOn({
+      requestContext: { http: { method: 'POST' } },
+      rawPath: '/coach',
+      body: JSON.stringify({
+        victory: false,
+        mode: '1P',
+        difficulty: 'EXTINCTION',
+        timeRemaining: 0,
+        tacosDelivered: 4,
+        maxComboStreak: 2,
+        worldsConquered: 1,
+        relicsCollected: 3,
+        laserCharge: 80,
+      }),
+    });
+    expect(liveRes.statusCode).toBe(200);
+    expect(JSON.parse(liveRes.body)).toEqual({
+      focusSkill: 'Liderazgo Compartido',
+      feedback: 'Excelente relevo del sombrero entre la cocina y los portales.',
+      source: 'bedrock',
+      modelId: 'amazon.nova-micro-v1:0',
     });
   });
 });

@@ -1,73 +1,154 @@
 # RexSurvivor 3D
 
-Prehistoric **3D** top-down co-op kitchen action and semi-open-world survival game built with **Three.js r187 (`0.187.0`)**, **Rapier3D WASM (`0.21.0`)**, **TypeScript**, **Zod**, and **Vite**, featuring a **NumPy + Pillow** procedural PBR texture & audio pipeline and an **AWS serverless** leaderboard stack.
+[![Live Demo](https://img.shields.io/badge/Live%20Demo-AWS%20Amplify-DD344C?style=for-the-badge&logo=awsamplify&logoColor=white)](https://rexsurvivor.amplify.app/)
+[![Amazon Bedrock](https://img.shields.io/badge/GenAI-Amazon%20Bedrock%20Nova%20Micro-01A88D?style=for-the-badge&logo=amazonaws&logoColor=white)](#3-aws-serverless--generative-ai-architecture)
+[![3D Engine](https://img.shields.io/badge/Engine-Three.js%20r187%20%2B%20Rapier3D%20WASM-0F172A?style=for-the-badge&logo=threedotjs&logoColor=white)](#2-innovation--engineering-efficiency-metrics)
+[![Tests](https://img.shields.io/badge/Vitest-30%20Suites%20%7C%20119%20Passing-16A34A?style=for-the-badge&logo=vitest&logoColor=white)](#4-quickstart--verification)
 
-## Quickstart (Local)
+**RexSurvivor 3D** is an open-source **3D cooperative crisis-management, team-building, and logic-puzzle web platform** disguised as a fast-paced prehistoric survival game. Powered by **Three.js r187**, **Rapier3D WASM**, procedural **Python (`NumPy + Pillow`)** PBR/audio synthesis, and a **5-service AWS Serverless + Amazon Bedrock** backend, it runs instantly at 60 FPS in any desktop browser with zero downloads and near-zero cloud operating cost.
+
+> **Play Live on AWS Amplify:** https://rexsurvivor.amplify.app/
+
+---
+
+## 1. Technological Impact & Real-World Value
+
+Rather than treating multiplayer cooking and survival mechanics purely as entertainment, RexSurvivor 3D solves two concrete challenges across **corporate/academic training** and **low-budget 3D game engineering**:
+
+### A. Gamified Education, Team-Building & Soft-Skills Training
+- **Communication Under Countdown Pressure:** Players must constantly synchronize finite resources (meat, chilies, thermal cooling via the *Cubo Glacial S3*), fire containment, and aerial threats before a live countdown expires.
+- **Dynamic Role Delegation (Human + AI or 2P Co-op):** In `1P` mode, transferring the Chef Hat forces real-time context switching between tactical kitchen assembly and autonomous **Dinobot** pathfinding; in `2P` co-op (keyboard + dual USB/Bluetooth gamepads), partners naturally split harvesting, chopping, cooking, and hazard defense.
+- **Spatial & Logical Problem-Solving:** Three Dimensional Puzzle Realms (**Magma**, **Crystal**, and **Sun Temple**) train multi-step cause-and-effect reasoning using physics-driven pressure plates, movable magma orbs, ice mirrors, and synchronized beams.
+- **Actionable Post-Match AI Coaching (`POST /coach`):** Every completed session sends match telemetry (`mode`, `difficulty`, `timeRemaining`, `tacosDelivered`, `maxComboStreak`, `worldsConquered`, `relicsCollected`) to **Amazon Bedrock** (`amazon.nova-micro-v1:0`), returning a tailored debrief highlighting soft skills such as role division, crisis communication, and prioritization.
+
+### B. Near-Zero-Cost Open-Source 3D Web Template
+- **Zero External Art/Audio Licensing Costs:** A reproducible Python pipeline ([`scripts/generate_assets.py`](./scripts/generate_assets.py)) synthesizes 512px PBR textures and Web Audio / WAV assets locally—eliminating expensive asset packs while keeping builds deterministic.
+- **Pay-Per-Request Serverless Elasticity:** Hosted on **AWS Amplify + CloudFront** with **API Gateway HTTP API**, **AWS Lambda**, **DynamoDB (`PAY_PER_REQUEST`)**, and **Amazon Bedrock**, keeping idle cost at **\$0.00/day**.
+
+### Player & Team-Building Journey
+
+```mermaid
+flowchart LR
+  Start(["Play in Browser<br/>(Zero Install)"]) --> Recipe["Amazon Bedrock<br/>Generates Today's Recipe"]
+  Recipe --> Mode{"Select Mode"}
+  Mode -->|"1P + Dinobot"| CoOpAI["Role Handoff via Chef Hat<br/>Human & AI Pathfinding"]
+  Mode -->|"2P Local"| CoOp2P["Split-Role Co-op<br/>Crisis Communication"]
+  Mode -->|"Mundo Abierto"| OpenWorld["Auto-Saved 3D Realms<br/>Spatial Logic Puzzles"]
+  Mode -->|"Mundo Musical"| MusicWorld["Real 2-Octave Piano<br/>& Meteor Rhythm Concert"]
+  CoOpAI & CoOp2P --> EndMatch["Match Outcome<br/>Rank S/A/B/C + Medals"]
+  EndMatch --> Coach["Amazon Bedrock POST /coach<br/>Soft-Skills Debrief"]
+  EndMatch --> Board["Amazon DynamoDB<br/>Global Top 5 Leaderboard"]
+```
+
+---
+
+## 2. Innovation & Engineering Efficiency Metrics
+
+All metrics below are verified from [`npm test`](./package.json) and production build output in `dist/`:
+
+| Engineering Pillar | Technology / Implementation | Verified Metric / Benefit |
+| --- | --- | --- |
+| **Procedural PBR Pipeline** | Python `NumPy` + `Pillow` ([`scripts/generate_assets.py`](./scripts/generate_assets.py)) | **44** seamless 512px PBR textures (`albedo`, `normal`, `roughness`) in `public/textures/` |
+| **Audio Synthesis Engine** | Procedural Web Audio + embedded WAV ([`AudioSystem.ts`](./src/systems/AudioSystem.ts)) | **20** procedural WAV SFX + **2** adaptive soundtrack stems in `public/audio/` |
+| **Real-Time 3D & Physics** | Three.js r187 WebGL + UnrealBloom + **Rapier3D WASM** | Rigid-body physics, character controllers, capsule colliders & organic dino gaits at **60 FPS** |
+| **Runtime Optimization** | Pooled HTML HUD nodes ([`HudOverlay.ts`](./src/ui/HudOverlay.ts)), zero-GC loops | Only `1.95 kB` HTML + `451.09 kB` gzip app JS + `146.61 kB` gzip Three.js (`1,644.49 kB` gzip Rapier WASM) |
+| **Strict Schema & Quality** | TypeScript strict mode (`tsc --noEmit`), **Zod v4**, Vitest | **0** type errors · **30** test suites · **119** automated passing unit & physics tests |
+
+### Game Modes & Controls
+- **Difficulty Presets:** `Normal` (`4:00`), `Volcánico` (`3:15` faster hazards), and `Extinción` (`2:30` intense survival).
+- **1 Jugador (Misión Sombrero + Dinobot):** Transfer the Chef Hat (`Q` / `Shift` / Gamepad `Y`/`LB`/`RB`) with a choreographed head-flick → foot-catch → head-kick animation while Dinobot harvests and defends.
+- **2 Jugadores Local:** Split co-op on keyboard (`WASD + E + Q/F` vs. `Arrows + Enter + Shift`) or dual USB/Bluetooth gamepads.
+- **Mundo Abierto (Exploración Libre):** Timerless open valley with automatic `localStorage` persistence for Golden Relics, breakable boulders, and 3 Dimensional Puzzle Realms.
+- **Mundo de la Música (Chill Mode & Meteor Rhythm Concert):** Interactive 25-key 2-octave playable 3D stage with dancing dinosaurs, copyright-free guided songs (including original 168 BPM *Música Épica*), and a lane-laser **Meteor Rhythm Concert**.
+- **Utilities:** Return Home (`H` or click Radar Mini-Map), Cycle 3D Camera (`C`), Zoom (Mouse Wheel), Audio Mute (`M`), Pause (`Esc` / `P`).
+
+---
+
+## 3. AWS Serverless + Generative AI Architecture
+
+![RexSurvivor AWS Serverless & Bedrock Architecture](./docs/assets/aws-architecture.svg)
+
+### Architecture Data Flow (Steps 1–8)
+1. **Browser Ingress (`1`):** Players open `https://rexsurvivor.amplify.app/` via **Amazon CloudFront** Edge HTTPS with zero client installation.
+2. **Static SPA Delivery (`2`):** CloudFront serves the **AWS Amplify Hosting** production build (`dist/` generated from [`amplify.yml`](./amplify.yml)) with `VITE_AWS_API_URL` injected at build time.
+3. **REST & GenAI API (`3`):** Game client calls **Amazon API Gateway (HTTP API)** with CORS enabled over HTTPS (`GET /recipe`, `POST /coach`, `POST /scores`, `GET /leaderboard`).
+4. **Serverless Compute (`4`):** Requests route to **AWS Lambda (`ScoresFunction`, Node.js 22)** inside [`infra/aws/lambdas/scores/index.mjs`](./infra/aws/lambdas/scores/index.mjs) for schema bounds validation and routing.
+5. **Amazon Bedrock Converse API (`5`):** Lambda invokes **Amazon Bedrock (`amazon.nova-micro-v1:0`)** via `ConverseCommand` to generate live Spanish prehistoric recipes (`GET /recipe`) and personalized team-building coaching debriefs (`POST /coach`).
+6. **Global Leaderboard Storage (`6`):** Verified team scores persist in **Amazon DynamoDB** (`RexSurvivorScores` table, `PAY_PER_REQUEST`, descending queries via `LeaderboardIndex` GSI).
+7. **Continuous Delivery (`7`):** Pushes to `main` on **GitHub** automatically trigger AWS Amplify rebuilds and deployments.
+8. **Infrastructure as Code & Telemetry (`8`):** **AWS SAM / CloudFormation** ([`infra/aws/template.yaml`](./infra/aws/template.yaml)) provisions least-privilege IAM roles while **Amazon CloudWatch** captures execution logs and Bedrock error diagnostics.
+
+### Runtime Request Sequence
+
+```mermaid
+flowchart LR
+  Client["Web Client<br/>(Amplify / CloudFront)"] -->|"HTTPS REST"| APIGW["Amazon API Gateway<br/>(HTTP API)"]
+  APIGW -->|"Invoke"| Lambda["AWS Lambda (Node.js 22)<br/>ScoresFunction"]
+  Lambda -->|"Converse API<br/>amazon.nova-micro-v1:0"| Bedrock["Amazon Bedrock<br/>/recipe & /coach"]
+  Lambda -->|"Query / PutItem<br/>LeaderboardIndex GSI"| DDB["Amazon DynamoDB<br/>RexSurvivorScores"]
+```
+
+### AWS Services & Estimated Hackathon Cost
+
+| Component | AWS Service | Responsibility | Est. Daily Cost (Hackathon Scale) |
+| --- | --- | --- | --- |
+| **Web Hosting & Edge CDN** | **AWS Amplify + CloudFront** | Builds Vite `dist/` from GitHub (`amplify.yml`) and serves HTTPS | **\$0.00/day** *(Free Tier: 1,000 build min + 15 GB served)* |
+| **REST API** | **Amazon API Gateway (HTTP API)** | CORS endpoints: `GET /recipe`, `POST /coach`, `POST /scores`, `GET /leaderboard` | **\$0.00/day** *(~\$1.00 per million requests)* |
+| **Serverless Compute** | **AWS Lambda (Node.js 22)** | Payload validation, DynamoDB access, Bedrock Converse client | **\$0.00/day** *(Free Tier: 1M requests/mo)* |
+| **Database** | **Amazon DynamoDB** | `RexSurvivorScores` (`PAY_PER_REQUEST` + `LeaderboardIndex` GSI) | **\$0.00/day** *(Always Free: 25 GB + 25 WCU/RCU eq.)* |
+| **Generative AI** | **Amazon Bedrock (`amazon.nova-micro-v1:0`)** | Live taco recipe ideation & post-match team-building coaching | **< \$0.01/day** *(\$0.035 / 1M input · \$0.14 / 1M output tokens)* |
+
+### Live Hackathon Demo Guide (Showcasing Bedrock & DynamoDB)
+1. **Menu Live GenAI Showcase:** Open `https://rexsurvivor.amplify.app/`. The **Amazon Bedrock AI** card automatically calls `GET /recipe`, displaying `⚡ EN VIVO`, the generated recipe name, and a tagline. Click **`🎲 Nueva Receta`** live in front of judges to generate fresh prehistoric specials on demand.
+2. **In-Game Persistence:** Start any mission; the active Bedrock special appears at the bottom of the top-left `📖 RECETAS LÁSER` card.
+3. **Post-Match AI Team Coach + Global Leaderboard:** Finish a match to see **`🤖 COACH DE EQUIPO · TEAM-BUILDING IA`** call `POST /coach` with your real telemetry, then submit a 3–10 character team name (`POST /scores`) and verify it ranks live inside the **Amazon DynamoDB Top 5** (`☁️ AWS LIVE`).
+
+---
+
+## 4. Quickstart & Verification
+
+### Run Locally
 
 ```bash
 npm install
 npm run generate-assets   # Optional: regenerates public/textures/ and src/generated/audioData.ts
-npm run dev
+npm run dev               # Starts Vite dev server at http://localhost:5173
 ```
 
-Open `http://localhost:5173` in your browser.
+*(Leaving `VITE_AWS_API_URL` empty in `.env` keeps everything playable offline via seeded `localStorage` and telemetry-aware local coaching.)*
 
 ### Verification Commands
 
 ```bash
-npm run typecheck   # Strict TypeScript verification (tsc --noEmit)
-npm test            # Vitest unit & physics test suite (domain, AWS, Lambda, Rapier3D)
-npm run build       # Production bundle into dist/
+npm run typecheck   # Strict TypeScript check (tsc --noEmit)
+npm test            # Vitest suite (30 suites, 119 unit, AWS/Lambda, & Rapier3D physics tests)
+npm run build       # Production Vite bundle in dist/
 ```
 
-## Game Modes & Controls
+### Deploy Backend to AWS (SAM)
 
-- **Difficulty Presets:** `Normal` (`4:00`), `Volcánico` (`3:15` faster hazards), and `Extinción` (`2:30` intense survival).
-- **1 Jugador (Misión Sombrero + Dinobot):** Defend against fires and pterodactyls, cook classic/spicy tacos (with timed **Special Orders** and **Combo Streaks**), explore portals/relics, and charge the Giant Laser to 100%.
-- **Mundo Abierto (Exploración Libre):** Timerless open-world valley with **automatic `localStorage` saving** for Golden Relics, broken boulders, and conquered Dimensional Realms.
-- **2 Jugadores Local:** Split co-op on keyboard or mixed keyboard + 2 standard USB/Bluetooth **Gamepads**.
-- **1P / Mundo Abierto Controls:**
-  - Move: `WASD` / `Arrows` / Left Analog Stick or D-Pad
-  - Interact / Chop / Harvest / Extinguish / Portal / Puzzle Switch: `E` / `Space` / Gamepad `A` or `X`
-  - Pass Chef Hat (head flick → foot catch → kick onto head; control transfers on landing): `Q` / `Shift` / Gamepad `Y`, `LB`, or `RB`
-  - Hold interact at the chopping board for quick chili slices or heavier two-handed meat strokes. Class bonuses still determine preparation time.
-  - Pickups arc into the dinosaur's arms, with heavier items lifting more slowly. Nearby palm leaves and chili bushes sway as either dinosaur passes.
-  - Class Ability (`Dash` / `Embestida` / `Cono de Fuego`): `F` / Gamepad `B` or `RT`
-- **2P Local Controls:**
-  - Player 1 (`J1`): Move `WASD` · Interact `E` · Ability `Q` or `F` *(or Gamepad 1)*
-  - Player 2 (`J2`): Move `Arrows` · Interact `Enter` · Ability `Shift` *(or Gamepad 2)*
-- **Utilities, Camera & Audio:**
-  - Pause Menu (SFX/Music volume sliders, Bloom toggle, Restart, Reset Save, Menu): `Esc` / `P` / Gamepad `Start` / HUD `⏸` button
-  - Quick Return to Taquería: `H` or click the **Radar Mini-Map**
-  - Cycle 3D Camera Preset (`Aventura` / `Cerca` / `Táctica`): `C` / Gamepad `Select` / HUD button
-  - Zoom In / Out: Mouse Wheel
-  - Audio Mute Toggle: `M` or HUD `🔊` button
+```bash
+cd infra/aws
+sam build
+sam deploy --parameter-overrides EnableBedrock=true BedrockModelId=amazon.nova-micro-v1:0
+```
+
+See [the AWS Deployment Guide](./docs/reference/aws-deployment-guide.md) and [`infra/aws/README.md`](./infra/aws/README.md) for initial `--guided` setup and `Invoke-RestMethod` / `curl` smoke tests.
+
+---
 
 ## Project Structure
 
 - [`GDD.md`](./GDD.md) — Complete 3D Game Design Document (world quadrants, recipes, Dinobot AI, hazards, cutscenes).
-- [`TASKS.md`](./TASKS.md) — Phase-by-phase implementation checklist (Phases 0–8).
+- [`TASKS.md`](./TASKS.md) — Phase-by-phase engineering checklist.
 - [`AGENTS.md`](./AGENTS.md) — Repository engineering standards and conventions.
-- [`amplify.yml`](./amplify.yml) — AWS Amplify build pipeline (`dist/`).
-- [`scripts/generate_assets.py`](./scripts/generate_assets.py) — NumPy (`2.5.5`) + Pillow (`13.0.0`) generator for `44` seamless 512px PBR textures (`public/textures/`) and `20` embedded 16-bit WAV audio effects (`src/generated/audioData.ts`).
-- [`src/`](./src/) — Game source code:
-  - [`src/engine3d/`](./src/engine3d/) — Three.js r187 `AssetRegistry`, `MeshFactory`, `DinoRigBuilder`, `DinoAnimator3D`, `FoodMeshBuilder`, `SkyDomeBuilder` (with dynamic meteor storm shader), `ParticlePool`, `WorldBuilder`, hardware `UnrealBloomPass` composer, and Rapier3D `PhysicsWorld`.
-  - [`src/game3d/`](./src/game3d/) — `GameApp3D`, `DinoController3D`, `GamepadInput`, `KitchenManager3D`, `ExteriorManager3D`, `HazardsManager3D`, and `RealmManager3D`.
-  - [`src/domain/`](./src/domain/) — Framework-agnostic recipes, Dinobot brain, pressure puzzle logic, dimensional realm puzzle logic (`realmPuzzleLogic`), gameplay modifiers (`gameplayModifiers`: difficulties, combos, special orders, ranks/medals, compass), world coordinates, and Zod schemas.
-  - [`src/ui/`](./src/ui/) — Pooled HTML HUD overlays, Special Order & Combo pill, Exploration Compass, Pause/Audio modal, Radar Mini-Map & Realm Objective cards, SVG hat cooldown ring, 3D menu showcase, off-screen alerts, and Victory/Defeat Rank & Medal leaderboard modal.
-  - [`src/services/`](./src/services/) & [`src/systems/`](./src/systems/) — AWS API client, Zod Open World save persistence (`openWorldSave`), and procedural WAV + adaptive Web Audio soundtrack system (`AudioSystem`).
-- [`tests/`](./tests/) — Automated Vitest suites (`11` files, `34` tests mirroring `src/` and `infra/`).
-- [`infra/aws/`](./infra/aws/README.md) — AWS SAM infrastructure (`template.yaml` + Node.js 22 Lambda).
-- [`docs/README.md`](./docs/README.md) — Architecture decisions and reference guides.
-
-## AWS Hackathon Deployment Architecture
-
-| Component | AWS Service | Role in RexSurvivor 3D |
-| --- | --- | --- |
-| Web Hosting | **AWS Amplify** | Connects GitHub repo, runs [`amplify.yml`](./amplify.yml), serves `dist/` via HTTPS. |
-| REST API | **Amazon API Gateway** | Exposes CORS-enabled `POST /scores`, `GET /leaderboard`, and `GET /recipe`. |
-| Serverless Compute | **AWS Lambda (Node.js 22)** | Validates team scores and reads/writes DynamoDB ([`index.mjs`](./infra/aws/lambdas/scores/index.mjs)). |
-| Database | **Amazon DynamoDB** | `RexSurvivorScores` table (`id`, `timeRemaining`, `LeaderboardIndex` GSI). |
-| Bonus AI (Optional) | **Amazon Bedrock** | Generates creative Spanish prehistoric taco names via `GET /recipe`. |
-
-See [the AWS Deployment Guide](./docs/reference/aws-deployment-guide.md) and [`infra/aws/README.md`](./infra/aws/README.md) for deployment commands (`sam build && sam deploy --guided`) and environment setup (`VITE_AWS_API_URL`).
+- [`amplify.yml`](./amplify.yml) — AWS Amplify Hosting CI/CD specification (`dist/`).
+- [`scripts/generate_assets.py`](./scripts/generate_assets.py) — NumPy + Pillow procedural generator for `44` PBR textures and `20` embedded WAV effects.
+- [`src/engine3d/`](./src/engine3d/) — Three.js r187 rendering, skeletal dino rigs (`DinoRigBuilder`), locomotion & dance animators, procedural 3D food (`FoodMeshBuilder`), realm terrain (`realmTerrain`), concert stage & crowd (`MusicWorld3D`, `RhythmCrowd3D`), particle pools, and Rapier3D physics (`PhysicsWorld`).
+- [`src/game3d/`](./src/game3d/) — `GameApp3D`, `DinoController3D`, `DinobotNavigator`, `GamepadInput`, `KitchenManager3D`, `ExteriorManager3D`, `HazardsManager3D`, and `RealmManager3D`.
+- [`src/domain/`](./src/domain/) — Framework-agnostic recipes, Dinobot brain, puzzle & realm logic, concert rhythm & guided songs (`meteorRhythm`, `musicSongs`), gameplay modifiers, world coordinates, and Zod schemas.
+- [`src/ui/`](./src/ui/) — Pooled HTML HUD overlays, Amazon Bedrock menu & post-match Team Coach cards, Radar Mini-Map, SVG hat cooldown ring, and Meteor Rhythm stage (`RhythmStage`).
+- [`src/services/`](./src/services/) & [`src/systems/`](./src/systems/) — Typed AWS HTTP client (`awsService.ts`), Open World save persistence (`openWorldSave.ts`), and adaptive WAV/Web Audio engine (`AudioSystem.ts`).
+- [`tests/`](./tests/) — Automated Vitest suite (`30` files, `119` tests mirroring `src/` and `infra/`).
+- [`infra/aws/`](./infra/aws/README.md) — AWS SAM `template.yaml` and Node.js 22 Lambda (`lambdas/scores/index.mjs`).
+- [`docs/README.md`](./docs/README.md) — Architecture Decision Records ([ADR 001](./docs/decisions/2026-12-12-architecture-and-aws-readiness.md), [ADR 002](./docs/decisions/2026-12-12-3d-engine-physics-and-asset-pipeline.md), [ADR 003](./docs/decisions/2026-12-14-amazon-bedrock-converse-and-architecture.md)), vector diagram, and AWS deployment reference.

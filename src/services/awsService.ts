@@ -3,10 +3,14 @@ import {
   validateScoreSubmission,
 } from '../domain/leaderboardValidation';
 import {
+  CoachApiResponseSchema,
   LeaderboardApiResponseSchema,
   RecipeApiResponseSchema,
 } from '../domain/schemas';
 import type {
+  BedrockCoachResponse,
+  BedrockRecipeResponse,
+  GameEndPayload,
   LeaderboardResponse,
   ScoreEntry,
   ScoreSubmission,
@@ -57,11 +61,23 @@ const SEED_ENTRIES: ScoreEntry[] = [
   },
 ];
 
-const FALLBACK_RECIPES = [
-  'Taco Meteoro al Pastor Jurásico',
-  'Taco Volcánico de Chile Dorado',
-  'Taco Extinción Súper Picante',
-  'Taco Triásico de Carnitas Flameadas',
+const FALLBACK_RECIPES: ReadonlyArray<{ recipeName: string; tagline: string }> = [
+  {
+    recipeName: 'Taco Meteoro al Pastor Jurásico',
+    tagline: 'Ahumado en cráter activo con piña fosilizada y salsa brava.',
+  },
+  {
+    recipeName: 'Taco Volcánico de Chile Dorado',
+    tagline: 'Doble chile picado y carne sellada al instante por Pyroraptor.',
+  },
+  {
+    recipeName: 'Taco Extinción Súper Picante',
+    tagline: 'Recarga térmica extrema para enfriar con el Cubo Glacial S3.',
+  },
+  {
+    recipeName: 'Taco Triásico de Carnitas Flameadas',
+    tagline: 'Cocción exprés entre pterodáctilos y placas de presión.',
+  },
 ];
 
 function getApiBaseUrl(overrideUrl?: string): string {
@@ -110,7 +126,7 @@ function writeLocalEntries(entries: ScoreEntry[], storage?: Storage): void {
 async function fetchWithTimeout(
   url: string,
   init?: RequestInit,
-  timeoutMs = 5000,
+  timeoutMs = 8000,
 ): Promise<Response> {
   const controller = new AbortController();
   const id = setTimeout(() => controller.abort(), timeoutMs);
@@ -197,18 +213,25 @@ export async function submitScore(
   };
 }
 
-export async function fetchPrehistoricRecipeName(
+export async function fetchPrehistoricRecipe(
   options?: AwsServiceOptions,
-): Promise<string> {
+): Promise<BedrockRecipeResponse> {
   const apiUrl = getApiBaseUrl(options?.apiBaseUrl);
   if (apiUrl) {
     try {
-      const res = await fetchWithTimeout(`${apiUrl}/recipe`, undefined, 3000);
+      const res = await fetchWithTimeout(`${apiUrl}/recipe`, undefined, 8000);
       if (res.ok) {
         const json = await res.json();
         const parsed = RecipeApiResponseSchema.safeParse(json);
         if (parsed.success) {
-          return parsed.data.recipeName;
+          return {
+            recipeName: parsed.data.recipeName,
+            tagline:
+              parsed.data.tagline ??
+              'Especial prehistórico servido desde AWS API Gateway + Lambda.',
+            source: parsed.data.source ?? 'bedrock',
+            modelId: parsed.data.modelId,
+          };
         }
       }
     } catch {
@@ -217,5 +240,87 @@ export async function fetchPrehistoricRecipeName(
   }
 
   const idx = Math.floor(Math.random() * FALLBACK_RECIPES.length);
-  return FALLBACK_RECIPES[idx];
+  const picked = FALLBACK_RECIPES[idx];
+  return {
+    recipeName: picked.recipeName,
+    tagline: picked.tagline,
+    source: 'local',
+  };
+}
+
+export async function fetchPrehistoricRecipeName(
+  options?: AwsServiceOptions,
+): Promise<string> {
+  const recipe = await fetchPrehistoricRecipe(options);
+  return recipe.recipeName;
+}
+
+function buildLocalTeamCoach(payload: GameEndPayload): BedrockCoachResponse {
+  if (payload.victory) {
+    const streak = payload.maxComboStreak ?? 0;
+    if (streak >= 3) {
+      return {
+        focusSkill: 'Sincronización Bajo Presión',
+        feedback: `Gran trabajo en equipo (${payload.mode}): sostener una racha x${streak} y entregar ${payload.tacosDelivered} tacos demuestra comunicación fluida y roles claros frente al reloj.`,
+        source: 'local',
+      };
+    }
+    return {
+      focusSkill: 'División de Roles',
+      feedback: `Victoria sólida con ${payload.timeRemaining.toFixed(1)}s restantes y ${payload.tacosDelivered} tacos entregados. Sigan delegando la cosecha al Dinobot o compañero mientras otro arma pedidos especiales.`,
+      source: 'local',
+    };
+  }
+
+  return {
+    focusSkill: 'Gestión de Crisis',
+    feedback: `El láser llegó al ${Math.round(payload.laserCharge)}% con ${payload.tacosDelivered} tacos entregados. Prioricen apagar incendios y pasar el sombrero en los últimos 45s para sostener la producción.`,
+    source: 'local',
+  };
+}
+
+export async function fetchBedrockMatchCoach(
+  payload: GameEndPayload,
+  options?: AwsServiceOptions,
+): Promise<BedrockCoachResponse> {
+  const apiUrl = getApiBaseUrl(options?.apiBaseUrl);
+  if (apiUrl) {
+    try {
+      const res = await fetchWithTimeout(
+        `${apiUrl}/coach`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            victory: payload.victory,
+            mode: payload.mode,
+            difficulty: payload.difficulty ?? 'NORMAL',
+            timeRemaining: payload.timeRemaining,
+            tacosDelivered: payload.tacosDelivered,
+            maxComboStreak: payload.maxComboStreak ?? 0,
+            worldsConquered: payload.worldsConquered ?? 0,
+            relicsCollected: payload.relicsCollected ?? 0,
+            laserCharge: payload.laserCharge,
+          }),
+        },
+        9000,
+      );
+      if (res.ok) {
+        const json = await res.json();
+        const parsed = CoachApiResponseSchema.safeParse(json);
+        if (parsed.success) {
+          return {
+            feedback: parsed.data.feedback,
+            focusSkill: parsed.data.focusSkill ?? 'Coordinación en Equipo',
+            source: parsed.data.source ?? 'bedrock',
+            modelId: parsed.data.modelId,
+          };
+        }
+      }
+    } catch {
+      // Fall back to local telemetry-aware coaching
+    }
+  }
+
+  return buildLocalTeamCoach(payload);
 }

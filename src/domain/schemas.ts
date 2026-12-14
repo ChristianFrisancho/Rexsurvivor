@@ -43,4 +43,14 @@ export const LeaderboardApiResponseSchema = z.object({
 
 export const RecipeApiResponseSchema = z.object({
   recipeName: z.string().trim().min(1),
+  tagline: z.string().trim().optional(),
+  source: z.enum(['bedrock', 'fallback']).optional(),
+  modelId: z.string().trim().optional(),
+});
+
+export const CoachApiResponseSchema = z.object({
+  feedback: z.string().trim().min(1),
+  focusSkill: z.string().trim().optional(),
+  source: z.enum(['bedrock', 'fallback']).optional(),
+  modelId: z.string().trim().optional(),
 });
