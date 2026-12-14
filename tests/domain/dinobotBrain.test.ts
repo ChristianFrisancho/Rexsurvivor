@@ -67,4 +67,43 @@ describe('dinobotBrain', () => {
 
     expect(decision.state).toBe('HOLDING_PLATE');
   });
+
+  it('keeps a useful node despite a nearer node or a small stock change', () => {
+    const input = {
+      pos: { x: 950, y: 750 },
+      carriedItem: null,
+      meatStock: 3,
+      meatMax: 8,
+      chiliStock: 2,
+      chiliMax: 6,
+      holdingPlate: false,
+      targetNodeId: 'meat_far',
+      readyNodes: [
+        { id: 'meat_near', kind: 'MEAT', x: 900, y: 750 },
+        { id: 'meat_far', kind: 'MEAT', x: 825, y: 750 },
+        { id: 'chili', kind: 'CHILI', x: 910, y: 750 },
+      ] as const,
+    };
+    const readyNodes = [...input.readyNodes];
+    expect(decideDinobotAction({ ...input, readyNodes }).targetNodeId).toBe('meat_far');
+    expect(decideDinobotAction({ ...input, readyNodes, chiliStock: 0 }).targetNodeId).toBe('chili');
+    expect(decideDinobotAction({ ...input, readyNodes: [readyNodes[0]] }).targetNodeId)
+      .toBe('meat_near');
+    expect(decideDinobotAction({ ...input, readyNodes, meatStock: 8 }).targetNodeId).toBe('chili');
+  });
+
+  it('retains a carried ingredient for later when its crate fills', () => {
+    const input = {
+      pos: { x: 950, y: 750 },
+      carriedItem: { type: 'MEAT', state: 'RAW' } as const,
+      meatStock: 8,
+      meatMax: 8,
+      chiliStock: 0,
+      chiliMax: 6,
+      holdingPlate: false,
+      readyNodes: [],
+    };
+    expect(decideDinobotAction(input).state).toBe('IDLE');
+    expect(decideDinobotAction({ ...input, meatStock: 7 }).state).toBe('RETURNING_TO_CRATE');
+  });
 });

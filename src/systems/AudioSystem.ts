@@ -6,6 +6,7 @@ import {
   recordDinoVocalization,
   type DinoVocalSpecies,
 } from '../domain/atmosphereAndAudioLogic';
+import { MUSIC_GROOVES, type MusicGroove } from '../domain/musicGrooves';
 import {
   midiToFrequency,
   type InstrumentId,
@@ -133,6 +134,7 @@ class HybridAudioSystem {
   private preloadStarted = false;
   private vocalCooldowns = createVocalCooldownTracker();
   private noiseBuffer: AudioBuffer | null = null;
+  private lastRhythmGaspAt = -Infinity;
   private extinctionAlarmTimerId: number | null = null;
   private extinctionActiveNodes: { stop: (when?: number) => void }[] = [];
 
@@ -735,7 +737,7 @@ class HybridAudioSystem {
     osc3.stop(now + 1.38);
   }
 
-  playChillBeatStep(step: number): void {
+  playChillBeatStep(step: number, groove: MusicGroove = MUSIC_GROOVES[0]): void {
     if (this.muted) return;
     this.unlock();
     const ctx = this.ctx;
@@ -745,14 +747,14 @@ class HybridAudioSystem {
     const bus = this.sfxGain ?? ctx.destination;
     const s = ((step % 8) + 8) % 8;
 
-    // Kick on beats 0 and 4 (plus subtle syncopation on 5)
-    if (s === 0 || s === 4 || s === 5) {
+    const accent = groove.accents.includes(s);
+    if (groove.kicks.includes(s)) {
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
       osc.type = 'sine';
       osc.frequency.setValueAtTime(118, now);
       osc.frequency.exponentialRampToValueAtTime(44, now + 0.14);
-      gain.gain.setValueAtTime(s === 5 ? 0.14 : 0.24, now);
+      gain.gain.setValueAtTime(accent ? 0.24 : 0.14, now);
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
       osc.connect(gain);
       gain.connect(bus);
@@ -760,8 +762,7 @@ class HybridAudioSystem {
       osc.stop(now + 0.2);
     }
 
-    // Soft lo-fi rim/snare on 2 and 6
-    if (s === 2 || s === 6) {
+    if (groove.snares.includes(s)) {
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
       osc.type = 'triangle';
@@ -783,7 +784,7 @@ class HybridAudioSystem {
     hp.type = 'highpass';
     hp.frequency.setValueAtTime(6200, now);
     const hg = ctx.createGain();
-    hg.gain.setValueAtTime(s % 2 === 0 ? 0.045 : 0.028, now);
+    hg.gain.setValueAtTime(accent ? 0.055 : s % 2 === 0 ? 0.04 : 0.028, now);
     hg.gain.exponentialRampToValueAtTime(0.001, now + 0.045);
     hatSrc.connect(hp);
     hp.connect(hg);
@@ -794,6 +795,52 @@ class HybridAudioSystem {
 
   playDash(): void {
     this.playBufferOrFallback('dash', (c) => this.synthSweep(c, 420, 920, 0.14, 0.12));
+  }
+
+  playRhythmCrowd(cheering: boolean): void {
+    if (this.muted || this.sfxVolume <= 0.005) return;
+    this.unlock();
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const bus = this.sfxGain ?? ctx.destination;
+    const now = ctx.currentTime;
+    if (!cheering && now - this.lastRhythmGaspAt < 0.24) return;
+    if (!cheering) this.lastRhythmGaspAt = now;
+    const duration = cheering ? 0.74 : 0.28;
+    const noise = ctx.createBufferSource();
+    noise.buffer = this.getOrCreateNoiseBuffer(ctx);
+    noise.loop = true;
+    const band = ctx.createBiquadFilter();
+    band.type = 'bandpass';
+    band.frequency.setValueAtTime(cheering ? 1350 : 2300, now);
+    band.frequency.exponentialRampToValueAtTime(cheering ? 2500 : 870, now + duration);
+    const breath = ctx.createGain();
+    breath.gain.setValueAtTime(0.001, now);
+    breath.gain.exponentialRampToValueAtTime(cheering ? 0.20 : 0.28, now + (cheering ? 0.15 : 0.045));
+    breath.gain.exponentialRampToValueAtTime(0.001, now + duration);
+    noise.connect(band);
+    band.connect(breath);
+    breath.connect(bus);
+    noise.start(now);
+    noise.stop(now + duration);
+    if (!cheering) return;
+
+    for (const [delay, pitch] of [[0.03, 310], [0.115, 420], [0.19, 510]]) {
+      const start = now + delay;
+      const voice = ctx.createOscillator();
+      const gain = ctx.createGain();
+      voice.type = 'triangle';
+      voice.frequency.setValueAtTime(pitch, start);
+      voice.frequency.exponentialRampToValueAtTime(pitch * 1.55, start + 0.13);
+      voice.frequency.exponentialRampToValueAtTime(pitch * 0.92, start + 0.32);
+      gain.gain.setValueAtTime(0.001, start);
+      gain.gain.exponentialRampToValueAtTime(0.038, start + 0.11);
+      gain.gain.exponentialRampToValueAtTime(0.001, start + 0.32);
+      voice.connect(gain);
+      gain.connect(bus);
+      voice.start(start);
+      voice.stop(start + 0.32);
+    }
   }
 
   playCharge(): void {

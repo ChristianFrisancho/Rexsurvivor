@@ -1,10 +1,15 @@
 import * as THREE from 'three';
 import { softBox } from './organicGeometry';
-import { buildChromaticKeyboard, type PianoKeySpec } from '../domain/musicStudioLogic';
+import { buildChromaticKeyboard, type InstrumentId, type PianoKeySpec } from '../domain/musicStudioLogic';
 import type { ParticlePool } from './ParticlePool';
 import type { PhysicsWorld } from './PhysicsWorld';
+import { INSTRUMENT_ACCENTS } from './stageInstruments';
+import { DuoInstruments3D } from './DuoInstruments3D';
+import { RhythmCrowd3D } from './RhythmCrowd3D';
 
 export const MUSIC_WORLD_CENTER = { x: 640, z: 0 } as const;
+export const RHYTHM_STAGE_CENTER = { x: MUSIC_WORLD_CENTER.x + 0.8, z: -5.25 } as const;
+const DEFAULT_BPM = 96;
 
 type StagePhysics = Pick<PhysicsWorld, 'addStaticCylinder' | 'addStaticOrientedBox'>;
 
@@ -79,9 +84,13 @@ export class MusicWorld3D {
   private readonly keys3D: PianoKey3D[] = [];
   private readonly eqBars: EqualizerBar[] = [];
   private readonly stagePulse = new Pulse();
+  private readonly duet: DuoInstruments3D;
+  private readonly crowd: RhythmCrowd3D;
+  private instrument: InstrumentId = 'PIANO';
+  private bpm = DEFAULT_BPM;
   private energyTarget = 0.25;
   private podium!: THREE.Mesh<THREE.CylinderGeometry, THREE.MeshStandardMaterial>;
-  private danceRing!: THREE.Mesh;
+  private danceRing!: THREE.Mesh<THREE.TorusGeometry, THREE.MeshBasicMaterial>;
   private danceSpotRing!: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>;
 
   private lastSteppedMidi: number | null = null;
@@ -97,6 +106,38 @@ export class MusicWorld3D {
     scene.add(this.group);
     this.buildStage(physics);
     this.buildGiantPianoFloor(4);
+    this.duet = new DuoInstruments3D(this.ownedGeos, this.ownedMats);
+    this.crowd = new RhythmCrowd3D(RHYTHM_STAGE_CENTER.x, RHYTHM_STAGE_CENTER.z);
+    this.crowd.group.visible = false;
+    this.group.add(this.crowd.group);
+  }
+
+  setPerformance(instrument: InstrumentId, bpm: number): void {
+    if (Number.isFinite(bpm) && bpm > 0) this.bpm = bpm;
+    if (instrument === this.instrument) return;
+    this.instrument = instrument;
+    const accent = INSTRUMENT_ACCENTS[instrument];
+    this.danceRing.material.color.setHex(accent);
+    this.danceSpotRing.material.color.setHex(accent);
+  }
+
+  equipInstrument(
+    id: 1 | 2,
+    anchor: THREE.Object3D,
+    instrument: InstrumentId,
+    arms?: readonly [THREE.Object3D, THREE.Object3D],
+  ): void {
+    this.duet.equip(id, anchor, instrument, arms);
+  }
+
+  setRhythmConcert(enabled: boolean): void {
+    this.crowd.reset();
+    this.crowd.group.visible = enabled;
+    for (const bar of this.eqBars) bar.mesh.visible = !enabled;
+  }
+
+  reactCrowd(reaction: 'cheer' | 'gasp'): void {
+    this.crowd.react(reaction);
   }
 
   getPlayerSpawn(): { x: number; z: number } {
@@ -157,7 +198,7 @@ export class MusicWorld3D {
     this.group.add(podium);
 
     const danceRingGeo = new THREE.TorusGeometry(2.65, 0.1, 8, 64);
-    const danceRingMat = new THREE.MeshBasicMaterial({ color: 0xf472b6 });
+    const danceRingMat = new THREE.MeshBasicMaterial({ color: INSTRUMENT_ACCENTS[this.instrument] });
     this.ownedGeos.push(danceRingGeo);
     this.ownedMats.push(danceRingMat);
     this.danceRing = new THREE.Mesh(danceRingGeo, danceRingMat);
@@ -167,7 +208,7 @@ export class MusicWorld3D {
 
     const spotGeo = new THREE.RingGeometry(1.5, 2.3, 64);
     const spotMat = new THREE.MeshBasicMaterial({
-      color: 0xfacc15,
+      color: INSTRUMENT_ACCENTS[this.instrument],
       transparent: true,
       depthWrite: false,
       opacity: 0.55,
@@ -310,7 +351,7 @@ export class MusicWorld3D {
     }
   }
 
-  triggerNoteVisual(midi: number): void {
+  triggerNoteVisual(midi: number, performer?: { id: 1 | 2; x: number; z: number }): void {
     this.energyTarget = 1;
     this.stagePulse.trigger();
     const idx = this.keys3D.findIndex((k) => k.spec.midi === midi);
@@ -323,8 +364,10 @@ export class MusicWorld3D {
       this.particles.emitBurst(k.wx, 0.45, k.wz, colHex, 8, 3.8, 3.2, 0.7, 1.0);
     }
 
-    const comp = this.getCompanionPosition();
-    this.particles.emitBurst(comp.x, 2.2, comp.z, colHex, 5, 2.6, 2.5, 0.75, 0.9);
+    if (performer) {
+      this.duet.strike(performer.id);
+      this.particles.emitBurst(performer.x, 1.65, performer.z + 0.75, colHex, 5, 2.6, 2.5, 0.75, 0.9);
+    }
 
     const eqIdx = Math.abs(midi) % this.eqBars.length;
     this.eqBars[eqIdx].pulse.trigger();
@@ -348,14 +391,20 @@ export class MusicWorld3D {
     playerX: number,
     playerZ: number,
     onStepMidi: (midi: number) => void,
+    songTime?: number,
   ): void {
     this.energyTarget = Math.max(0.2, this.energyTarget - dt * 0.55);
     this.danceEnergy += (this.energyTarget - this.danceEnergy) * (1 - Math.exp(-dt * 24));
-    this.dancePhase += dt * (4.2 + this.danceEnergy * 3.8);
+    const radiansPerSecond = (this.bpm / 60) * Math.PI * 2;
+    this.dancePhase = songTime === undefined
+      ? this.dancePhase + dt * radiansPerSecond
+      : songTime * radiansPerSecond;
 
     const accent = this.stagePulse.advance(dt, 0.065, 0.32);
     const sway = Math.sin(this.dancePhase) * this.danceEnergy;
     const lift = 0.035 * accent + 0.012 * sway;
+    this.duet.update(dt);
+    if (this.crowd.group.visible) this.crowd.update(dt, timeSec);
     this.podium.material.emissiveIntensity = 0.4 + 0.65 * accent + 0.1 * sway;
     this.podium.scale.set(1 + lift, 1, 1 + lift);
     this.danceRing.rotation.z = this.dancePhase * 0.24;
@@ -411,6 +460,8 @@ export class MusicWorld3D {
   }
 
   dispose(): void {
+    this.duet.dispose();
+    this.crowd.dispose();
     this.group.parent?.remove(this.group);
     for (const geo of this.ownedGeos) geo.dispose();
     for (const mat of this.ownedMats) mat.dispose();

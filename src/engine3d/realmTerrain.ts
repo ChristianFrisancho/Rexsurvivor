@@ -5,6 +5,7 @@ import { oval, softBox, teardrop } from './organicGeometry';
 export const ARENAS = {
   magma: { center: 220, halfWidth: 14, north: -22, south: 18, gapStart: -4, gapEnd: 0, bridge: 6.4 },
   crystal: { center: 500, halfWidth: 14, north: -22, south: 18, gapStart: -2, gapEnd: 1, bridge: 12 },
+  sun: { center: 360, halfWidth: 14, north: -22, south: 18, gapStart: -4, gapEnd: 0, bridge: 7.2 },
 } as const;
 
 type Arena = keyof typeof ARENAS;
@@ -41,14 +42,15 @@ export function floorRing(
 export function buildArena(
   kind: Arena, group: THREE.Group, physics: TerrainPhysics,
   floor: THREE.Material, bridgeMaterial: THREE.Material, abyss: THREE.Material,
-): void {
+): THREE.Mesh {
   const { center, halfWidth, north, south, gapStart, gapEnd, bridge } = ARENAS[kind];
   const hot = kind === 'magma';
-  const rim = new THREE.MeshStandardMaterial({ color: hot ? 0x473342 : 0x455989, roughness: 0.78 });
-  const inlay = new THREE.MeshBasicMaterial({ color: hot ? 0xffaf54 : 0x93f4ff });
+  const sun = kind === 'sun';
+  const rim = new THREE.MeshStandardMaterial({ color: hot ? 0x473342 : sun ? 0x947455 : 0x455989, roughness: 0.78 });
+  const inlay = new THREE.MeshBasicMaterial({ color: hot ? 0xffaf54 : sun ? 0xf6d883 : 0x93f4ff });
   const sea = new THREE.Mesh(new THREE.PlaneGeometry(260, 260), abyss);
   sea.rotation.x = -Math.PI / 2;
-  sea.position.set(center, hot ? -0.58 : -1.6, -2);
+  sea.position.set(center, hot ? -0.58 : sun ? -5 : -1.6, -2);
   group.add(sea);
 
   const slab = (from: number, to: number, width: number, material: THREE.Material) => {
@@ -56,10 +58,11 @@ export function buildArena(
     mesh.position.set(center, -0.4, (from + to) / 2);
     mesh.receiveShadow = true;
     group.add(mesh);
+    return mesh;
   };
   slab(north, gapStart, halfWidth * 2, floor);
   slab(gapEnd, south, halfWidth * 2, floor);
-  slab(gapStart, gapEnd, bridge, bridgeMaterial);
+  const crossing = slab(gapStart, gapEnd, bridge, bridgeMaterial);
 
   // The walkable edge is the inner face of each curb, not its center.
   const edge = (x: number, z: number, w: number, d: number) => {
@@ -87,7 +90,8 @@ export function buildArena(
     edge(x, gapEnd - 0.16, flank, 0.32);
     edge(center + sign * (bridge / 2 + 0.16), mid, 0.32, gapEnd - gapStart);
   }
-  buildBackdrop(kind, group);
+  if (!sun) buildBackdrop(kind, group);
+  return crossing;
 }
 
 // Keep scenery beyond the curbs and the camera-facing end free of tall props.

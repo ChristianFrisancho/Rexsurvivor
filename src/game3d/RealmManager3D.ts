@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { response } from '../engine3d/locomotion';
 import { oval, softBox, teardrop } from '../engine3d/organicGeometry';
 import { ARENAS, buildArena, floorRing, solidBlock } from '../engine3d/realmTerrain';
+import { advanceSolarGate, occupiesSolarGate, solarGatePassable, SOLAR_GATE, SOLAR_ORB_RADIUS } from '../engine3d/sunTempleMotion';
 import {
   FROST_CELL_SIZE, FROST_ORIGIN_X, FROST_ORIGIN_Z, FROST_HALF_SIZE, FROST_HEIGHT,
   frostTarget, nextCubePosition, occupiedByDino,
@@ -27,7 +28,6 @@ import {
   type SunTempleRealmState,
 } from '../domain/realmPuzzleLogic';
 import type { AssetRegistry } from '../engine3d/AssetRegistry';
-import type { MeshFactory } from '../engine3d/MeshFactory';
 import type { ParticlePool } from '../engine3d/ParticlePool';
 import type { PhysicsWorld } from '../engine3d/PhysicsWorld';
 import type { RealmId } from '../engine3d/SkyDomeBuilder';
@@ -61,7 +61,7 @@ interface OverworldPortal {
 }
 
 const MAGMA_CENTER = { x: ARENAS.magma.center, z: 0 };
-const SUN_CENTER = { x: 360, z: 0 };
+const SUN_CENTER = { x: ARENAS.sun.center, z: 0 };
 const CRYSTAL_CENTER = { x: ARENAS.crystal.center, z: 0 };
 
 const ORB_A_COLOR = 0xffb545;
@@ -71,7 +71,6 @@ const PAD_RADIUS = 1.95;
 const SWITCH_RADIUS = 1.9;
 
 export class RealmManager3D {
-  private readonly factory: MeshFactory;
   private readonly assets: AssetRegistry;
   private readonly physics: PhysicsWorld;
   private readonly particles: ParticlePool;
@@ -107,18 +106,23 @@ export class RealmManager3D {
   private magmaReturnPos = { x: MAGMA_CENTER.x - 9, z: 14 };
 
   // Sun Temple refs
-  private sunPillars: { wx: number; wz: number; rotator: THREE.Group; beam: THREE.Mesh }[] = [];
+  private sunPillars: { wx: number; wz: number; rotator: THREE.Group; beam: THREE.Mesh<THREE.CylinderGeometry, THREE.MeshBasicMaterial> }[] = [];
   private sunBridgeMesh!: THREE.Mesh;
-  private sunGongPos = { x: SUN_CENTER.x - 7.5, z: -8.5 };
+  private sunGongPos = { x: SUN_CENTER.x - 4.6, z: -11 };
   private sunGongDisc!: THREE.Mesh;
   private sunPortcullisMesh!: THREE.Mesh;
   private sunPortcullisOpen = false;
+  private sunBridgeReady = false;
+  private sunBridgeProgress = 0;
+  private sunBridgeSeal!: THREE.Mesh;
+  private sunGongWave = 0;
+  private readonly sunClouds: THREE.Mesh[] = [];
   private sunSphereMesh!: THREE.Mesh;
   private sunAltarPos = { x: SUN_CENTER.x - 5.5, z: -9.5 };
   private sunSwitchPos = { x: SUN_CENTER.x + 5.5, z: -9.5 };
   private sunSwitchMat!: THREE.MeshStandardMaterial;
   private sunAltarMat!: THREE.MeshStandardMaterial;
-  private sunReturnPos = { x: SUN_CENTER.x, z: 14.5 };
+  private sunReturnPos = { x: SUN_CENTER.x - 9, z: 14 };
 
   // Crystal Cavern refs
   private crystalMaestroGem!: THREE.Mesh;
@@ -133,13 +137,11 @@ export class RealmManager3D {
   constructor(
     scene: THREE.Scene,
     overworldGroup: THREE.Group,
-    factory: MeshFactory,
     assets: AssetRegistry,
     physics: PhysicsWorld,
     particles: ParticlePool,
     callbacks: RealmCallbacks,
   ) {
-    this.factory = factory;
     this.assets = assets;
     this.physics = physics;
     this.particles = particles;
@@ -361,12 +363,9 @@ export class RealmManager3D {
     return disc;
   }
 
-  private buildRealmBorderWalls(cx: number): void {
-    // Invisible containment walls around [-12.5..12.5] x [-20.5..16.5]
-    this.physics.addStaticBox(cx, -20.5, 13.0, 0.6, 3.5);
-    this.physics.addStaticBox(cx, 16.5, 13.0, 0.6, 3.5);
-    this.physics.addStaticBox(cx - 12.5, -2.0, 0.6, 19.0, 3.5);
-    this.physics.addStaticBox(cx + 12.5, -2.0, 0.6, 19.0, 3.5);
+  getSunCompanionTarget(): { x: number; z: number } | null {
+    return this.activeRealm === 'SUN_TEMPLE' && this.sunBridgeReady &&
+      this.sunState.sphereOnAltar && !this.sunState.vaultOpen ? this.sunSwitchPos : null;
   }
 
   /* ---------------- 1. MAGMA SANCTUARY ---------------- */
@@ -488,7 +487,6 @@ export class RealmManager3D {
 
   private buildSunTemple(): void {
     const cx = SUN_CENTER.x;
-    this.buildRealmBorderWalls(cx);
 
     const floorMat = this.assets.getPbrMaterial('sun_arena_floor', {
       key: 'sandstone',
@@ -499,54 +497,69 @@ export class RealmManager3D {
       repeatX: 6,
       repeatY: 4,
     });
+    floorMat.color.setHex(0xffe2ba);
+    floorMat.normalScale.setScalar(0.38);
     const goldMat = new THREE.MeshStandardMaterial({
-      color: 0xfacc15,
-      emissive: 0xd97706,
-      emissiveIntensity: 0.45,
-      metalness: 0.78,
-      roughness: 0.24,
+      color: 0xeab657, emissive: 0xa05420, emissiveIntensity: 0.16, metalness: 0.45, roughness: 0.4,
     });
-
-    const southPlaza = new THREE.Mesh(new THREE.BoxGeometry(24, 0.6, 16), floorMat);
-    southPlaza.position.set(cx, -0.3, 8);
-    southPlaza.receiveShadow = true;
-    const northPlaza = new THREE.Mesh(new THREE.BoxGeometry(24, 0.6, 16), floorMat);
-    northPlaza.position.set(cx, -0.3, -12);
-    northPlaza.receiveShadow = true;
-    this.sunGroup.add(southPlaza, northPlaza);
+    const stone = new THREE.MeshStandardMaterial({ color: 0xc79866, roughness: 0.72 });
+    const jade = new THREE.MeshStandardMaterial({ color: 0x28776f, roughness: 0.55 });
+    const sky = new THREE.MeshBasicMaterial({ color: 0xa6d9ed });
+    this.sunBridgeMesh = buildArena('sun', this.sunGroup, this.physics, floorMat, goldMat, sky);
+    const roof = new THREE.Mesh(softBox(9.2, 0.62, 2.2, 0.26), stone);
+    roof.position.set(cx, 5.12, SOLAR_GATE.z);
+    this.sunGroup.add(roof);
+    const crest = new THREE.Mesh(oval(2.5, 2.5, 0.45, 24), goldMat);
+    crest.position.set(cx, 5.82, SOLAR_GATE.z + 1);
+    this.sunGroup.add(crest);
+    const columnGeo = new THREE.CylinderGeometry(0.42, 0.58, 4.3, 20);
+    for (const sign of [-1, 1]) {
+      for (const z of [-19.5, -8, 4.8]) {
+        const column = new THREE.Mesh(columnGeo, stone);
+        column.position.set(cx + sign * 12.7, 2.15, z);
+        column.castShadow = true;
+        this.sunGroup.add(column);
+        this.physics.addStaticCylinder(column.position.x, z, 0.58, 4.3);
+        const cap = new THREE.Mesh(oval(1.35, 0.53, 1.35), goldMat);
+        cap.position.set(column.position.x, 4.35, z);
+        this.sunGroup.add(cap);
+      }
+    }
+    this.sunBridgeMesh.position.y = -2.8;
 
     // Floating soft sky clouds surrounding temple island
     const cloudMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.9 });
-    for (let i = 0; i < 12; i++) {
-      const a = (i / 12) * Math.PI * 2;
-      const cl = new THREE.Mesh(new THREE.SphereGeometry(3.8, 10, 8), cloudMat);
-      cl.scale.set(1.6, 0.45, 1.2);
-      cl.position.set(cx + Math.cos(a) * 22, -2.5, Math.sin(a) * 22);
+    const cloud = oval(10, 2.1, 6, 14);
+    for (let i = 0; i < 18; i++) {
+      const a = (i / 18) * Math.PI * 2;
+      const cl = new THREE.Mesh(cloud, cloudMat);
+      cl.scale.setScalar(0.8 + (i % 3) * 0.2);
+      cl.position.set(cx + Math.cos(a) * 23, -3.4, Math.sin(a) * 24);
       this.sunGroup.add(cl);
+      this.sunClouds.push(cl);
     }
 
     // Bridge gap until 3 sun pillars align
-    this.sunBridgeMesh = new THREE.Mesh(softBox(5.6, 0.56, 6, 0.14), goldMat);
-    this.sunBridgeMesh.position.set(cx, -2.4, -2);
-    this.sunGroup.add(this.sunBridgeMesh);
-    this.physics.addStaticBox(cx - 7.5, -2, 4.8, 2.0, 3);
-    this.physics.addStaticBox(cx + 7.5, -2, 4.8, 2.0, 3);
-    this.physics.addRemovableStaticBox('sun_bridge_block', cx, 0, 2.7, 0.4, 3);
+    this.sunBridgeSeal = solidBlock(this.sunGroup, this.physics,
+      new THREE.MeshBasicMaterial({ color: 0xffcf83, transparent: true, opacity: 0.48, depthWrite: false }),
+      cx, 0, ARENAS.sun.bridge, 2.4, 0.36, 'sun_bridge_block');
+    this.sunBridgeSeal.castShadow = false;
 
     // Stage 1 Target Rune Mural & 3 Rotatable Sun Pillars
-    const mural = new THREE.Mesh(new THREE.BoxGeometry(7.2, 1.4, 0.6), floorMat);
-    mural.position.set(cx, 0.7, 2.8);
-    this.sunGroup.add(mural);
-    this.physics.addStaticBox(cx, 2.8, 3.6, 0.4, 2.2);
-
     const targets = this.sunState.targetAngles;
-    targets.forEach((angIdx, i) => {
-      const arrow = new THREE.Mesh(new THREE.ConeGeometry(0.32, 0.72, 4), goldMat);
-      arrow.position.set(cx + (i - 1) * 2.1, 1.75, 2.8);
-      arrow.rotation.x = Math.PI / 2;
-      arrow.rotation.z = -angIdx * (Math.PI / 2);
-      this.sunGroup.add(arrow);
-    });
+    const makeRune = (material: THREE.Material) => {
+      const rune = new THREE.Group();
+      const stem = new THREE.Mesh(softBox(0.16, 0.1, 0.76), material);
+      stem.position.z = 0.06;
+      rune.add(stem);
+      for (const sign of [-1, 1]) {
+        const tip = new THREE.Mesh(softBox(0.13, 0.1, 0.48), material);
+        tip.position.set(sign * 0.14, 0, 0.34);
+        tip.rotation.y = -sign * Math.PI / 4;
+        rune.add(tip);
+      }
+      return rune;
+    };
 
     for (let i = 0; i < 3; i++) {
       const px = cx + (i - 1) * 6.5;
@@ -557,67 +570,78 @@ export class RealmManager3D {
 
       const rotator = new THREE.Group();
       rotator.position.set(px, 1.9, pz);
-      const pointer = new THREE.Mesh(new THREE.ConeGeometry(0.38, 0.9, 4), goldMat);
-      pointer.rotation.x = -Math.PI / 2;
-      pointer.position.set(0, 0.1, 0.35);
+      const pointer = makeRune(goldMat);
       rotator.add(pointer);
       rotator.rotation.y = this.sunState.pillarAngles[i] * (Math.PI / 2);
+      const guide = makeRune(jade);
+      guide.position.set(px, 0.055, pz + 2.3);
+      guide.rotation.y = targets[i] * Math.PI / 2;
+      this.sunGroup.add(guide);
+      floorRing(this.sunGroup, px, pz + 2.3, 0.86, 0x54a99a);
+      floorRing(this.sunGroup, px, pz, 0.68, 0xffcd76, 1.81);
 
       const beam = new THREE.Mesh(
         new THREE.CylinderGeometry(0.12, 0.12, 4.2, 8),
-        new THREE.MeshBasicMaterial({ color: 0xfef08a }),
+        new THREE.MeshBasicMaterial({ color: 0xfef08a, transparent: true, opacity: 0, depthWrite: false }),
       );
       beam.rotation.x = Math.PI / 2;
-      beam.position.set(0, 0.1, -2.1);
-      beam.visible = this.sunState.pillarAngles[i] === targets[i];
+      beam.position.set(0, 0.1, 2.55);
       rotator.add(beam);
 
       this.sunGroup.add(col, rotator);
-      this.physics.addStaticCylinder(px, pz, 0.88, 2.6);
+      this.physics.addStaticCylinder(px, pz, 0.85, 2);
       this.sunPillars.push({ wx: px, wz: pz, rotator, beam });
     }
 
     // Stage 2: Golden Gong + Timed Portcullis + Solar Sphere + Altar + Inner Switch
-    const gongFrame = new THREE.Mesh(softBox(1.9, 2.2, 0.35, 0.14), floorMat);
-    gongFrame.position.set(this.sunGongPos.x, 1.1, this.sunGongPos.z);
-    this.sunGongDisc = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.75, 0.14, 18), goldMat);
+    solidBlock(this.sunGroup, this.physics, stone, this.sunGongPos.x, this.sunGongPos.z, 1.9, 2.25, 0.7);
+    this.sunGongDisc = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.75, 0.14, 32), goldMat);
     this.sunGongDisc.rotation.x = Math.PI / 2;
-    this.sunGongDisc.position.set(this.sunGongPos.x, 1.35, this.sunGongPos.z);
-    this.sunGroup.add(gongFrame, this.sunGongDisc);
-    this.physics.addStaticBox(this.sunGongPos.x, this.sunGongPos.z, 0.95, 0.45, 2.4);
+    this.sunGongDisc.position.set(this.sunGongPos.x, 1.35, this.sunGongPos.z + 0.4);
+    this.sunGroup.add(this.sunGongDisc);
 
     // Sandstone chamber flank walls sealing sides of Solar Portcullis
-    for (const sideX of [cx - 7.9, cx + 7.9]) {
-      const flank = new THREE.Mesh(new THREE.BoxGeometry(9.0, 2.3, 0.65), floorMat);
-      flank.position.set(sideX, 1.15, -13.5);
-      flank.castShadow = true;
-      this.sunGroup.add(flank);
-      this.physics.addStaticBox(sideX, -13.5, 4.5, 0.4, 2.6);
+    const flankWidth = ARENAS.sun.halfWidth - SOLAR_GATE.halfWidth;
+    for (const sign of [-1, 1]) {
+      const sideX = cx + sign * (SOLAR_GATE.halfWidth + flankWidth / 2);
+      solidBlock(this.sunGroup, this.physics, stone, sideX, SOLAR_GATE.z, flankWidth, 2.8, 0.7);
+      const band = new THREE.Mesh(softBox(flankWidth - 0.25, 0.18, 0.08), jade);
+      band.position.set(sideX, 2.43, SOLAR_GATE.z + 0.35);
+      this.sunGroup.add(band);
+      for (const offset of [-3, 0, 3]) {
+        const medallion = new THREE.Mesh(oval(0.62, 0.62, 0.12, 16), goldMat);
+        medallion.position.set(sideX + offset, 1.52, SOLAR_GATE.z + 0.35);
+        this.sunGroup.add(medallion);
+      }
+      solidBlock(this.sunGroup, this.physics, jade, cx + sign * (SOLAR_GATE.halfWidth + 0.27),
+        SOLAR_GATE.z, 0.54, 4.85, 0.94);
     }
 
     // Solar Portcullis guarding the Solar Sphere at z = -13.5
-    this.sunPortcullisMesh = new THREE.Mesh(
-      softBox(6.8, 2.2, 0.4, 0.14),
-      new THREE.MeshStandardMaterial({ color: 0xca8a04, metalness: 0.72, roughness: 0.3 }),
-    );
-    this.sunPortcullisMesh.position.set(cx, 1.1, -13.5);
-    this.sunGroup.add(this.sunPortcullisMesh);
-    this.physics.addRemovableStaticBox('sun_portcullis', cx, -13.5, 3.4, 0.35, 2.5);
+    this.sunPortcullisMesh = solidBlock(this.sunGroup, this.physics, goldMat, cx, SOLAR_GATE.z,
+      SOLAR_GATE.halfWidth * 2, SOLAR_GATE.height, SOLAR_GATE.halfDepth * 2, 'sun_portcullis');
+    for (const x of [-2.5, -1.25, 0, 1.25, 2.5]) {
+      const trim = new THREE.Mesh(softBox(0.14, 2.5, 0.09), jade);
+      trim.position.set(x, 0, 0.36);
+      this.sunPortcullisMesh.add(trim);
+    }
 
-    this.sunAltarMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.4 });
-    const altar = new THREE.Mesh(new THREE.CylinderGeometry(1.25, 1.4, 0.14, 12), this.sunAltarMat);
+    this.sunAltarMat = new THREE.MeshStandardMaterial({ color: 0xb17436, roughness: 0.4 });
+    const altar = new THREE.Mesh(new THREE.CylinderGeometry(1.25, 1.4, 0.14, 32), this.sunAltarMat);
     altar.position.set(this.sunAltarPos.x, 0.07, this.sunAltarPos.z);
 
-    this.sunSwitchMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.4 });
+    this.sunSwitchMat = new THREE.MeshStandardMaterial({ color: 0x28776f, roughness: 0.4 });
     const innerSw = new THREE.Mesh(softBox(1.9, 0.14, 1.9), this.sunSwitchMat);
     innerSw.position.set(this.sunSwitchPos.x, 0.07, this.sunSwitchPos.z);
     this.sunGroup.add(altar, innerSw);
+    floorRing(this.sunGroup, this.sunAltarPos.x, this.sunAltarPos.z, 2.05, 0xb36a35);
+    floorRing(this.sunGroup, this.sunSwitchPos.x, this.sunSwitchPos.z, 1.9, 0x67dbc5);
 
-    this.sunSphereMesh = this.factory.createBoulderMesh(0.85);
-    this.sunSphereMesh.material = goldMat;
+    this.sunSphereMesh = new THREE.Mesh(new THREE.SphereGeometry(SOLAR_ORB_RADIUS, 24, 16), goldMat);
+    this.sunSphereMesh.castShadow = true;
     this.sunSphereMesh.position.set(cx, 0.85, -16.2);
     this.sunGroup.add(this.sunSphereMesh);
-    this.physics.createNamedDynamicBoulder('sun_sphere', cx, -16.2, 0.85);
+    this.physics.createNamedDynamicBoulder('sun_sphere', cx, -16.2, SOLAR_ORB_RADIUS);
 
     this.createExitPortalArch(this.sunReturnPos.x, this.sunReturnPos.z, 0xfacc15, this.sunGroup);
   }
@@ -822,12 +846,10 @@ export class RealmManager3D {
           const res = rotateSunPillar(this.sunState, i as 0 | 1 | 2);
           this.sunState = res.nextState;
           dino.gestureAt('twist', p.wx, p.wz);
-          p.beam.visible = this.sunState.pillarAngles[i] === this.sunState.targetAngles[i];
-          audioSystem.playCrystalChime(p.beam.visible ? 1.35 : 0.9);
+          audioSystem.playCrystalChime(this.sunState.pillarAngles[i] === this.sunState.targetAngles[i] ? 1.35 : 0.9);
           this.particles.emitBurst(p.wx, 2.1, p.wz, 0xfacc15, 10, 3.5);
           if (res.bridgeJustExtended) {
             audioSystem.playPuzzleUnlock();
-            this.physics.removeStaticCollider('sun_bridge_block');
             this.callbacks.onScreenShake(0.28);
             this.callbacks.onFloatingText(SUN_CENTER.x, 2.5, 0, '¡PUENTE SOLAR ACTIVADO!', '#facc15');
           }
@@ -836,6 +858,7 @@ export class RealmManager3D {
       }
       if (Math.hypot(dino.x - this.sunGongPos.x, dino.z - this.sunGongPos.z) <= 3.0) {
         this.sunState = ringSunGong(this.sunState);
+        this.sunGongWave = 0.8;
         dino.gestureAt('strike', this.sunGongPos.x, this.sunGongPos.z);
         audioSystem.playPuzzleUnlock();
         this.callbacks.onScreenShake(0.32);
@@ -1060,13 +1083,29 @@ export class RealmManager3D {
 
     if (this.activeRealm === 'SUN_TEMPLE') {
       const turn = response(14, deltaSec);
+      this.sunClouds.forEach((cloud, i) => {
+        const a = (i / this.sunClouds.length) * Math.PI * 2;
+        cloud.position.x = SUN_CENTER.x + Math.cos(a) * 23 + Math.sin(timeSec * 0.24 + i) * 0.7;
+        cloud.position.y = -3.4 + Math.sin(timeSec * 0.62 + i) * 0.22;
+      });
+      this.sunGongWave = Math.max(0, this.sunGongWave - deltaSec);
+      this.sunGongDisc.rotation.y = Math.sin(this.sunGongWave * 31) * this.sunGongWave ** 2 * 0.22;
       for (const [i, pillar] of this.sunPillars.entries()) {
         const target = this.sunState.pillarAngles[i] * Math.PI / 2;
         const diff = target - pillar.rotator.rotation.y;
         pillar.rotator.rotation.y += Math.atan2(Math.sin(diff), Math.cos(diff)) * turn;
+        const aligned = this.sunState.pillarAngles[i] === this.sunState.targetAngles[i];
+        pillar.beam.material.opacity += ((aligned ? 0.72 : 0) - pillar.beam.material.opacity) * turn;
       }
-      if (this.sunState.bridgeExtended) {
-        this.sunBridgeMesh.position.y = THREE.MathUtils.lerp(this.sunBridgeMesh.position.y, -0.28, response(5, deltaSec));
+      if (this.sunState.bridgeExtended && !this.sunBridgeReady) {
+        this.sunBridgeProgress = Math.min(1, this.sunBridgeProgress + deltaSec / 0.8);
+        const travel = THREE.MathUtils.smoothstep(this.sunBridgeProgress, 0, 1);
+        this.sunBridgeMesh.position.y = THREE.MathUtils.lerp(-2.8, -0.4, travel);
+        if (this.sunBridgeProgress === 1) {
+          this.sunBridgeReady = true;
+          this.sunBridgeSeal.visible = false;
+          this.physics.removeStaticCollider('sun_bridge_block');
+        }
       }
 
       const sphereT = this.physics.getNamedBoulderTransform('sun_sphere');
@@ -1075,10 +1114,11 @@ export class RealmManager3D {
         this.sunSphereMesh.quaternion.set(sphereT.qx, sphereT.qy, sphereT.qz, sphereT.qw);
         for (const d of dinos) {
           const dist = Math.hypot(sphereT.x - d.x, sphereT.z - d.z);
-          if ((d.isCharging && dist <= 2.6) || (d.isMoving && dist <= 1.65)) {
-            const nx = (sphereT.x - d.x) / Math.max(0.01, dist);
-            const nz = (sphereT.z - d.z) / Math.max(0.01, dist);
-            this.physics.shoveNamedBoulder('sun_sphere', nx, nz, d.isCharging ? 190 : 48);
+          if (!d.isMoving || dist > 1.55 || dist < 0.01) continue;
+          const nx = (sphereT.x - d.x) / dist;
+          const nz = (sphereT.z - d.z) / dist;
+          if (nx * d.facingX + nz * d.facingZ >= 0.45) {
+            this.physics.pushRealmOrb('sun_sphere', nx, nz, d.isCharging, deltaSec);
           }
         }
       }
@@ -1089,26 +1129,31 @@ export class RealmManager3D {
       const innerHeld = dinos.some(
         (d) => Math.hypot(d.x - this.sunSwitchPos.x, d.z - this.sunSwitchPos.z) <= 1.9,
       );
-      this.sunAltarMat.color.setHex(onAltar ? 0x4ade80 : 0x64748b);
-      this.sunSwitchMat.color.setHex(innerHeld ? 0x4ade80 : 0x64748b);
+      this.sunAltarMat.color.setHex(onAltar ? 0x4ade80 : 0xb17436);
+      this.sunSwitchMat.color.setHex(innerHeld ? 0x4ade80 : 0x28776f);
 
       const tickRes = tickSunTemple(this.sunState, deltaSec, onAltar, innerHeld);
       this.sunState = tickRes.nextState;
 
-      // Sync Solar Portcullis collider strictly on state edges
-      const shouldBeOpen = this.sunState.gongTimer > 0 || this.sunState.vaultOpen;
-      if (shouldBeOpen && !this.sunPortcullisOpen) {
+      const cx = SUN_CENTER.x;
+      const occupied = dinos.some((dino) => occupiesSolarGate(cx, dino, 0.66)) ||
+        (sphereT !== null && occupiesSolarGate(cx, sphereT, SOLAR_ORB_RADIUS + 0.12));
+      const height = SOLAR_GATE.height;
+      // Only release the passage when it is visibly tall enough, and never close on an occupant.
+      const clearance = advanceSolarGate(
+        this.sunPortcullisMesh.position.y - height / 2,
+        this.sunState.gongTimer > 0 || this.sunState.vaultOpen,
+        occupied, deltaSec,
+      );
+      this.sunPortcullisMesh.position.y = height / 2 + clearance;
+      if (solarGatePassable(clearance) && !this.sunPortcullisOpen) {
         this.sunPortcullisOpen = true;
         this.physics.removeStaticCollider('sun_portcullis');
-      } else if (!shouldBeOpen && this.sunPortcullisOpen) {
+      } else if (!solarGatePassable(clearance) && !occupied && this.sunPortcullisOpen) {
         this.sunPortcullisOpen = false;
-        this.physics.addRemovableStaticBox('sun_portcullis', SUN_CENTER.x, -13.5, 3.4, 0.35, 2.5);
+        this.physics.addRemovableStaticBox('sun_portcullis', cx, SOLAR_GATE.z,
+          SOLAR_GATE.halfWidth, SOLAR_GATE.halfDepth, height);
       }
-      this.sunPortcullisMesh.position.y = THREE.MathUtils.lerp(
-        this.sunPortcullisMesh.position.y,
-        this.sunPortcullisOpen ? 3.5 : 1.1,
-        response(8, deltaSec),
-      );
 
       if (tickRes.vaultJustOpened) {
         audioSystem.playPuzzleUnlock();
@@ -1198,7 +1243,7 @@ export class RealmManager3D {
       return {
         title: '☀️ Templo del Sol',
         steps: [
-          { label: `Alinea Pilares (${aligned}/3) ▼►◄`, done: this.sunState.bridgeExtended },
+          { label: `Iguala las flechas del suelo (${aligned}/3)`, done: this.sunBridgeReady },
           {
             label:
               this.sunState.gongTimer > 0
@@ -1257,12 +1302,13 @@ export class RealmManager3D {
       out.push({ id: 's_ret', wx: this.sunReturnPos.x, wy: 3.6, wz: this.sunReturnPos.z, text: 'VOLVER AL VALLE (E)', color: '#fef08a' });
       this.sunPillars.forEach((p, i) => {
         const ok = this.sunState.pillarAngles[i] === this.sunState.targetAngles[i];
+        const arrow = ['↓', '→', '↑', '←'][this.sunState.targetAngles[i]];
         out.push({
           id: `s_pil_${i}`,
           wx: p.wx,
           wy: 2.7,
           wz: p.wz,
-          text: ok ? '✓ ALINEADO' : 'ROTAR PILAR (E)',
+          text: ok ? '✓ ALINEADO' : `OBJETIVO ${arrow} · ROTAR (E)`,
           color: ok ? '#4ade80' : '#fef08a',
         });
       });

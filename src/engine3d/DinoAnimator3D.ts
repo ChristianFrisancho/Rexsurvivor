@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { InstrumentId } from '../domain/musicStudioLogic';
 import type { DinoClass, IngredientType } from '../types/gameTypes';
 import { chopStroke, sampleChop } from './chopMotion';
 import type { InteractionMotion } from './InteractionMotion';
@@ -23,12 +24,23 @@ export interface DinoAnimStateInput {
   worldZ: number;
   danceEnergy?: number;
   dancePhase?: number;
+  danceInstrument?: InstrumentId;
   onFootstep?: (x: number, z: number, heavy: boolean) => void;
 }
 
 type OneShotKind = 'NONE' | 'CHOP' | 'FLAME' | 'ROAR';
 
 export class DinoAnimator3D {
+  private rhythmReaction = 0;
+  private rhythmHit = false;
+  private rhythmSide = 1;
+
+  cueRhythm(hit: boolean, lane: number): void {
+    this.rhythmHit = hit;
+    this.rhythmSide = lane % 2 === 0 ? -1 : 1;
+    this.rhythmReaction = hit ? 0.19 : 0.44;
+  }
+
   private readonly rig: DinoRig;
   private readonly idSeed: number;
 
@@ -232,6 +244,84 @@ export class DinoAnimator3D {
         tail1Y = sway * 0.36 * e;
         tail2Y = Math.sin(dp - 0.7) * 0.44 * e;
         tail3Y = Math.sin(dp - 1.4) * 0.5 * e;
+
+        if (input.danceInstrument) {
+          const beat = input.dancePhase ?? input.timeSec * (Math.PI * 2 * 96 / 60);
+          // Keep strikes on the beat while the two dancers mirror their steps.
+          const side = Math.sin(beat * 0.5) * (this.idSeed % 2 === 0 ? -1 : 1);
+          const downbeat = (0.5 + 0.5 * Math.cos(beat)) ** 3;
+          const eighths = Math.sin(beat * 2);
+          switch (input.danceInstrument) {
+            case 'PIANO':
+              // A smooth two-beat sway, heel taps, and a gentle nod on the beat.
+              pelvisY = this.rig.pelvisRestY + downbeat * 0.09 * e;
+              pelvisRoll = side * 0.24 * e;
+              chestTurn = -side * 0.28 * e;
+              chestPitch = downbeat * 0.1 * e;
+              headPitch = downbeat * 0.25 * e;
+              headYaw = side * 0.2 * e;
+              legLX = -side * 0.36 * e;
+              legRX = side * 0.36 * e;
+              armLX = (-0.75 + side * 0.26) * e;
+              armRX = (-0.75 - side * 0.26) * e;
+              armLZ = -0.14 * e;
+              armRZ = 0.14 * e;
+              break;
+            case 'MARIMBA': {
+              // Alternating mallet strikes on eighth notes with a springy hop.
+              const strike = Math.cos(beat);
+              const hop = strike * strike;
+              pelvisY = this.rig.pelvisRestY + hop * 0.29 * e;
+              pelvisRoll = strike * 0.12 * e;
+              chestPitch = hop * 0.24 * e;
+              headPitch = hop * 0.22 * e;
+              legLX = -Math.max(0, strike) * 0.42 * e;
+              legRX = -Math.max(0, -strike) * 0.42 * e;
+              kneeLX += hop * 0.25 * e;
+              kneeRX += hop * 0.25 * e;
+              armLX = (-0.72 + strike * 0.66) * e;
+              armRX = (-0.72 - strike * 0.66) * e;
+              armLZ = -0.24 * e;
+              armRZ = 0.24 * e;
+              break;
+            }
+            case 'GUITAR':
+              // Plant the fretting arm and rock into each strum.
+              pelvisY = this.rig.pelvisRestY - downbeat * 0.13 * e;
+              pelvisRoll = (0.16 + side * 0.17) * e;
+              chestTurn = (-0.28 + side * 0.24) * e;
+              torsoPitch += (downbeat * 0.23 - 0.1) * e;
+              headPitch = (downbeat * 0.52 - 0.15) * e;
+              legLX = -Math.max(0, side) * 0.45 * e;
+              legRX = Math.max(0, -side) * 0.24 * e;
+              armLX = -1.32 * e;
+              armLZ = -0.86 * e;
+              elbowLX = -0.63 * e;
+              armRX = (-0.9 + eighths * 0.44) * e;
+              armRZ = (0.22 + eighths * 0.36) * e;
+              break;
+            case 'SYNTH': {
+              // A four-beat arm wave over square, mechanical body pops.
+              const pop = downbeat * 2 - 1;
+              const wave = Math.sin(beat * 0.25);
+              pelvisY = this.rig.pelvisRestY + pop * 0.14 * e;
+              pelvisRoll = Math.tanh(side * 4) * 0.3 * e;
+              chestTurn = -Math.tanh(side * 4) * 0.33 * e;
+              chestPitch = pop * 0.27 * e;
+              headPitch = -pop * 0.18 * e;
+              headYaw = Math.tanh(side * 4) * 0.45 * e;
+              legLX = -Math.max(0, side) * 0.54 * e;
+              legRX = -Math.max(0, -side) * 0.54 * e;
+              armLX = (-1.24 - wave * 0.8) * e;
+              armRX = (-1.24 + wave * 0.8) * e;
+              armLZ = -0.85 * e;
+              armRZ = 0.85 * e;
+              elbowLX = (-0.65 + pop * 0.3) * e;
+              elbowRX = (-0.65 - pop * 0.3) * e;
+              break;
+            }
+          }
+        }
       }
     }
 
@@ -252,6 +342,33 @@ export class DinoAnimator3D {
       legLX -= action.crouch;
       legRX -= action.crouch;
       tail1X -= action.lean * 0.6;
+    }
+    if (this.rhythmReaction > 0) {
+      this.rhythmReaction = Math.max(0, this.rhythmReaction - dt);
+      if (this.rhythmHit) {
+        const tap = (this.rhythmReaction / 0.19) ** 1.5;
+        const isGuitar = input.danceInstrument === 'GUITAR';
+        torsoPitch += 0.27 * tap;
+        headPitch += 0.28 * tap;
+        if (this.rhythmSide < 0 && !isGuitar) {
+          armLX -= 0.92 * tap;
+          elbowLX -= 0.38 * tap;
+        } else {
+          armRX -= 0.92 * tap;
+          elbowRX -= 0.38 * tap;
+        }
+      } else {
+        const progress = 1 - this.rhythmReaction / 0.44;
+        const stumble = Math.sin(Math.PI * progress) ** 0.7;
+        pelvisY -= 0.20 * stumble;
+        pelvisRoll += 0.31 * stumble * this.rhythmSide;
+        torsoPitch -= 0.38 * stumble;
+        headPitch += 0.31 * stumble;
+        headYaw += Math.sin(progress * Math.PI * 4) * stumble * 0.25;
+        jawOpen += 0.44 * stumble;
+        armLZ -= 0.65 * stumble;
+        armRZ += 0.65 * stumble;
+      }
     }
     this.rig.chestGroup.rotation.y = THREE.MathUtils.lerp(
       this.rig.chestGroup.rotation.y, twist + chestTurn, lerpFast,

@@ -17,6 +17,7 @@ export interface DinobotDecisionInput {
   chiliMax: number;
   holdingPlate: boolean;
   readyNodes: ReadyResourceSummary[];
+  targetNodeId?: string | null;
 }
 
 export interface DinobotDecision {
@@ -112,18 +113,15 @@ export function decideDinobotAction(
   }
 
   if (input.carriedItem) {
-    if (input.carriedItem.type === 'CHILI' && input.carriedItem.state === 'RAW') {
+    const { type, state } = input.carriedItem;
+    if (
+      state === 'RAW' &&
+      ((type === 'CHILI' && input.chiliStock < input.chiliMax) ||
+        (type === 'MEAT' && input.meatStock < input.meatMax))
+    ) {
       return {
         state: 'RETURNING_TO_CRATE',
-        targetKind: 'CHILI',
-        targetNodeId: null,
-        destination: null,
-      };
-    }
-    if (input.carriedItem.type === 'MEAT' && input.carriedItem.state === 'RAW') {
-      return {
-        state: 'RETURNING_TO_CRATE',
-        targetKind: 'MEAT',
+        targetKind: type,
         targetNodeId: null,
         destination: null,
       };
@@ -169,13 +167,21 @@ export function decideDinobotAction(
     return best;
   };
 
-  let chosen = pickNode(primaryKind);
+  const current = input.readyNodes.find((node) => node.id === input.targetNodeId);
+  const currentNeeded = current?.kind === 'CHILI' ? chiliNeeded : meatNeeded;
+  // Only a stockout of the other ingredient can interrupt a useful job.
+  const hasStockout = (kind: ReadyResourceSummary['kind']) =>
+    (kind === 'CHILI' ? input.chiliStock : input.meatStock) === 0;
+  let chosen =
+    current && currentNeeded && (!hasStockout(primaryKind) || hasStockout(current.kind))
+      ? current
+      : pickNode(primaryKind);
   if (
     !chosen &&
     ((secondaryKind === 'CHILI' && chiliNeeded) ||
       (secondaryKind === 'MEAT' && meatNeeded))
   ) {
-    chosen = pickNode(secondaryKind);
+    chosen = current && currentNeeded ? current : pickNode(secondaryKind);
   }
 
   if (!chosen) {

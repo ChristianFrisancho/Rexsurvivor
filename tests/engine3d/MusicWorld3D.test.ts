@@ -1,5 +1,6 @@
-import { Scene } from 'three';
+import { Group, Scene } from 'three';
 import { expect, it, vi } from 'vitest';
+import type { InstrumentId } from '../../src/domain/musicStudioLogic';
 import { MusicWorld3D } from '../../src/engine3d/MusicWorld3D';
 
 it('reverses a releasing note without snapping the key, glow or equalizer', () => {
@@ -46,5 +47,44 @@ it('reverses a releasing note without snapping the key, glow or equalizer', () =
     expect(steps).toEqual([midi]);
   } finally {
     world.dispose();
+  }
+});
+
+it('equips each dinosaur independently and preserves phase across tempo changes', () => {
+  const physics = { addStaticCylinder: vi.fn(), addStaticOrientedBox: vi.fn() };
+  const world = new MusicWorld3D(new Scene(), physics, { emitBurst() {} });
+  const lead = new Group();
+  const backing = new Group();
+  const instruments: InstrumentId[] = ['PIANO', 'MARIMBA', 'GUITAR', 'SYNTH'];
+  const visibleInstruments = (anchor: Group) => anchor.children[0].children
+    .filter(child => child.visible)
+    .map(child => child.name);
+  let time = 0;
+  const advance = (dt: number) => world.update(dt, time += dt, 0, 0, () => {});
+
+  try {
+    world.equipInstrument(1, lead, 'PIANO');
+    world.equipInstrument(2, backing, 'MARIMBA');
+    expect(visibleInstruments(lead)).toEqual(['PIANO']);
+    expect(visibleInstruments(backing)).toEqual(['MARIMBA']);
+    for (const [index, instrument] of instruments.entries()) {
+      const bpm = 60 + 30 * index;
+      const phase = world.dancePhase;
+      world.setPerformance(instrument, bpm);
+      world.equipInstrument(1, lead, instrument);
+      expect(visibleInstruments(lead)).toEqual([instrument]);
+      expect(visibleInstruments(backing)).toEqual(['MARIMBA']);
+      expect(world.dancePhase).toBe(phase);
+      advance(60 / bpm);
+      expect(world.dancePhase - phase).toBeCloseTo(Math.PI * 2);
+    }
+    world.setPerformance('PIANO', Number.NaN);
+    const phase = world.dancePhase;
+    advance(60 / 150);
+    expect(world.dancePhase - phase).toBeCloseTo(Math.PI * 2);
+  } finally {
+    world.dispose();
+    expect(lead.children).toHaveLength(0);
+    expect(backing.children).toHaveLength(0);
   }
 });
