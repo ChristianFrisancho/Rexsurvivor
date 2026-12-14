@@ -65,7 +65,8 @@ export interface HudCallbacks {
   onSetSfxVolume: (vol: number) => void;
   onSetMusicVolume: (vol: number) => void;
   onToggleBloom: (enabled: boolean) => void;
-  onPlayMusicNote?: (midi: number, instrument: InstrumentId) => void;
+  onPlayMusicNote?: (midi: number, instrument: InstrumentId, token: string) => void;
+  onReleaseMusicNote?: (token: string) => void;
   onChangeMusicOctave?: (octave: number) => void;
   onToggleGroove?: (enabled: boolean) => void;
   onSelectGuidedSong?: (songId: string | null) => void;
@@ -201,9 +202,10 @@ export class HudOverlay {
   private musicInstrument: InstrumentId = 'PIANO';
   private musicOctave = 4;
   private musicBeatOn = false;
-  private musicPointerDown = false;
+  private readonly musicPointers = new Set<number>();
   private readonly musicInstrumentBtns = new Map<InstrumentId, HTMLButtonElement>();
   private readonly musicKeyEls = new Map<number, HTMLButtonElement>();
+  private readonly heldMusicKeys = new Map<string, number>();
   private readonly musicKeyTimeouts = new Map<number, number>();
   private readonly musicSongBtns = new Map<string, HTMLButtonElement>();
   private musicDemoBtn!: HTMLButtonElement;
@@ -344,7 +346,7 @@ export class HudOverlay {
     const seq = ++this.recipeRequestSeq;
     if (this.bedrockRefreshBtn) {
       this.bedrockRefreshBtn.disabled = true;
-      this.bedrockRefreshBtn.textContent = 'Generando...';
+      this.bedrockRefreshBtn.textContent = '⏳ Generando...';
     }
     if (isManualRefresh && this.bedrockSourceBadgeEl) {
       this.bedrockSourceBadgeEl.textContent = 'CONSULTANDO...';
@@ -355,7 +357,7 @@ export class HudOverlay {
     if (seq !== this.recipeRequestSeq) return;
 
     if (this.bedrockRecipeNameEl) {
-      this.bedrockRecipeNameEl.textContent = `${res.recipeName}`;
+      this.bedrockRecipeNameEl.textContent = `🌮 ${res.recipeName}`;
     }
     if (this.bedrockTaglineEl) {
       this.bedrockTaglineEl.textContent = res.tagline;
@@ -377,7 +379,7 @@ export class HudOverlay {
     }
     if (this.bedrockRefreshBtn) {
       this.bedrockRefreshBtn.disabled = false;
-      this.bedrockRefreshBtn.textContent = 'Nueva Receta';
+      this.bedrockRefreshBtn.textContent = '🎲 Nueva Receta';
     }
   }
 
@@ -418,6 +420,7 @@ export class HudOverlay {
   }
 
   setMeteorRhythmActive(active: boolean, restoreFocus = false): void {
+    if (active) this.releaseAllMusicKeys();
     this.playLayer.inert = active;
     this.playLayer.style.visibility = active ? 'hidden' : '';
     if (!active && restoreFocus) this.meteorRhythmBtn.focus();
@@ -428,6 +431,7 @@ export class HudOverlay {
   }
 
   resetMusicWorldState(): void {
+    this.releaseAllMusicKeys();
     this.musicGrooveSelect.selectedIndex = 0;
     this.musicBeatOn = false;
     this.musicDemoOn = false;
@@ -498,18 +502,33 @@ export class HudOverlay {
     }
   }
 
-  highlightMusicKey(midi: number, spec?: PianoKeySpec): void {
+  releaseMusicKey(token: string): void {
+    const midi = this.heldMusicKeys.get(token);
+    if (midi === undefined) return;
+    this.heldMusicKeys.delete(token);
+    if (![...this.heldMusicKeys.values()].includes(midi)) {
+      this.musicKeyEls.get(midi)?.classList.remove('pressed');
+    }
+    this.callbacks.onReleaseMusicNote?.(token);
+  }
+
+  private releaseAllMusicKeys(): void {
+    this.musicPointers.clear();
+    for (const token of this.heldMusicKeys.keys()) this.releaseMusicKey(token);
+  }
+
+  highlightMusicKey(midi: number, spec?: PianoKeySpec, token?: string): void {
+    if (token) this.heldMusicKeys.set(token, midi);
     const el = this.musicKeyEls.get(midi);
     if (el) {
       el.classList.add('pressed');
       const prev = this.musicKeyTimeouts.get(midi);
       if (prev) window.clearTimeout(prev);
-      this.musicKeyTimeouts.set(
-        midi,
-        window.setTimeout(() => {
-          el.classList.remove('pressed');
-        }, 220),
-      );
+      if (!token) {
+        this.musicKeyTimeouts.set(midi, window.setTimeout(() => {
+          if (![...this.heldMusicKeys.values()].includes(midi)) el.classList.remove('pressed');
+        }, 150));
+      }
     }
     if (this.musicNoteBadge) {
       const resolved =
@@ -556,6 +575,7 @@ export class HudOverlay {
     bloomSupported: boolean;
     bloomEnabled: boolean;
   }): void {
+    this.releaseAllMusicKeys();
     this.pauseLayer.style.display = 'flex';
     this.pauseWarpBtn.style.display = opts.playStyle === 'MUSIC_WORLD' ? 'none' : 'inline-block';
     this.pauseResetSaveBtn.style.display =
@@ -1390,7 +1410,7 @@ export class HudOverlay {
     bedrockLabelGroup.className = 'rex-bedrock-label-group';
     const bedrockTitle = document.createElement('span');
     bedrockTitle.className = 'rex-bedrock-title';
-    bedrockTitle.textContent = 'AMAZON BEDROCK AI';
+    bedrockTitle.textContent = '✨ AMAZON BEDROCK AI';
     this.bedrockSourceBadgeEl = document.createElement('span');
     this.bedrockSourceBadgeEl.className = 'rex-bedrock-pill local';
     this.bedrockSourceBadgeEl.textContent = 'LISTO';
@@ -1399,7 +1419,7 @@ export class HudOverlay {
     this.bedrockRefreshBtn = document.createElement('button');
     this.bedrockRefreshBtn.type = 'button';
     this.bedrockRefreshBtn.className = 'rex-bedrock-refresh';
-    this.bedrockRefreshBtn.textContent = 'Nueva Receta';
+    this.bedrockRefreshBtn.textContent = '🎲 Nueva Receta';
     this.bedrockRefreshBtn.title = 'Generar un nuevo especial jurásico con Amazon Bedrock';
     this.bedrockRefreshBtn.onclick = () => {
       audioSystem.unlock();
@@ -1411,7 +1431,7 @@ export class HudOverlay {
 
     this.bedrockRecipeNameEl = document.createElement('div');
     this.bedrockRecipeNameEl.className = 'rex-bedrock-name';
-    this.bedrockRecipeNameEl.textContent = 'Especial Jurásico de Hoy';
+    this.bedrockRecipeNameEl.textContent = '🌮 Especial Jurásico de Hoy';
 
     this.bedrockTaglineEl = document.createElement('div');
     this.bedrockTaglineEl.className = 'rex-bedrock-tagline';
@@ -1424,9 +1444,9 @@ export class HudOverlay {
     const diffStrip = document.createElement('div');
     diffStrip.className = 'rex-diff-strip';
     const diffOpts: { level: DifficultyLevel; label: string }[] = [
-      { level: 'NORMAL', label: 'Normal · 4:00' },
-      { level: 'VOLCANIC', label: 'Volcánico · 3:15' },
-      { level: 'EXTINCTION', label: 'Extinción · 2:30' },
+      { level: 'NORMAL', label: '🌿 Normal · 4:00' },
+      { level: 'VOLCANIC', label: '🔥 Volcánico · 3:15' },
+      { level: 'EXTINCTION', label: '☄️ Extinción · 2:30' },
     ];
     for (const opt of diffOpts) {
       const db = document.createElement('button');
@@ -1449,7 +1469,7 @@ export class HudOverlay {
 
     const btn1p = document.createElement('button');
     btn1p.className = 'rex-btn rex-btn-1p';
-    btn1p.textContent = 'Misión meteorito · 1 jugador con Dinobot';
+    btn1p.textContent = '🦖 Misión meteorito · 1 jugador con Dinobot';
     btn1p.onclick = () => {
       audioSystem.unlock();
       audioSystem.playUiClick();
@@ -1458,7 +1478,7 @@ export class HudOverlay {
 
     const btn2p = document.createElement('button');
     btn2p.className = 'rex-btn rex-btn-2p';
-    btn2p.textContent = 'Misión cooperativa · 2 jugadores locales';
+    btn2p.textContent = '🎮 Misión cooperativa · 2 jugadores locales';
     btn2p.onclick = () => {
       audioSystem.unlock();
       audioSystem.playUiClick();
@@ -1845,7 +1865,7 @@ export class HudOverlay {
       { id: 'PIANO', label: 'Piano' },
       { id: 'MARIMBA', label: 'Marimba' },
       { id: 'GUITAR', label: 'Guitarra' },
-      { id: 'SYNTH', label: 'Sintetizador' },
+      { id: 'SYNTH', label: 'Piano eléctrico' },
     ];
     for (const opt of instOpts) {
       const b = document.createElement('button');
@@ -1931,9 +1951,14 @@ export class HudOverlay {
 
     this.musicKeysWrap = document.createElement('div');
     this.musicKeysWrap.className = 'rex-piano-wrap';
-    window.addEventListener('pointerup', () => {
-      this.musicPointerDown = false;
-    });
+    const release = (ev: PointerEvent) => {
+      if (this.musicPointers.delete(ev.pointerId)) {
+        this.releaseMusicKey('pointer-' + ev.pointerId);
+      }
+    };
+    window.addEventListener('pointerup', release);
+    window.addEventListener('pointercancel', release);
+    window.addEventListener('blur', () => this.releaseAllMusicKeys());
 
     const guideBar = document.createElement('div');
     guideBar.className = 'rex-music-guide-bar';
@@ -1997,6 +2022,7 @@ export class HudOverlay {
   }
 
   private renderMusicKeys(): void {
+    this.releaseAllMusicKeys();
     this.musicKeysWrap.innerHTML = '';
     this.musicKeyEls.clear();
     if (this.musicOctaveLabel) {
@@ -2025,20 +2051,21 @@ export class HudOverlay {
 
       btn.append(noteLbl, hintLbl);
 
-      const trigger = () => {
-        this.highlightMusicKey(spec.midi, spec);
-        this.callbacks.onPlayMusicNote?.(spec.midi, this.musicInstrument);
+      const trigger = (ev: PointerEvent) => {
+        this.callbacks.onPlayMusicNote?.(spec.midi, this.musicInstrument, 'pointer-' + ev.pointerId);
       };
 
-      btn.addEventListener('pointerdown', (ev) => {
+      btn.addEventListener('pointerdown', ev => {
         ev.preventDefault();
-        this.musicPointerDown = true;
-        trigger();
+        this.musicPointers.add(ev.pointerId);
+        if (btn.hasPointerCapture(ev.pointerId)) btn.releasePointerCapture(ev.pointerId);
+        trigger(ev);
       });
-      btn.addEventListener('pointerenter', () => {
-        if (this.musicPointerDown) {
-          trigger();
-        }
+      btn.addEventListener('pointerenter', ev => {
+        if (this.musicPointers.has(ev.pointerId)) trigger(ev);
+      });
+      btn.addEventListener('pointerleave', ev => {
+        if (this.musicPointers.has(ev.pointerId)) this.releaseMusicKey('pointer-' + ev.pointerId);
       });
 
       this.musicKeyEls.set(spec.midi, btn);

@@ -6,8 +6,8 @@ export const RHYTHM_INTRO = 2;
 export const MAX_RHYTHM_HEALTH = 9;
 export const RHYTHM_TRAVEL = 2.35;
 
-const PERFECT_WINDOW = 0.135;
-const HIT_WINDOW = 0.30;
+const PERFECT_WINDOW = 0.065;
+const HIT_WINDOW = 0.145;
 const HOLD_END_TOLERANCE = 0.12;
 const HOLD_COMPLETE_RATIO = 0.94;
 const HOLD_TICK_SEC = 0.15;
@@ -223,6 +223,7 @@ export class MeteorRhythm {
     for (let i = 0; i < this.chart.length; i++) {
       if (this.statuses[i] !== 'pending') continue;
       const note = this.chart[i];
+      if (note.time >= this.time) break;
       const deadline = note.time + this.laneHitWindow(i);
       if (this.time <= deadline) continue;
 
@@ -326,11 +327,7 @@ export class MeteorRhythm {
       if (status !== 'pending' && status !== 'holding') continue;
       const note = this.chart[i];
       const progress = this.tileProgress(note.time);
-      if (progress < 0) {
-        // Since chart is monotonic in note.time, earlier notes wouldn't break forever,
-        // so only skip notes not yet entering the board.
-        continue;
-      }
+      if (progress < 0) break;
       const isHold = note.holdDuration > 0;
       const holding = status === 'holding';
       const tailProgress = isHold ? this.tileProgress(note.endTime) : progress;
@@ -451,6 +448,7 @@ export class MeteorRhythm {
     for (let i = 0; i < this.chart.length; i++) {
       if (this.statuses[i] !== 'pending') continue;
       const note = this.chart[i];
+      if (note.time > this.time + HIT_WINDOW) break;
       if (note.lane !== lane) continue;
       const delta = Math.abs(this.time - note.time);
       const win = this.laneHitWindow(i);

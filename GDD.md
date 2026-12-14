@@ -84,7 +84,7 @@ Seamless 4-quadrant 3D arena with zero loading screens:
   - Player 2 (`J2`): Move `Arrows` · Interact `Enter` · Ability `Shift`
   - Dynamic co-op camera centers smoothly between both players and scales zoom cleanly (`camTarget` + `camZoom`).
 - **Exploración libre** saves progress automatically and has no countdown.
-- **Mundo Musical** includes a two-octave keyboard, guided practice and Concierto de meteoritos. Use the arrows to walk and Shift to switch performers. The default concert lanes are S, D, F, J and K. Keep the key down until the tail clears the line. See [concert timing](docs/decisions/2026-12-14-concert-timing.md) for chart generation and animation.
+- **Mundo Musical** includes a two-octave keyboard, guided practice and Concierto de meteoritos. Use the arrows to walk and Shift to switch performers. The default concert lanes are S, D, F, J and K. Keep the key down until the tail clears the line. Hits control the melodic channel. Wrong keys, missed notes and early releases briefly silence the mix while the chart keeps moving. The next hit restores the melody. Practice and guide playback use [recorded instrument samples](public/audio/keys/CREDITS.md). A manual note takes over from the guide. See [concert timing](docs/decisions/2026-12-14-concert-timing.md) for chart generation and animation.
 - **Audio** uses M or the speaker button. In piano practice, M plays a note and the speaker button controls mute.
 
 ## 6. AWS Serverless Deployment Architecture

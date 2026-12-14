@@ -48,10 +48,11 @@ function analyse(file) {
     for (let i = 4; i < previous.length; i++) {
       const power = real[i] ** 2 + imag[i] ** 2;
       const magnitude = Math.log1p(power);
-      flux += Math.max(0, magnitude - previous[i]);
+      // Weight new energy in the melodic register over cymbals and bass.
+      flux += Math.max(0, magnitude - previous[i]) * (i < 20 || i > 148 ? 0.25 : 1);
       previous[i] = magnitude;
       if (i < 12) bass += power;
-      if (i >= 16 && i <= 96 && power > peak) {
+      if (i >= 20 && i <= 96 && power > peak) {
         peak = power;
         pitch = i;
       }
@@ -62,20 +63,19 @@ function analyse(file) {
   return { frames, duration: pcm.length / rate };
 }
 
-// Anchor each beat to the strongest nearby attack. A quiet beat becomes a
-// rest or a sustain. Keep strong offbeats in the slower recording.
+// Follow attacks within 30 ms of the sixteenth grid. Keep syncopation on both tracks.
 function transcribe(file, bpm, offset) {
   const { frames, duration } = analyse(file);
   const beat = 6000 / bpm;
   const peaks = [];
-  for (let i = 0; offset + i * beat / 2 < frames.length - 35; i++) {
-    const grid = Math.round(offset + i * beat / 2);
+  for (let i = 0; offset + i * beat / 4 < frames.length - 35; i++) {
+    const grid = Math.round(offset + i * beat / 4);
     let t = grid;
-    for (let j = grid - 4; j <= grid + 4; j++) {
+    for (let j = grid - 3; j <= grid + 3; j++) {
       if (frames[j].flux > frames[t].flux) t = j;
     }
     // Read the ringing pitch after the transient, ignoring unpitched clicks.
-    const voiced = frames.slice(t + 3, t + 12).sort((a,b) => b.peak - a.peak);
+    const voiced = frames.slice(t + 3, t + 10).sort((a,b) => b.peak - a.peak);
     const midi = voiced[0].midi;
     peaks.push({ t, midi, strength: frames[t].flux, sustained: frames.slice(t+12, t+34)
       .filter(f => f.midi === midi && f.peak > voiced[0].peak * 0.05).length >= 6 });
@@ -83,13 +83,15 @@ function transcribe(file, bpm, offset) {
   const notes = [];
   for (let i = 0; i < peaks.length; i++) {
     const peak = peaks[i];
-    const bar = peaks.slice(i - i % 8, i - i % 8 + 8);
+    const bar = peaks.slice(i - i % 16, i - i % 16 + 16);
     const average = bar.reduce((sum, p) => sum + p.strength, 0) / bar.length;
     if (peak.t < 30 || peak.strength < 2 || !Number.isFinite(peak.midi)) continue;
-    if (i % 2 && (beat < 50 || peak.strength < average * 1.45)) continue;
-    if (i % 8 && peak.strength < average * 0.78) continue;
-    if (notes.length && peak.t - notes.at(-1).t < 26) continue;
-    notes.push(peak);
+    const threshold = i % 2 ? 1.52 : i % 4 ? 0.80 : 0.52;
+    if (peak.strength < average * threshold) continue;
+    const last = notes.at(-1);
+    if (last && peak.t - last.t < 13) {
+      if (last.strength < peak.strength) notes[notes.length - 1] = peak;
+    } else notes.push(peak);
   }
   // Quantile lanes keep bass on the left and treble on the right. Alternate
   // fingers for repeated ostinatos without changing the transcribed pitch.
@@ -97,12 +99,13 @@ function transcribe(file, bpm, offset) {
   const rows = notes.map(({ t, midi, sustained }, i) => {
     const rank = (pitches.indexOf(midi) + pitches.lastIndexOf(midi) + 1) / 2;
     let lane = Math.floor(5 * rank / pitches.length);
-    if (i >= 2 && notes[i-1].lane === lane && notes[i-2].lane === lane) {
+    if (i && notes[i-1].lane === lane &&
+      (t - notes[i-1].t < 26 || (i >= 2 && notes[i-2].lane === lane))) {
       lane += lane >= 3 ? -1 : 1;
     }
     notes[i].lane = lane;
     const gap = (notes[i+1]?.t ?? Math.floor(duration * 100)) - t;
-    const hold = sustained && gap >= beat * 1.4 ? Math.round(Math.min(gap - 18, beat * 1.5)) : 0;
+    const hold = sustained && gap >= Math.min(52, beat - 2) ? Math.round(Math.min(gap - 10, beat * 1.5)) : 0;
     return [t, midi < 60 ? midi + 12 : midi, lane, hold];
   });
   console.log(file, rows.length, rows.filter(r=>r[3]).length, rows.at(-1),

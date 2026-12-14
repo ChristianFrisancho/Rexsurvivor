@@ -24,6 +24,7 @@ export function songPulse(song: GuidedSong, seconds: number) {
 
 export interface ConcertAudioSegment {
   url: string;
+  channelsUrl?: string;
   durationSec: number;
   label?: string;
   bpm?: number;
@@ -86,7 +87,7 @@ export const GUIDED_SONGS: readonly GuidedSong[] = [
   {
     id: 'himno_meteorito',
     title: 'Himno del cráter',
-    originNote: 'Sintetizador · 108 BPM',
+    originNote: 'Piano eléctrico · 108 BPM',
     difficultyLabel: 'Fácil',
     bpm: 108,
     instrument: 'SYNTH',
@@ -112,7 +113,7 @@ export const GUIDED_SONGS: readonly GuidedSong[] = [
   {
     id: 'super_jefe_colosal',
     title: 'Furia del coloso',
-    originNote: 'Sintetizador · 168 BPM',
+    originNote: 'Piano eléctrico · 168 BPM',
     difficultyLabel: 'Desafío',
     bpm: 168,
     instrument: 'SYNTH',

@@ -54,13 +54,16 @@ describe('Meteoritos & Full OST song catalog', () => {
   it('charts all full-length OST tracks across 5 balanced lanes with accessible spacing and holds', () => {
     for (const song of GAME_OST_SONGS) {
       const chart = buildMeteorChart(song);
-      expect(chart.length).toBeGreaterThanOrEqual(40);
+      expect(chart.length / song.audioDurationSec!).toBeGreaterThan(2.8);
       expect(chart.some((m) => m.holdDuration > 0)).toBe(true);
       const lastEnd = Math.max(...chart.map((m) => m.endTime));
       expect(lastEnd).toBeGreaterThan((song.audioDurationSec ?? 0) * 0.92);
 
       for (let i = 1; i < chart.length; i++) {
-        expect(chart[i].time - chart[i - 1].time).toBeGreaterThanOrEqual(0.25);
+        expect(chart[i].time - chart[i - 1].time).toBeGreaterThanOrEqual(0.1299);
+        if (chart[i].lane === chart[i - 1].lane) {
+          expect(chart[i].time - chart[i - 1].time).toBeGreaterThanOrEqual(0.2599);
+        }
       }
 
       const lanes = chart.map(({ lane }) => lane);
@@ -87,11 +90,11 @@ describe('Meteoritos & Full OST song catalog', () => {
       expect(combined.holdDuration).toBe(note.holdDuration);
     }
     for (const [i, song] of [base, alert].entries()) {
-      const halfBeat = 30 / song.bpm;
+      const sixteenth = 15 / song.bpm;
       const part = song.audioSegments![0];
       for (const note of buildMeteorChart(song)) {
         const t = note.time % part.durationSec - part.beatOffsetSec!;
-        expect(Math.abs(t - Math.round(t / halfBeat) * halfBeat)).toBeLessThan(0.046);
+        expect(Math.abs(t - Math.round(t / sixteenth) * sixteenth)).toBeLessThan(0.036);
         expect(note.endTime).toBeLessThanOrEqual(song.audioDurationSec!);
       }
       expect(song.bpm).toBe([105, 136][i]);

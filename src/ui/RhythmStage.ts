@@ -12,7 +12,7 @@ const INSTRUMENT_LABEL = {
   PIANO: 'Piano',
   GUITAR: 'Guitarra',
   MARIMBA: 'Marimba',
-  SYNTH: 'Sintetizador',
+  SYNTH: 'Piano eléctrico',
 } as const;
 const DEBRIS = [
   [-34, -34],
@@ -182,7 +182,6 @@ export class RhythmStage {
           <div class="rex-rhythm-rail" data-stage="rail" aria-hidden="true"></div>
           <div class="rex-rhythm-effects" data-stage="effects" aria-hidden="true"></div>
           <div class="rex-rhythm-phase-banner" data-stage="phaseBanner" role="status" hidden></div>
-          <div class="rex-rhythm-music-cut" data-stage="musicCut" role="status" hidden>Recupera el ritmo con la próxima nota</div>
           <div class="rex-rhythm-countdown" data-stage="countdown" role="status" hidden></div>
           <div class="rex-rhythm-pads" data-stage="pads" role="group" aria-label="Teclas de Concierto"></div>
         </div>
@@ -205,6 +204,7 @@ export class RhythmStage {
         <footer class="rex-rhythm-footer" data-stage="footer">
           <div class="rex-rhythm-announcer">
             <p class="rex-rhythm-feedback" data-stage="feedback" role="status" aria-live="polite">Toca cuando la nota llegue a la línea.</p>
+            <p class="rex-rhythm-hint rex-rhythm-music-cut" data-stage="musicCut" role="status" hidden>Recupera el ritmo con la próxima nota</p>
             <p class="rex-rhythm-hint" data-stage="hint"></p>
           </div>
         </footer>
@@ -612,7 +612,7 @@ export class RhythmStage {
         const headPct = Math.min(STRIKE_PERCENT + 4, tile.progress * STRIKE_PERCENT);
         const rawTailPct = tile.tailProgress * STRIKE_PERCENT;
         const topPct = Math.max(-18, rawTailPct);
-        const heightPct = Math.max(9, headPct - topPct);
+        const heightPct = Math.max(0, headPct - topPct);
         el.style.top = `${topPct}%`;
         el.style.height = `${heightPct}%`;
         el.classList.toggle('is-holding', tile.holding);

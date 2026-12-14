@@ -41,6 +41,7 @@ function soundtrack(
     instrument: parts[0] === taqueria ? 'MARIMBA' : 'SYNTH',
     bpm: parts[0].chart.bpm, notes, audioUrl: parts[0].url, audioDurationSec: elapsed,
     audioSegments: parts.map(({ url, label, chart }) => ({
+      channelsUrl: url.replace('/audio/', '/audio/concert/').replace('.wav', '.ogg'),
       url, label, durationSec: chart.duration, bpm: chart.bpm, beatOffsetSec: chart.offset,
     })),
   };
