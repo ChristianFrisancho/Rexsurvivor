@@ -230,6 +230,23 @@ export class KitchenManager3D {
     return item;
   }
 
+  takeChoppedChiliFromBoard(id: string): CarriedItem | null {
+    const s = this.stations.find(
+      (st) =>
+        st.id === id &&
+        st.type === 'CHOP_BOARD' &&
+        st.boardItem?.type === 'CHILI' &&
+        st.boardItem.state === 'CHOPPED',
+    );
+    if (!s?.boardItem) return null;
+    const item = { ...s.boardItem };
+    s.boardItem = null;
+    s.chopElapsed = 0;
+    s.motion.react();
+    this.syncStationPreview(s);
+    return item;
+  }
+
   placeHelperIngredient(id: string, item: CarriedItem): boolean {
     const s = this.stations.find((st) => st.id === id && st.type === 'ASSEMBLY');
     if (!s || !canAcceptAssemblyItem(s.assembly, item)) return false;

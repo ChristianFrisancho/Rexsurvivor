@@ -1,6 +1,6 @@
 import { GAME_CONFIG } from '../config/gameConfig';
 import type { AssemblySlots, CarriedItem, StationType } from '../types/gameTypes';
-import type { GrillState } from './recipeLogic';
+import { canAcceptAssemblyItem, type GrillState } from './recipeLogic';
 import { WORLD_UNITS_PER_METER } from './worldCoordinates';
 
 export const MINI_SPEED = 235 / WORLD_UNITS_PER_METER;
@@ -13,11 +13,12 @@ interface Station {
   wz: number;
   grill: GrillState;
   assembly: AssemblySlots;
+  boardItem: CarriedItem | null;
 }
 
 export interface HelperJob {
   target: Station;
-  action: 'WATCH' | 'RESCUE' | 'TORTILLA' | 'DELIVER';
+  action: 'WATCH' | 'RESCUE' | 'TORTILLA' | 'CHOPPED_CHILI' | 'DELIVER';
 }
 
 // Process loaded helpers first. Claims last one frame so player actions always win.
@@ -48,16 +49,24 @@ export function chooseHelperJob(
     }
   }
 
+  const carryingChoppedChili =
+    helper.carriedItem?.type === 'CHILI' && helper.carriedItem.state === 'CHOPPED';
   const meat = helper.carriedItem ? helper.carriedItem.type === 'MEAT' : !!grill;
-  const slot = meat ? 'meat:' : 'tortilla:';
+  const slot = carryingChoppedChili ? 'chili:' : meat ? 'meat:' : 'tortilla:';
   let table: Station | undefined;
   let best = -Infinity;
   for (const s of stations) {
     if (s.type !== 'ASSEMBLY' || claims.has(slot + s.id)) continue;
     const a = s.assembly;
-    if (meat ? a.hasCookedMeat : a.hasTortilla) continue;
-    const score = 20 * (Number(meat ? a.hasTortilla : a.hasCookedMeat) +
-      Number(a.choppedChilies > 0)) - distance(s);
+    if (helper.carriedItem) {
+      if (!canAcceptAssemblyItem(a, helper.carriedItem)) continue;
+    } else if (meat ? a.hasCookedMeat : a.hasTortilla) {
+      continue;
+    }
+    const progress = carryingChoppedChili
+      ? Number(a.hasTortilla || a.hasCookedMeat) + Number(a.choppedChilies > 0)
+      : Number(meat ? a.hasTortilla : a.hasCookedMeat) + Number(a.choppedChilies > 0);
+    const score = 20 * progress - distance(s);
     if (score > best) {
       best = score;
       table = s;
@@ -70,5 +79,50 @@ export function chooseHelperJob(
     claims.add(grill.id);
     return { target: grill, action: grill.grill.phase === 'COOKED' ? 'RESCUE' : 'WATCH' };
   }
+
+  const choppedChili = { type: 'CHILI', state: 'CHOPPED' } as const;
+  let chiliTable: Station | undefined;
+  best = -Infinity;
+  for (const s of stations) {
+    if (
+      s.type !== 'ASSEMBLY' ||
+      claims.has('chili:' + s.id) ||
+      !canAcceptAssemblyItem(s.assembly, choppedChili)
+    ) {
+      continue;
+    }
+    const progress =
+      Number(s.assembly.hasTortilla || s.assembly.hasCookedMeat) +
+      Number(s.assembly.choppedChilies > 0);
+    const score = 20 * progress - distance(s);
+    if (score > best) {
+      best = score;
+      chiliTable = s;
+    }
+  }
+
+  let chiliBoard: Station | undefined;
+  best = Infinity;
+  for (const s of stations) {
+    if (
+      s.type !== 'CHOP_BOARD' ||
+      claims.has('chili-source:' + s.id) ||
+      s.boardItem?.type !== 'CHILI' ||
+      s.boardItem.state !== 'CHOPPED'
+    ) {
+      continue;
+    }
+    const score = distance(s);
+    if (score < best) {
+      best = score;
+      chiliBoard = s;
+    }
+  }
+  if (chiliTable && chiliBoard) {
+    claims.add('chili:' + chiliTable.id);
+    claims.add('chili-source:' + chiliBoard.id);
+    return { target: chiliBoard, action: 'CHOPPED_CHILI' };
+  }
+
   return table && tortillas ? { target: tortillas, action: 'TORTILLA' } : null;
 }

@@ -610,9 +610,14 @@ export class ExteriorManager3D {
       }
       m.retry = Math.max(0, m.retry - deltaSec);
       m.job = m.carriedItem && !m.retry ? kitchen.getHelperJob(m, this.helperClaims) : null;
-      // A player may have filled the last tortilla slot during the trip.
-      // Free the helper for urgent grills without losing the ingredient.
-      if (!m.retry && !m.job && m.carriedItem?.type === 'TORTILLA') {
+      // A player may fill the last compatible assembly slot during the trip.
+      // Drop the ingredient for pickup instead of leaving the helper stuck.
+      if (
+        !m.retry &&
+        !m.job &&
+        (m.carriedItem?.type === 'TORTILLA' ||
+          (m.carriedItem?.type === 'CHILI' && m.carriedItem.state === 'CHOPPED'))
+      ) {
         kitchen.spawnGroundItem(m.wx, m.wz, m.carriedItem);
         if (m.carriedMesh) m.rig.carryAnchor.remove(m.carriedMesh);
         m.carriedMesh = null;
@@ -637,7 +642,11 @@ export class ExteriorManager3D {
           if (m.carriedItem) {
             if (kitchen.placeHelperIngredient(target.id, m.carriedItem)) {
               if (m.carriedMesh) m.rig.carryAnchor.remove(m.carriedMesh);
-              const name = m.carriedItem.type === 'MEAT' ? 'CARNE' : 'TORTILLA';
+              const name = m.carriedItem.type === 'MEAT'
+                ? 'CARNE'
+                : m.carriedItem.type === 'CHILI'
+                  ? 'CHILE PICADO'
+                  : 'TORTILLA';
               m.carriedItem = null;
               m.carriedMesh = null;
               this.particles.emitBurst(goal.x, 1.4, goal.z, 0x5eead4, 10, 3.0);
@@ -647,7 +656,9 @@ export class ExteriorManager3D {
           } else {
             const picked: CarriedItem | null = job.action === 'TORTILLA'
               ? { type: 'TORTILLA', state: 'RAW' }
-              : kitchen.takeCookedMeatFromComal(target.id);
+              : job.action === 'CHOPPED_CHILI'
+                ? kitchen.takeChoppedChiliFromBoard(target.id)
+                : kitchen.takeCookedMeatFromComal(target.id);
             if (picked) {
               m.carriedItem = picked;
               m.carriedMesh = this.factory.createItemMesh(picked);
@@ -746,14 +757,29 @@ export class ExteriorManager3D {
     }
 
     this.miniDinos.forEach((m, idx) => {
+      const carryingChoppedChili =
+        m.carriedItem?.type === 'CHILI' && m.carriedItem.state === 'CHOPPED';
+      const jobLabel = carryingChoppedChili
+        ? m.job
+          ? 'CHILE PICADO → MESA'
+          : 'CHILE PICADO · ESPERANDO MESA'
+        : m.job
+          ? {
+              WATCH: 'VIGILANDO',
+              RESCUE: 'AL COMAL',
+              TORTILLA: 'TORTILLA',
+              CHOPPED_CHILI: 'RECOGIENDO CHILE PICADO',
+              DELIVER: 'A LA MESA',
+            }[m.job.action]
+          : m.carriedItem
+            ? 'ESPERANDO MESA'
+            : 'DISPONIBLE';
       out.push({
         id: `minidino_${idx}`,
         wx: m.wx,
         wy: 1.6,
         wz: m.wz,
-        text: `MINI ${Math.ceil(m.remainingSeconds)}s · ${m.job
-          ? { WATCH: 'VIGILANDO', RESCUE: 'AL COMAL', TORTILLA: 'TORTILLA', DELIVER: 'A LA MESA' }[m.job.action]
-          : m.carriedItem ? 'ESPERANDO MESA' : 'DISPONIBLE'}`,
+        text: `MINI ${Math.ceil(m.remainingSeconds)}s · ${jobLabel}`,
         color: '#5eead4',
       });
     });

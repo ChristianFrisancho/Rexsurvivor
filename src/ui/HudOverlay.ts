@@ -2049,7 +2049,7 @@ export class HudOverlay {
 
   private buildPauseLayer(): void {
     this.pauseLayer = document.createElement('div');
-    this.pauseLayer.className = 'rex-modal-backdrop';
+    this.pauseLayer.className = 'rex-modal-backdrop rex-pause-backdrop';
     this.pauseLayer.style.display = 'none';
 
     const card = document.createElement('div');

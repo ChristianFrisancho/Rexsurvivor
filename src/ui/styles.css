@@ -689,6 +689,11 @@ body {
   background: radial-gradient(circle at center, rgba(13, 10, 22, 0.1) 0%, rgba(13, 10, 22, 0.38) 100%);
 }
 
+.rex-pause-backdrop {
+  z-index: 9999;
+  pointer-events: auto;
+}
+
 .rex-menu-backdrop {
   justify-content: flex-start;
   padding-left: clamp(22px, 3.6vw, 52px);
@@ -1503,7 +1508,7 @@ body {
 .rex-controls-overlay {
   position: fixed;
   inset: 0;
-  z-index: 65;
+  z-index: 10000;
   display: none;
   align-items: center;
   justify-content: center;

@@ -5,7 +5,7 @@ import type { StationType } from '../../src/types/gameTypes';
 
 const helper = { wx: 0, wz: 0, carriedItem: null };
 function station(id: string, type: StationType, wx = 5) {
-  return { id, type, wx, wz: 0, grill: createEmptyGrillState(), assembly: createEmptyAssemblySlots() };
+  return { id, type, wx, wz: 0, boardItem: null, grill: createEmptyGrillState(), assembly: createEmptyAssemblySlots() };
 }
 
 function comal(id: string, elapsed: number) {
