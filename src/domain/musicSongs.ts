@@ -34,6 +34,7 @@ export interface ConcertAudioSegment {
 
 export interface GuidedSongNote {
   midi: number;
+  bassMidi?: number;
   beats: number;
   holdBeats?: number;
   bpm?: number;

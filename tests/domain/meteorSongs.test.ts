@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { concertMinGap } from '../../src/domain/concertArrangement';
 import { buildMeteorChart, MeteorRhythm, RHYTHM_KEYS } from '../../src/domain/meteorRhythm';
 import {
   GAME_OST_SONGS,
@@ -52,12 +53,12 @@ describe('Meteoritos & Full OST song catalog', () => {
     expect(getMeteorSongById('missing_song')).toBeNull();
   });
 
-  it('keeps the original attacks, downbeats and accompaniment with generous time between presses', () => {
+  it('keeps the original attacks, downbeats and accompaniment with tempo-aware musical spacing', () => {
     for (const song of METEOR_SONGS) {
       const studio = STUDIO_SONGS.find(full => full.id === song.id)!;
       const original = buildMeteorChart(studio);
       const simplified = buildMeteorChart(song);
-      expect(simplified.length).toBeLessThan(original.length);
+      expect(simplified.length).toBeLessThanOrEqual(original.length);
       expect(simplified.length).toBeGreaterThanOrEqual(original.length * 0.20);
       const attacks = new Map(original.map(n => [n.time, n]));
       const selected = new Set(simplified.map(n => n.time));
@@ -66,8 +67,8 @@ describe('Meteoritos & Full OST song catalog', () => {
         expect(note.midi).toBe(source.midi);
         expect(note.lane).toBe(source.lane);
         if (i > 0) {
-          expect(note.time - simplified[i - 1].time).toBeGreaterThanOrEqual(0.4999);
-          expect(note.time - simplified[i - 1].endTime).toBeGreaterThanOrEqual(0.2399);
+          expect(note.time - simplified[i - 1].time).toBeGreaterThanOrEqual(concertMinGap(note.bpm) - 0.0001);
+          expect(note.time - simplified[i - 1].endTime).toBeGreaterThanOrEqual(0.1599);
         }
       }
       const downbeats = original.filter(note => {
@@ -77,10 +78,28 @@ describe('Meteoritos & Full OST song catalog', () => {
       expect(downbeats.every(note => selected.has(note.time))).toBe(true);
       if (song.audioSegments) {
         expect(song.audioDurationSec).toBe(studio.audioDurationSec);
-        expect(simplified.length).toBeLessThan(original.length * 0.56);
+        expect(simplified.length).toBeGreaterThanOrEqual(original.length * 0.55);
+        expect(simplified.length).toBeLessThan(original.length * 0.85);
       } else {
         const backing = song.accompaniment!.map(note => note.atSec);
         expect([...selected, ...backing].sort((a, b) => a - b)).toEqual(original.map(n => n.time));
+      }
+    }
+
+    const baseConcert = METEOR_SONGS.find(s => s.id === 'ost_base_music')!;
+    const alertConcert = METEOR_SONGS.find(s => s.id === 'ost_frentic_music')!;
+    const baseNps = baseConcert.notes.length / baseConcert.audioDurationSec!;
+    const alertNps = alertConcert.notes.length / alertConcert.audioDurationSec!;
+    expect(baseNps).toBeGreaterThan(1.85);
+    expect(alertNps).toBeGreaterThan(baseNps);
+
+    for (const ost of GAME_OST_SONGS) {
+      expect(ost.instrument).toBe('PIANO');
+      for (const note of ost.notes) {
+        expect(note.midi).toBeGreaterThanOrEqual(60);
+        expect(note.midi).toBeLessThanOrEqual(84);
+        expect(note.bassMidi).toBeGreaterThanOrEqual(41);
+        expect(note.bassMidi).toBeLessThanOrEqual(59);
       }
     }
   });

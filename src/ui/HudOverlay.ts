@@ -208,8 +208,6 @@ export class HudOverlay {
   private readonly heldMusicKeys = new Map<string, number>();
   private readonly musicKeyTimeouts = new Map<number, number>();
   private readonly musicSongBtns = new Map<string, HTMLButtonElement>();
-  private originalSoundBtn!: HTMLButtonElement;
-  private useOriginalSound = false;
   private musicDemoBtn!: HTMLButtonElement;
   private meteorRhythmBtn!: HTMLButtonElement;
   private musicGuidePromptEl!: HTMLSpanElement;
@@ -438,8 +436,6 @@ export class HudOverlay {
     this.musicBeatOn = false;
     this.musicDemoOn = false;
     this.activeSongId = null;
-    this.originalSoundBtn.style.display = 'none';
-    this.setOriginalSound(false);
     this.activeGuideMidi = null;
     if (this.musicBeatBtn) {
       this.musicBeatBtn.classList.remove('active');
@@ -448,7 +444,7 @@ export class HudOverlay {
     if (this.musicDemoBtn) {
       this.musicDemoBtn.style.display = 'none';
       this.musicDemoBtn.classList.remove('active');
-      this.musicDemoBtn.textContent = 'Escuchar';
+      this.musicDemoBtn.textContent = '▶ Escuchar';
     }
     for (const [id, btn] of this.musicSongBtns.entries()) {
       btn.classList.toggle('active', id === 'FREE');
@@ -461,27 +457,6 @@ export class HudOverlay {
       this.musicNoteBadge.textContent = 'Toca el piano o camina sobre las teclas 3D';
     }
     this.refreshGuideKeyHighlight();
-  }
-
-  isOriginalSound(): boolean {
-    return this.useOriginalSound;
-  }
-
-  private setOriginalSound(enabled: boolean): void {
-    this.useOriginalSound = enabled;
-    this.originalSoundBtn.classList.toggle('active', enabled);
-    this.originalSoundBtn.setAttribute('aria-pressed', String(enabled));
-    for (const [id, button] of this.musicInstrumentBtns) {
-      button.classList.toggle('active', (!enabled || this.originalSoundBtn.disabled) && id === this.musicInstrument);
-    }
-  }
-
-  private changeTimbre(original: boolean): void {
-    if (this.musicDemoOn) {
-      this.setSongDemoPlaying(false);
-      this.callbacks.onToggleSongDemo?.(false);
-    }
-    this.setOriginalSound(original);
   }
 
   setMusicInstrument(inst: InstrumentId): void {
@@ -503,7 +478,7 @@ export class HudOverlay {
     this.musicDemoOn = playing;
     if (this.musicDemoBtn) {
       this.musicDemoBtn.classList.toggle('active', playing);
-      this.musicDemoBtn.textContent = playing ? 'Detener' : 'Escuchar';
+      this.musicDemoBtn.textContent = playing ? '⏸ Pausar' : '▶ Escuchar';
     }
   }
 
@@ -1899,19 +1874,15 @@ export class HudOverlay {
       b.onclick = () => {
         audioSystem.unlock();
         audioSystem.playUiClick();
-        this.musicInstrument = opt.id;
-        this.changeTimbre(false);
+        if (this.musicDemoOn) {
+          this.setSongDemoPlaying(false);
+          this.callbacks.onToggleSongDemo?.(false);
+        }
+        this.setMusicInstrument(opt.id);
       };
       this.musicInstrumentBtns.set(opt.id, b);
       instGroup.appendChild(b);
     }
-
-    this.originalSoundBtn = document.createElement('button');
-    this.originalSoundBtn.className = 'rex-music-pill';
-    this.originalSoundBtn.style.display = 'none';
-    this.originalSoundBtn.title = 'Cada acierto reproduce esa parte de la melodía grabada';
-    this.originalSoundBtn.onclick = () => this.changeTimbre(true);
-    instGroup.appendChild(this.originalSoundBtn);
 
     const octGroup = document.createElement('div');
     octGroup.className = 'rex-music-group';
@@ -2011,19 +1982,6 @@ export class HudOverlay {
         this.musicDemoBtn.style.display = this.activeSongId ? 'inline-block' : 'none';
         this.setSongDemoPlaying(false);
         this.callbacks.onSelectGuidedSong?.(this.activeSongId);
-        const parts = GAME_OST_SONGS.find(song => song.id === id)?.audioSegments;
-        this.originalSoundBtn.style.display = parts ? 'inline-block' : 'none';
-        this.originalSoundBtn.disabled = !!parts;
-        this.setOriginalSound(!!parts);
-        if (parts) {
-          this.originalSoundBtn.textContent = 'Cargando melodía…';
-          void audioSystem.prepareGuide(parts).then(ready => {
-            if (this.activeSongId !== id) return;
-            this.originalSoundBtn.textContent = ready ? 'Sonido original' : 'Grabación no disponible';
-            this.originalSoundBtn.disabled = !ready;
-            this.setOriginalSound(ready && this.useOriginalSound);
-          });
-        }
       };
       this.musicSongBtns.set(id, btn);
       songGroup.appendChild(btn);
@@ -2039,7 +1997,7 @@ export class HudOverlay {
 
     this.musicDemoBtn = document.createElement('button');
     this.musicDemoBtn.className = 'rex-music-pill';
-    this.musicDemoBtn.textContent = 'Escuchar';
+    this.musicDemoBtn.textContent = '▶ Escuchar';
     this.musicDemoBtn.style.display = 'none';
     this.musicDemoBtn.onclick = () => {
       audioSystem.unlock();

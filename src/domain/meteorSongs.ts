@@ -26,10 +26,10 @@ function soundtrack(
   const notes: GuidedSongNote[] = [];
   for (const { chart } of parts) {
     const { bpm, rows, duration } = chart;
-    rows.forEach(([onset, midi, lane, hold], index) => {
+    rows.forEach(([onset, midi, lane, hold, bassMidi], index) => {
       const next = rows[index + 1]?.[0] ?? duration * 100;
       notes.push({
-        atSec: elapsed + onset / 100, midi, lane, bpm,
+        atSec: elapsed + onset / 100, midi, bassMidi, lane, bpm,
         beats: (next - onset) * bpm / 6000,
         holdBeats: hold * bpm / 6000,
       });
@@ -39,7 +39,7 @@ function soundtrack(
   return {
     id, title, difficultyLabel: difficulty,
     originNote: `Banda sonora · ${notes.length} notas`,
-    instrument: parts[0] === taqueria ? 'MARIMBA' : 'SYNTH',
+    instrument: 'PIANO',
     bpm: parts[0].chart.bpm, notes, audioUrl: parts[0].url, audioDurationSec: elapsed,
     audioSegments: parts.map(({ url, label, chart }) => ({
       guideUrl: url.replace('/audio/', '/audio/guide/').replace('.wav', '.ogg'),

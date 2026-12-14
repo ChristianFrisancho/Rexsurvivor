@@ -209,7 +209,7 @@ export class MusicSampler {
     this.gate.gain.setTargetAtTime(1, at, 0.004);
     this.melody.gain.cancelScheduledValues(at);
     this.melody.gain.setTargetAtTime(1, at, 0.006);
-    this.melody.gain.setTargetAtTime(0.16, at + length, 0.035);
+    this.melody.gain.setTargetAtTime(0.06, at + length, 0.035);
   }
 
   interrupt(): void {
