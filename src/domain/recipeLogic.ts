@@ -40,6 +40,7 @@ export function createEmptyAssemblySlots(): AssemblySlots {
     hasTortilla: false,
     hasCookedMeat: false,
     choppedChilies: 0,
+    isBurned: false,
   };
 }
 
@@ -189,7 +190,7 @@ export function canAcceptAssemblyItem(
   slots: AssemblySlots,
   item: CarriedItem | null,
 ): boolean {
-  if (!item) {
+  if (!item || slots.isBurned) {
     return false;
   }
   if (item.type === 'TORTILLA') {
@@ -221,7 +222,12 @@ export function applyAssemblyItem(
 }
 
 export function getAssemblyResult(slots: AssemblySlots): IngredientType | null {
-  if (!slots.hasTortilla || !slots.hasCookedMeat || slots.choppedChilies < 1) {
+  if (
+    slots.isBurned ||
+    !slots.hasTortilla ||
+    !slots.hasCookedMeat ||
+    slots.choppedChilies < 1
+  ) {
     return null;
   }
   if (slots.choppedChilies >= 2) {

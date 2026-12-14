@@ -294,6 +294,71 @@ export class KitchenManager3D {
     return hit;
   }
 
+  applyFlameToFoodInCone(
+    source: DinoController3D,
+    dinos: DinoController3D[],
+    rangeMeters: number,
+  ): DinoController3D[] {
+    const meatCarriers: DinoController3D[] = [];
+    const isInCone = (wx: number, wz: number): boolean => {
+      const dx = wx - source.x;
+      const dz = wz - source.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist > rangeMeters) return false;
+      const dot =
+        dist > 0 ? (dx / dist) * source.facingX + (dz / dist) * source.facingZ : 1;
+      return dot >= 0.35;
+    };
+
+    for (const dino of dinos) {
+      const item = dino.carriedItem;
+      if (!item || (dino !== source && !isInCone(dino.x, dino.z))) continue;
+      if (item.type === 'MEAT') {
+        meatCarriers.push(dino);
+        if (item.state === 'RAW' || item.state === 'CHOPPED') {
+          dino.setCarriedItem({ ...item, state: 'COOKED' });
+        }
+      } else if (item.type === 'TACO_CLASSIC' || item.type === 'TACO_SPICY') {
+        dino.setCarriedItem({ ...item, state: 'BURNED' });
+      }
+    }
+
+    for (const item of this.groundItems) {
+      if (!isInCone(item.wx, item.wz)) continue;
+      if (
+        item.item.type === 'MEAT' &&
+        (item.item.state === 'RAW' || item.item.state === 'CHOPPED')
+      ) {
+        this.replaceGroundItem(item, { ...item.item, state: 'COOKED' });
+      } else if (item.item.type === 'TACO_CLASSIC' || item.item.type === 'TACO_SPICY') {
+        this.replaceGroundItem(item, { ...item.item, state: 'BURNED' });
+      }
+    }
+
+    for (const station of this.stations) {
+      if (!isInCone(station.wx, station.wz)) continue;
+      if (
+        station.type === 'CHOP_BOARD' &&
+        station.boardItem?.type === 'MEAT' &&
+        (station.boardItem.state === 'RAW' || station.boardItem.state === 'CHOPPED')
+      ) {
+        station.boardItem = { ...station.boardItem, state: 'COOKED' };
+        station.chopElapsed = 0;
+        this.syncStationPreview(station);
+      } else if (
+        station.type === 'ASSEMBLY' &&
+        !station.assembly.isBurned &&
+        (station.assembly.hasTortilla ||
+          station.assembly.hasCookedMeat ||
+          station.assembly.choppedChilies > 0)
+      ) {
+        station.assembly = { ...station.assembly, isBurned: true };
+        this.syncStationPreview(station);
+      }
+    }
+    return meatCarriers;
+  }
+
   findPterodactylLootTarget(): {
     kind: 'ASSEMBLY_TACO' | 'GROUND_ITEM' | 'CRATE';
     id: string;
@@ -760,7 +825,7 @@ export class KitchenManager3D {
           return false;
         }
         if (s.boardItem && !dino.carriedItem) {
-          if (s.boardItem.state === 'CHOPPED') {
+          if (s.boardItem.state === 'CHOPPED' || s.boardItem.state === 'COOKED') {
             dino.setCarriedItem(s.boardItem);
             s.boardItem = null;
             s.chopElapsed = 0;
@@ -808,6 +873,19 @@ export class KitchenManager3D {
         return false;
 
       case 'ASSEMBLY':
+        if (s.assembly.isBurned) {
+          if (!dino.carriedItem) {
+            const taco = getAssemblyResult({ ...s.assembly, isBurned: false });
+            dino.setCarriedItem({
+              type: taco ?? 'TACO_CLASSIC',
+              state: 'BURNED',
+            });
+            s.assembly = createEmptyAssemblySlots();
+            this.syncStationPreview(s);
+            return true;
+          }
+          return false;
+        }
         if (dino.carriedItem && canAcceptAssemblyItem(s.assembly, dino.carriedItem)) {
           const updated = applyAssemblyItem(s.assembly, dino.carriedItem);
           if (updated) {
@@ -1003,19 +1081,21 @@ export class KitchenManager3D {
         out.push({ id: s.id, wx: s.wx, wy: 1.9, wz: s.wz, text, color, progress, progressColor });
       } else if (s.type === 'ASSEMBLY') {
         const res = getAssemblyResult(s.assembly);
-        const text = res
-          ? res === 'TACO_SPICY'
-            ? '🔥 +25% ¡LISTO!'
-            : '🌮 +15% ¡LISTO!'
-          : 'ENSAMBLE';
+        const text = s.assembly.isBurned
+          ? 'QUEMADO'
+          : res
+            ? res === 'TACO_SPICY'
+              ? '🔥 +25% ¡LISTO!'
+              : '🌮 +15% ¡LISTO!'
+            : 'ENSAMBLE';
         out.push({
           id: s.id,
           wx: s.wx,
           wy: 1.95,
           wz: s.wz,
           text,
-          color: res ? '#fef08a' : '#e2e8f0',
-          isGoldReady: res !== null,
+          color: s.assembly.isBurned ? '#ef4444' : res ? '#fef08a' : '#e2e8f0',
+          isGoldReady: res !== null && !s.assembly.isBurned,
           assemblyBadges: [
             { icon: '🫓', filled: s.assembly.hasTortilla },
             { icon: '🥩', filled: s.assembly.hasCookedMeat },
@@ -1152,6 +1232,17 @@ export class KitchenManager3D {
     }
   }
 
+  private replaceGroundItem(groundItem: GroundItem3D, item: CarriedItem): void {
+    const mesh = this.factory.createItemMesh(item);
+    mesh.position.copy(groundItem.mesh.position);
+    mesh.rotation.copy(groundItem.mesh.rotation);
+    mesh.scale.copy(groundItem.mesh.scale);
+    this.scene.remove(groundItem.mesh);
+    this.scene.add(mesh);
+    groundItem.item = item;
+    groundItem.mesh = mesh;
+  }
+
   private syncStationPreview(s: Station3D): void {
     if (s.itemPreview) {
       s.itemAnchor.remove(s.itemPreview);
@@ -1159,6 +1250,17 @@ export class KitchenManager3D {
     }
 
     if (s.type === 'ASSEMBLY') {
+      if (s.assembly.isBurned) {
+        const taco = getAssemblyResult({ ...s.assembly, isBurned: false });
+        s.itemPreview = this.factory.createItemMesh({
+          type: taco ?? 'TACO_CLASSIC',
+          state: 'BURNED',
+        });
+        s.itemPreview.scale.setScalar(1.2);
+        s.itemAnchor.add(s.itemPreview);
+        return;
+      }
+
       const res = getAssemblyResult(s.assembly);
       if (res) {
         s.itemPreview = this.factory.createItemMesh({ type: res, state: 'READY' });

@@ -337,6 +337,31 @@ export class FoodMeshBuilder {
       plate.receiveShadow = true;
       g.add(plate);
 
+      if (item.state === 'BURNED') {
+        const charMat = this.getMat(
+          'food_meat_burned',
+          () =>
+            new THREE.MeshStandardMaterial({
+              color: 0x111827,
+              emissive: 0x9a3412,
+              emissiveIntensity: 0.45,
+              roughness: 0.92,
+            }),
+        );
+        const charredShell = new THREE.Mesh(this.getTacoShellGeo(), charMat);
+        charredShell.position.y = 0.05;
+        charredShell.castShadow = true;
+        g.add(charredShell);
+        for (let i = 0; i < 5; i++) {
+          const charredFilling = new THREE.Mesh(this.diced, charMat);
+          charredFilling.scale.set(0.16, 0.12, 0.14);
+          charredFilling.position.set(((i % 3) - 1) * 0.055, 0.21, -0.12 + i * 0.06);
+          charredFilling.castShadow = true;
+          g.add(charredFilling);
+        }
+        return g;
+      }
+
       // Folded U-shaped golden corn tortilla shell
       const shellMat = spicy
         ? this.getMat(

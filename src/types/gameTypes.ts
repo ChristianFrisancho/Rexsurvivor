@@ -75,6 +75,7 @@ export interface AssemblySlots {
   hasTortilla: boolean;
   hasCookedMeat: boolean;
   choppedChilies: number;
+  isBurned?: boolean;
 }
 
 export interface Point2D {

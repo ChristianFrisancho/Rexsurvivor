@@ -1562,6 +1562,24 @@ export class GameApp3D {
       dino.facingZ,
       GAME_CONFIG.dinos.flameRangePx / WORLD_UNITS_PER_METER,
     );
+    const flameHitMeatCarriers = this.kitchen.applyFlameToFoodInCone(
+      dino,
+      [this.dino1, this.dino2],
+      GAME_CONFIG.dinos.flameRangePx / WORLD_UNITS_PER_METER,
+    );
+    if (this.mode === '1P') {
+      const bot = this.activeDino === this.dino1 ? this.dino2 : this.dino1;
+      const carriedMeat = bot.carriedItem;
+      if (flameHitMeatCarriers.includes(bot) && carriedMeat?.type === 'MEAT') {
+        this.kitchen.spawnGroundItem(bot.x, bot.z, carriedMeat);
+        bot.setCarriedItem(null);
+        bot.dinobotState = 'IDLE';
+        bot.dinobotHarvestTimer = 0;
+        bot.dinobotTargetNodeId = null;
+        this.dinobotNavigator.reset();
+        this.dinobotFollowing = false;
+      }
+    }
     if (!hitComal) {
       this.hazards.spawnFire(
         dino.x + dino.facingX * 2.8,
