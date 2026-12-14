@@ -1,8 +1,10 @@
 import type { RhythmFrame } from '../domain/meteorRhythm';
+import type { GuidedSong } from '../domain/musicSongs';
 import './rhythmStage.css';
 
 const LANE_KEYS = ['D', 'F', 'J', 'K'] as const;
 const STRIKE_PERCENT = 84;
+const INSTRUMENT_LABEL = { PIANO: 'Piano', GUITAR: 'Guitarra', MARIMBA: 'Marimba', SYNTH: 'Sintetizador' } as const;
 const FEEDBACK_TEXT: Record<RhythmFrame['feedback'], string> = {
   ready: 'Atrapa el ritmo',
   hit: '¡Impacto!',
@@ -19,6 +21,8 @@ export class RhythmStage {
   private readonly root: HTMLElement;
   private readonly previousFocus: HTMLElement | null;
   private readonly title: HTMLElement;
+  private readonly songSelect: HTMLSelectElement;
+  private readonly songMeta: HTMLElement;
   private readonly score: HTMLElement;
   private readonly streak: HTMLElement;
   private readonly hits: HTMLElement;
@@ -45,6 +49,8 @@ export class RhythmStage {
     onLane: (lane: number) => void,
     onRestart: () => void,
     onExit: () => void,
+    songs: readonly GuidedSong[],
+    onSelectSong: (song: GuidedSong) => void,
   ) {
     const document = host.ownerDocument;
     this.previousFocus = document.activeElement instanceof HTMLElement
@@ -70,6 +76,10 @@ export class RhythmStage {
             <button type="button" data-action="exit">Salir</button>
           </div>
         </header>
+        <div class="rex-rhythm-setlist">
+          <label>Repertorio <select data-stage="song"></select></label>
+          <span data-stage="songMeta"></span>
+        </div>
         <div class="rex-rhythm-stats">
           <div><span>Puntos</span><strong data-stage="score">0</strong></div>
           <div><span>Racha</span><strong data-stage="streak">0</strong></div>
@@ -102,6 +112,22 @@ export class RhythmStage {
       </div>`;
     const part = (name: string) => this.root.querySelector<HTMLElement>(`[data-stage="${name}"]`)!;
     this.title = part('title');
+    this.songSelect = this.root.querySelector<HTMLSelectElement>('[data-stage="song"]')!;
+    this.songMeta = part('songMeta');
+    const setlist = new Map(songs.map((song) => [song.id, song]));
+    for (const song of songs) {
+      const option = document.createElement('option');
+      option.value = song.id;
+      option.textContent = song.title;
+      this.songSelect.append(option);
+    }
+    this.songSelect.addEventListener('change', () => {
+      const song = setlist.get(this.songSelect.value);
+      if (song) {
+        onSelectSong(song);
+        this.root.focus({ preventScroll: true });
+      }
+    }, { signal: this.events.signal });
     this.score = part('score');
     this.streak = part('streak');
     this.hits = part('hits');
@@ -158,6 +184,11 @@ export class RhythmStage {
 
     host.append(this.root);
     this.root.focus({ preventScroll: true });
+  }
+
+  setSong(song: GuidedSong): void {
+    this.songSelect.value = song.id;
+    setText(this.songMeta, `${INSTRUMENT_LABEL[song.instrument]} · ${song.bpm} BPM · ${song.notes.length} notas`);
   }
 
   update(frame: RhythmFrame): void {

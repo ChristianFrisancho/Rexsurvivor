@@ -35,6 +35,7 @@ import {
   type GuidedSong,
 } from '../domain/musicSongs';
 import { MeteorRhythm, RHYTHM_INTRO, RHYTHM_KEYS } from '../domain/meteorRhythm';
+import { METEOR_SONGS } from '../domain/meteorSongs';
 import { MUSIC_GROOVES, type MusicGroove } from '../domain/musicGrooves';
 import { selectCryoHuntSpots } from '../domain/laserOverheatLogic';
 import { getNextDinoClass } from '../domain/puzzleLogic';
@@ -1989,10 +1990,15 @@ export class GameApp3D {
       this.rhythmStage = new RhythmStage(
         this.container,
         (lane) => this.strikeMeteor(lane),
-        () => this.startMeteorRhythm(song),
+        () => {
+          if (this.meteorRhythm) this.startMeteorRhythm(this.meteorRhythm.song);
+        },
         () => this.stopMeteorRhythm(true),
+        METEOR_SONGS,
+        (track) => this.startMeteorRhythm(track),
       );
     }
+    this.rhythmStage.setSong(song);
     this.rhythmStage.update(this.meteorRhythm.frame());
   }
 
@@ -2499,6 +2505,7 @@ export class GameApp3D {
     window.addEventListener('keydown', (ev) => {
       if (this.hud.isTypingInInput()) return;
       if (this.meteorRhythm) {
+        if (ev.target instanceof HTMLSelectElement && ev.code !== 'Escape') return;
         const lane = RHYTHM_KEYS.findIndex((key) => key === ev.code);
         if (lane >= 0 || ev.code === 'Escape' || ev.code === 'KeyM') {
           ev.preventDefault();
