@@ -7,7 +7,7 @@
   display: grid;
   place-items: safe end center;
   max-height: 100dvh;
-  padding: clamp(6px, 2vmin, 20px);
+  padding: clamp(6px, 2vmin, 18px);
   overflow: auto;
   overscroll-behavior: contain;
   background: linear-gradient(180deg, #110a2450, transparent 33%, #110a2466);
@@ -20,21 +20,21 @@
 
 .rex-rhythm-shell {
   display: grid;
-  grid-template-rows: auto auto auto minmax(145px, 1fr) auto;
-  width: min(100%, 606px);
-  height: min(72%, 720px);
-  min-height: 310px;
-  padding: clamp(8px, 2vmin, 20px);
-  gap: clamp(6px, 1.6vmin, 14px);
-  border: 1px solid #ac80d7;
+  grid-template-rows: auto auto auto auto minmax(185px, 1fr) auto;
+  width: min(100%, 660px);
+  height: min(92%, 700px);
+  min-height: 360px;
+  padding: clamp(8px, 1.8vmin, 16px);
+  gap: clamp(5px, 1.2vmin, 10px);
+  border: 1.5px solid #ac80d7;
   border-radius: 16px;
-  background: linear-gradient(165deg, #272044, #171228 54%, #211433);
-  box-shadow: 0 16px 62px #090512bb, inset 0 1px #f7d5ff38;
+  background: linear-gradient(165deg, #272044, #140f25 56%, #211433);
+  box-shadow: 0 16px 62px #090512cc, inset 0 1px #f7d5ff38;
 }
 
 .rex-rhythm-live {
   position: absolute;
-  inset: clamp(14px, 3vw, 48px) auto auto clamp(14px, 3vw, 48px);
+  inset: clamp(14px, 3vw, 44px) auto auto clamp(14px, 3vw, 44px);
   display: grid;
   gap: 3px;
   pointer-events: none;
@@ -42,28 +42,28 @@
 }
 
 .rex-rhythm-live span {
-  color: #ffd38d;
-  font-size: .72rem;
+  color: #38bdf8;
+  font-size: 0.74rem;
   font-weight: 800;
-  letter-spacing: .14em;
+  letter-spacing: 0.14em;
   text-transform: uppercase;
 }
 
 .rex-rhythm-live strong {
-  font-size: clamp(1.12rem, 2.7vw, 2.25rem);
+  font-size: clamp(1.1rem, 2.5vw, 2.05rem);
 }
 
 @media (min-width: 880px) and (min-aspect-ratio: 5/4) {
   .rex-rhythm {
     align-items: safe center;
     justify-items: end;
-    padding-inline: clamp(18px, 3vw, 54px);
-    background: linear-gradient(90deg, #10091e38 0%, transparent 34%, #110a2480 61%, #110a24e0);
+    padding-inline: clamp(16px, 2.5vw, 42px);
+    background: linear-gradient(90deg, #10091e38 0%, transparent 36%, #110a2480 61%, #110a24e4);
   }
 
   .rex-rhythm-shell {
-    width: min(43vw, 606px);
-    height: min(100%, 760px);
+    width: min(49vw, 660px);
+    height: min(98%, 696px);
   }
 }
 
@@ -81,15 +81,15 @@
 
 .rex-rhythm-label {
   color: #f1baed;
-  font-size: .68rem;
+  font-size: 0.68rem;
   font-weight: 800;
-  letter-spacing: .1em;
+  letter-spacing: 0.1em;
   text-transform: uppercase;
 }
 
 .rex-rhythm-heading h2 {
   margin-top: 2px;
-  font-size: clamp(1rem, 4.4vmin, 1.8rem);
+  font-size: clamp(0.95rem, 3.2vmin, 1.45rem);
   line-height: 1.1;
   overflow-wrap: anywhere;
 }
@@ -97,32 +97,32 @@
 .rex-rhythm-actions {
   display: flex;
   flex-shrink: 0;
-  gap: 4px;
+  gap: 5px;
 }
 
 .rex-rhythm-setlist {
   display: flex;
   align-items: end;
   flex-wrap: wrap;
-  gap: 5px 12px;
+  gap: 4px 10px;
   min-width: 0;
   color: var(--rhythm-muted);
-  font-size: .75rem;
+  font-size: 0.74rem;
 }
 
 .rex-rhythm-setlist label {
   display: grid;
   flex: 1 1 11rem;
   min-width: 0;
-  gap: 3px;
+  gap: 2px;
 }
 
 .rex-rhythm-setlist select {
   width: 100%;
-  min-height: 32px;
+  min-height: 30px;
   border: 1px solid var(--rhythm-border);
   border-radius: 8px;
-  padding: 4px 8px;
+  padding: 3px 8px;
   color: #fff3ff;
   background: #201a36;
   font: inherit;
@@ -130,14 +130,85 @@
 }
 
 .rex-rhythm-setlist > span {
-  padding-block-end: 7px;
+  padding-block-end: 6px;
+}
+
+/* 9-HP Shield Bar */
+.rex-rhythm-health {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 10px;
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.78);
+  transition: border-color 180ms ease, background 180ms ease;
+}
+
+.rex-rhythm-health.is-critical {
+  border-color: #ef4444;
+  background: rgba(127, 29, 29, 0.65);
+  animation: rex-rhythm-health-pulse 0.65s ease-in-out infinite alternate;
+}
+
+.rex-rhythm-health.is-empty {
+  border-color: #dc2626;
+  background: rgba(69, 10, 10, 0.85);
+}
+
+.rex-rhythm-health-label {
+  font-size: 0.75rem;
+  font-weight: 800;
+  color: #e2e8f0;
+  white-space: nowrap;
+}
+
+.rex-rhythm-health-label strong {
+  color: #4ade80;
+  margin-left: 4px;
+}
+
+.rex-rhythm-health.is-critical .rex-rhythm-health-label strong,
+.rex-rhythm-health.is-empty .rex-rhythm-health-label strong {
+  color: #fca5a5;
+}
+
+.rex-rhythm-pips {
+  display: grid;
+  grid-template-columns: repeat(9, minmax(0, 1fr));
+  gap: 4px;
+  flex: 1;
+  max-width: 310px;
+}
+
+.rex-rhythm-pip {
+  height: 11px;
+  border-radius: 4px;
+  background: linear-gradient(180deg, #4ade80, #16a34a);
+  border: 1px solid rgba(187, 247, 208, 0.85);
+  box-shadow: 0 0 8px rgba(74, 222, 128, 0.65);
+  transition: transform 180ms ease, opacity 180ms ease, background 180ms ease;
+}
+
+.rex-rhythm-health.is-critical .rex-rhythm-pip:not(.lost) {
+  background: linear-gradient(180deg, #fbbf24, #ef4444);
+  border-color: #fecaca;
+  box-shadow: 0 0 9px rgba(239, 68, 68, 0.75);
+}
+
+.rex-rhythm-pip.lost {
+  background: rgba(30, 41, 59, 0.8);
+  border-color: rgba(100, 116, 139, 0.38);
+  box-shadow: none;
+  opacity: 0.45;
+  transform: scaleY(0.65);
 }
 
 .rex-rhythm-actions button,
 .rex-rhythm-pad {
-  min-height: 44px;
   border: 1px solid var(--rhythm-border);
-  border-radius: 8px;
+  border-radius: 10px;
   background: #312444;
   color: inherit;
   font: inherit;
@@ -147,9 +218,10 @@
 }
 
 .rex-rhythm-actions button {
+  min-height: 38px;
   min-width: 44px;
-  padding-inline: clamp(6px, 1.6vmin, 12px);
-  font-size: .78rem;
+  padding-inline: clamp(8px, 1.5vmin, 13px);
+  font-size: 0.78rem;
 }
 
 .rex-rhythm-actions button:hover {
@@ -184,7 +256,7 @@
 .rex-rhythm-stats span,
 .rex-rhythm-result > span {
   color: var(--rhythm-muted);
-  font-size: .72rem;
+  font-size: 0.7rem;
 }
 
 .rex-rhythm-stats strong,
@@ -197,14 +269,23 @@
   position: relative;
   display: grid;
   grid-template-rows: minmax(0, 1fr) auto;
-  gap: 4px;
+  gap: 6px;
   isolation: isolate;
+}
+
+.rex-rhythm-board.is-crashing {
+  animation: rex-rhythm-crash-shake 320ms cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+}
+
+.rex-rhythm-board.is-crashing .rex-rhythm-rail {
+  border-color: #ef4444;
+  box-shadow: inset 0 0 36px rgba(239, 68, 68, 0.55);
 }
 
 .rex-rhythm-rail,
 .rex-rhythm-pads {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
 }
 
 .rex-rhythm-rail,
@@ -215,33 +296,44 @@
 .rex-rhythm-rail {
   touch-action: manipulation;
   overflow: hidden;
-  border: 1px solid #705493;
+  border: 1.5px solid #705493;
   border-radius: 10px;
-  background: #0f0c1c;
+  background: #0c0918;
 }
 
-.rex-rhythm [data-lane="0"] { --rhythm-lane-color: #6de8ff; }
-.rex-rhythm [data-lane="1"] { --rhythm-lane-color: #e8a4ff; }
-.rex-rhythm [data-lane="2"] { --rhythm-lane-color: #ff9ec7; }
-.rex-rhythm [data-lane="3"] { --rhythm-lane-color: #ffe286; }
+/* 5 Distinct Neon Piano Tiles Colors */
+.rex-rhythm [data-lane="0"] { --rhythm-lane-color: #38bdf8; }
+.rex-rhythm [data-lane="1"] { --rhythm-lane-color: #c084fc; }
+.rex-rhythm [data-lane="2"] { --rhythm-lane-color: #ff70a6; }
+.rex-rhythm [data-lane="3"] { --rhythm-lane-color: #fde047; }
+.rex-rhythm [data-lane="4"] { --rhythm-lane-color: #4ade80; }
 
 .rex-rhythm-lane {
   position: relative;
+  overflow: hidden;
+  background:
+    repeating-linear-gradient(to bottom, #dcb5ff16 0 1px, transparent 1px 25%),
+    linear-gradient(180deg, rgba(15, 12, 28, 0.8), #23193b 86%, #130d24);
+  transition: background 90ms ease;
+}
+
+.rex-rhythm-lane.is-pressed,
+.rex-rhythm-lane.is-hold-active {
   background:
     repeating-linear-gradient(to bottom, #dcb5ff18 0 1px, transparent 1px 25%),
-    linear-gradient(180deg, transparent, #32244e 84%, #171126);
+    linear-gradient(180deg, transparent, color-mix(in srgb, var(--rhythm-lane-color) 20%, #1d1433) 86%, #140f26);
 }
 
 .rex-rhythm-lane + .rex-rhythm-lane {
-  border-left: 1px solid var(--rhythm-border);
+  border-left: 1px solid rgba(148, 163, 184, 0.2);
 }
 
 .rex-rhythm-lane::before {
   content: attr(data-key);
   position: absolute;
   inset: 6px 0 auto;
-  color: #e3caff57;
-  font-size: .75rem;
+  color: rgba(227, 202, 255, 0.35);
+  font-size: 0.72rem;
   font-weight: 800;
   text-align: center;
 }
@@ -250,66 +342,159 @@
   content: '';
   position: absolute;
   top: var(--rhythm-strike);
-  inset-inline: 4px;
-  height: 3px;
+  inset-inline: 3px;
+  height: 3.5px;
   transform: translateY(-50%);
   border-radius: 4px;
   background: var(--rhythm-lane-color);
   box-shadow: 0 0 12px var(--rhythm-lane-color);
 }
 
-.rex-rhythm-meteor {
+/* Piano Tiles Cards + Sustained Hold Laser Bars */
+.rex-rhythm-tile {
   position: absolute;
   z-index: 1;
   left: 50%;
-  width: clamp(17px, 4vmin, 30px);
-  aspect-ratio: 1;
+  width: 82%;
+  height: clamp(32px, 5.4vmin, 46px);
   transform: translate(-50%, -50%);
-  border: 1px solid #fff6e0;
-  border-radius: 40% 60% 54% 46%;
-  background: radial-gradient(circle at 62% 66%, #fff 1px, var(--rhythm-lane-color) 36%, #522359 100%);
-  box-shadow: 0 0 13px var(--rhythm-lane-color);
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  border: 1.5px solid #fff7ed;
+  background: linear-gradient(180deg, #ffffff 0%, var(--rhythm-lane-color) 32%, #1e1b4b 100%);
+  box-shadow: 0 0 14px var(--rhythm-lane-color), inset 0 2px 4px rgba(255, 255, 255, 0.65);
 }
 
-.rex-rhythm-meteor::before {
-  content: '';
+.rex-tile-core {
+  font-size: 0.92rem;
+  line-height: 1;
+  filter: drop-shadow(0 1px 4px rgba(0, 0, 0, 0.75));
+}
+
+.rex-rhythm-tile.is-hold {
+  transform: translateX(-50%);
+  align-items: end;
+  padding-bottom: 5px;
+  border-radius: 10px;
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--rhythm-lane-color) 42%, #0f172a) 0%,
+    var(--rhythm-lane-color) 92%
+  );
+  overflow: hidden;
+}
+
+.rex-rhythm-tile.is-hold.is-holding {
+  border-color: #ffffff;
+  box-shadow: 0 0 22px #ffffff, 0 0 16px var(--rhythm-lane-color);
+}
+
+.rex-tile-hold-fill {
   position: absolute;
-  bottom: 70%;
-  left: 29%;
-  width: 42%;
-  height: 130%;
-  border-radius: 70% 70% 0 0;
-  background: linear-gradient(transparent, var(--rhythm-lane-color));
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 0%;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.88), rgba(255, 255, 255, 0.25));
+  pointer-events: none;
 }
 
+.rex-rhythm-tile.is-hold .rex-tile-core {
+  position: relative;
+  z-index: 1;
+}
+
+/* Continuous Plasma Twin Beams during Hold */
+.rex-rhythm-hold-beams {
+  position: absolute;
+  inset: 0 0 6px;
+  pointer-events: none;
+  opacity: 0;
+  z-index: 1;
+}
+
+.rex-rhythm-lane.is-hold-active .rex-rhythm-hold-beams {
+  opacity: 1;
+}
+
+.rex-rhythm-hold-beam-l,
+.rex-rhythm-hold-beam-r {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 4px;
+  border-radius: 4px;
+  background: #ffffff;
+  box-shadow: 0 0 8px 2px var(--rhythm-lane-color), 0 0 18px 5px var(--rhythm-lane-color);
+  animation: rex-rhythm-plasma-flicker 110ms ease-in-out infinite alternate;
+}
+
+.rex-rhythm-hold-beam-l {
+  left: calc(50% - 9px);
+}
+
+.rex-rhythm-hold-beam-r {
+  left: calc(50% + 5px);
+}
+
+/* Bigger Glossy Piano-Tiles Keys */
 .rex-rhythm-pads {
   grid-row: 2;
-  gap: 4px;
+  gap: 6px;
 }
 
 .rex-rhythm-pad {
-  border-bottom: 3px solid var(--rhythm-lane-color);
-  color: var(--rhythm-lane-color);
-  font-size: 1rem;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 76px;
+  padding: 8px 4px 10px;
+  border: 1.5px solid color-mix(in srgb, var(--rhythm-lane-color) 48%, #475569);
+  border-bottom: 5px solid var(--rhythm-lane-color);
+  border-radius: 12px;
+  background: linear-gradient(180deg, #272242 0%, #151226 100%);
+  color: #f8fafc;
+  font-size: 1.28rem;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  transition: transform 70ms ease, background 70ms ease, box-shadow 70ms ease;
 }
 
-.rex-rhythm-pad:active:not(:disabled) {
+.rex-pad-bar {
+  width: 62%;
+  height: 4px;
+  border-radius: 999px;
   background: var(--rhythm-lane-color);
-  color: #1c1226;
+  box-shadow: 0 0 8px var(--rhythm-lane-color);
+}
+
+.rex-rhythm-pad:active:not(:disabled),
+.rex-rhythm-pad.is-pressed:not(:disabled) {
+  transform: translateY(3px) scale(0.98);
+  background: linear-gradient(180deg, var(--rhythm-lane-color) 0%, color-mix(in srgb, var(--rhythm-lane-color) 70%, #0f172a) 100%);
+  color: #090514;
+  box-shadow: 0 0 22px var(--rhythm-lane-color);
+}
+
+.rex-rhythm-pad.is-pressed:not(:disabled) .rex-pad-bar {
+  background: #ffffff;
 }
 
 .rex-rhythm-pad:disabled {
-  opacity: .65;
+  opacity: 0.6;
   cursor: default;
 }
 
 .rex-rhythm-countdown {
   position: absolute;
-  z-index: 2;
-  inset: 0 0 48px;
+  z-index: 3;
+  inset: 0 0 82px;
   display: grid;
   place-items: center;
-  background: #0f0c1c90;
+  background: #0f0c1c94;
   color: #fff1ae;
   font-size: clamp(2.5rem, 14vmin, 5rem);
   font-weight: 900;
@@ -325,18 +510,34 @@
   pointer-events: none;
 }
 
+/* Twin-Barrel Cannon Turret per Lane */
 .rex-rhythm-emitter {
   position: absolute;
-  inset: auto auto 1px 50%;
-  width: 24px;
-  height: 6px;
+  inset: auto auto 2px 50%;
+  width: 30px;
+  height: 11px;
   transform: translateX(-50%);
+  display: flex;
+  justify-content: space-between;
+  padding-inline: 5px;
   border: 1px solid var(--rhythm-lane-color);
-  border-radius: 5px 5px 2px 2px;
+  border-radius: 6px 6px 2px 2px;
   background: #1c1831;
-  box-shadow: 0 0 8px var(--rhythm-lane-color);
+  box-shadow: 0 0 10px var(--rhythm-lane-color);
 }
 
+.rex-rhythm-emitter i {
+  display: block;
+  width: 4px;
+  height: 9px;
+  margin-top: -5px;
+  border-radius: 2px;
+  background: #e2e8f0;
+  border: 1px solid var(--rhythm-lane-color);
+  box-shadow: 0 0 6px var(--rhythm-lane-color);
+}
+
+/* Dual Parallel Laser Beams */
 .rex-rhythm-shot {
   position: absolute;
   inset-block: 0;
@@ -349,28 +550,34 @@
   position: absolute;
   top: var(--impact-y);
   bottom: 4px;
-  left: -2px;
-  width: 4px;
+  width: 3.5px;
   border-radius: 6px 6px 1px 1px;
   background: #fff;
-  box-shadow: 0 0 5px 2px currentColor, 0 0 17px 5px currentColor;
+  box-shadow: 0 0 5px 2px currentColor, 0 0 16px 4px currentColor;
   transform-origin: center bottom;
   animation: rex-rhythm-fire 210ms ease-out both;
 }
 
+.rex-rhythm-beam-l {
+  left: -9px;
+}
+
+.rex-rhythm-beam-r {
+  left: 5.5px;
+}
+
 .rex-rhythm-shot[data-perfect="true"] .rex-rhythm-beam {
-  left: -3px;
-  width: 6px;
+  width: 4.5px;
 }
 
 .rex-rhythm-muzzle {
   position: absolute;
   bottom: -4px;
-  left: -14px;
-  width: 28px;
+  left: -17px;
+  width: 34px;
   height: 18px;
   border-radius: 50%;
-  background: radial-gradient(ellipse, white 8%, currentColor 30%, transparent 68%);
+  background: radial-gradient(ellipse, white 10%, currentColor 35%, transparent 72%);
   animation: rex-rhythm-fire 180ms ease-out both;
 }
 
@@ -383,8 +590,11 @@
   border: 2px solid var(--rhythm-lane-color);
   border-radius: 50%;
   background: radial-gradient(circle, #fffbe9 9%, var(--rhythm-lane-color) 28%, transparent 70%);
-  box-shadow: 0 -16px 0 -14px #fff, 15px -9px 0 -14px var(--rhythm-lane-color),
-    18px 9px 0 -14px var(--rhythm-lane-color), -15px -4px 0 -14px #fff,
+  box-shadow:
+    0 -16px 0 -14px #fff,
+    15px -9px 0 -14px var(--rhythm-lane-color),
+    18px 9px 0 -14px var(--rhythm-lane-color),
+    -15px -4px 0 -14px #fff,
     -12px 12px 0 -14px var(--rhythm-lane-color);
   animation: rex-rhythm-burst 330ms 36ms ease-out both;
 }
@@ -401,22 +611,51 @@
   animation: rex-rhythm-debris 290ms 43ms ease-out both;
 }
 
+.rex-rhythm-crash-wave {
+  position: absolute;
+  top: var(--rhythm-strike);
+  transform: translate(-50%, -50%);
+  padding: 2px 7px;
+  border-radius: 8px;
+  background: rgba(185, 28, 28, 0.92);
+  border: 1px solid #fecaca;
+  color: #ffffff;
+  font-size: 0.78rem;
+  font-weight: 900;
+  box-shadow: 0 0 18px rgba(239, 68, 68, 0.9);
+  animation: rex-rhythm-crash-pop 580ms ease-out forwards;
+}
+
 .rex-rhythm-footer {
   justify-content: center;
 }
 
 .rex-rhythm-feedback {
   color: #ffeaab;
-  font-size: .88rem;
+  font-size: 0.86rem;
   font-weight: 800;
 }
 
-.rex-rhythm[data-feedback="miss"] .rex-rhythm-feedback { color: #ffb4c5; }
-.rex-rhythm[data-feedback="cheer"] .rex-rhythm-feedback { color: #a6f1d6; }
+.rex-rhythm[data-feedback="miss"] .rex-rhythm-feedback {
+  color: #ffb4c5;
+}
+
+.rex-rhythm[data-feedback="crash"] .rex-rhythm-feedback,
+.rex-rhythm[data-feedback="defeat"] .rex-rhythm-feedback {
+  color: #fca5a5;
+}
+
+.rex-rhythm[data-feedback="hold"] .rex-rhythm-feedback {
+  color: #7dd3fc;
+}
+
+.rex-rhythm[data-feedback="cheer"] .rex-rhythm-feedback {
+  color: #a6f1d6;
+}
 
 .rex-rhythm-hint {
   color: var(--rhythm-muted);
-  font-size: .72rem;
+  font-size: 0.71rem;
   line-height: 1.2;
 }
 
@@ -426,12 +665,17 @@
   align-items: center;
   justify-content: center;
   gap: 4px;
-  padding: 8px;
+  padding: 12px;
   overflow: auto;
-  border: 1px solid #705493;
-  border-radius: 10px;
-  background: radial-gradient(ellipse at 50% 0%, #503366, #211532 70%);
+  border: 1.5px solid #38bdf8;
+  border-radius: 12px;
+  background: radial-gradient(ellipse at 50% 0%, #1e3a5f, #130f26 74%);
   text-align: center;
+}
+
+.rex-rhythm-result.is-defeat {
+  border-color: #ef4444;
+  background: radial-gradient(ellipse at 50% 0%, #7f1d1d, #1c0b16 74%);
 }
 
 .rex-rhythm-result h3 {
@@ -440,48 +684,126 @@
 
 .rex-rhythm-result-score {
   color: #ffeaab;
-  font-size: clamp(1.55rem, 7vmin, 3rem);
+  font-size: clamp(1.55rem, 6.5vmin, 2.8rem);
   line-height: 1;
 }
 
 .rex-rhythm-result p:not(.rex-rhythm-label) {
-  font-size: .82rem;
+  font-size: 0.84rem;
 }
 
 .rex-rhythm-result .rex-rhythm-actions {
-  margin-top: 4px;
+  margin-top: 6px;
 }
 
 @keyframes rex-rhythm-burst {
-  from { opacity: 1; transform: translate(-50%, -50%) scale(.35); }
-  to { opacity: 0; transform: translate(-50%, -50%) scale(2); }
+  from {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(0.35);
+  }
+  to {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(2);
+  }
 }
 
 @keyframes rex-rhythm-shot-life {
-  from { opacity: 1; }
-  80% { opacity: 1; }
-  to { opacity: 0; }
+  from {
+    opacity: 1;
+  }
+  80% {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
 }
 
 @keyframes rex-rhythm-fire {
-  from { opacity: .95; transform: scaleY(.1); }
-  20% { opacity: 1; transform: scaleY(1); }
-  to { opacity: 0; transform: scale(.5, 1); }
+  from {
+    opacity: 0.95;
+    transform: scaleY(0.1);
+  }
+  20% {
+    opacity: 1;
+    transform: scaleY(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(0.5, 1);
+  }
+}
+
+@keyframes rex-rhythm-plasma-flicker {
+  from {
+    opacity: 0.72;
+    transform: scaleX(0.85);
+  }
+  to {
+    opacity: 1;
+    transform: scaleX(1.22);
+  }
 }
 
 @keyframes rex-rhythm-debris {
-  from { opacity: 1; transform: translate(0, 0) rotate(0); }
-  to { opacity: 0; transform: translate(var(--dx), var(--dy)) rotate(140deg); }
+  from {
+    opacity: 1;
+    transform: translate(0, 0) rotate(0);
+  }
+  to {
+    opacity: 0;
+    transform: translate(var(--dx), var(--dy)) rotate(140deg);
+  }
+}
+
+@keyframes rex-rhythm-crash-shake {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+  20% {
+    transform: translate3d(-6px, 3px, 0);
+  }
+  40% {
+    transform: translate3d(6px, -3px, 0);
+  }
+  65% {
+    transform: translate3d(-4px, 2px, 0);
+  }
+}
+
+@keyframes rex-rhythm-crash-pop {
+  0% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(0.75);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -150%) scale(1.25);
+  }
+}
+
+@keyframes rex-rhythm-health-pulse {
+  from {
+    box-shadow: 0 0 6px rgba(239, 68, 68, 0.35);
+  }
+  to {
+    box-shadow: 0 0 18px rgba(239, 68, 68, 0.85);
+  }
 }
 
 @keyframes rex-rhythm-fade {
-  from { opacity: .7; }
-  to { opacity: 0; }
+  from {
+    opacity: 0.7;
+  }
+  to {
+    opacity: 0;
+  }
 }
 
 @media (max-height: 400px) {
   .rex-rhythm-shell {
-    grid-template-rows: auto auto auto minmax(120px, 1fr) auto;
+    grid-template-rows: auto auto auto auto minmax(120px, 1fr) auto;
     min-height: 310px;
   }
 
@@ -498,18 +820,21 @@
   }
 
   .rex-rhythm-shell {
-    width: min(68%, 470px);
+    width: min(72%, 520px);
     height: min(100%, 400px);
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .rex-rhythm-beam, .rex-rhythm-muzzle {
+  .rex-rhythm-beam,
+  .rex-rhythm-muzzle {
     box-shadow: none;
     animation: rex-rhythm-fade 160ms linear both;
   }
 
-  .rex-rhythm-burst i { display: none; }
+  .rex-rhythm-burst i {
+    display: none;
+  }
 
   .rex-rhythm-burst {
     transform: translate(-50%, -50%);

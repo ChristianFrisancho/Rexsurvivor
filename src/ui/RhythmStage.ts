@@ -1,21 +1,49 @@
-import type { MeteorImpact, RhythmFrame } from '../domain/meteorRhythm';
+import {
+  RHYTHM_KEY_LABELS,
+  type MeteorImpact,
+  type RhythmFrame,
+} from '../domain/meteorRhythm';
 import type { GuidedSong } from '../domain/musicSongs';
 import './rhythmStage.css';
 
-const LANE_KEYS = ['D', 'F', 'J', 'K'] as const;
-const STRIKE_PERCENT = 84;
-const INSTRUMENT_LABEL = { PIANO: 'Piano', GUITAR: 'Guitarra', MARIMBA: 'Marimba', SYNTH: 'Sintetizador' } as const;
-const DEBRIS = [[-30, -32], [7, -36], [34, -15], [27, 22], [-19, 29], [-37, 1]] as const;
+const STRIKE_PERCENT = 85;
+const INSTRUMENT_LABEL = {
+  PIANO: 'Piano',
+  GUITAR: 'Guitarra',
+  MARIMBA: 'Marimba',
+  SYNTH: 'Sintetizador',
+} as const;
+const DEBRIS = [
+  [-30, -32],
+  [7, -36],
+  [34, -15],
+  [27, 22],
+  [-19, 29],
+  [-37, 1],
+] as const;
+
 const FEEDBACK_TEXT: Record<RhythmFrame['feedback'], string> = {
-  ready: 'Atrapa el ritmo',
-  hit: '¡Impacto!',
-  miss: '¡Uy! Se escapó un meteoro',
-  cheer: '¡La grada ruge!',
-  finish: 'Fin de la canción',
+  ready: '¡Defiende el escenario con el Cañón Doble!',
+  hit: '¡Disparo doble certero!',
+  hold: '⚡ ¡Mantén presionado el rayo láser!',
+  miss: 'Tiro al vacío',
+  crash: '💥 ¡Impacto de meteorito! -1 Escudo',
+  cheer: '🔥 ¡La grada ruge!',
+  finish: '🏆 ¡Concierto sobrevivido!',
+  defeat: '💥 ¡9 meteoritos destruyeron el escudo!',
 };
 
 function setText(element: HTMLElement, text: string): void {
   if (element.textContent !== text) element.textContent = text;
+}
+
+function computeRhythmRank(hits: number, total: number, health: number): string {
+  if (health <= 0) return 'D';
+  const ratio = total > 0 ? hits / total : 1;
+  if (ratio >= 0.92 && health >= 7) return 'S';
+  if (ratio >= 0.8 && health >= 5) return 'A';
+  if (ratio >= 0.65) return 'B';
+  return 'C';
 }
 
 export class RhythmStage {
@@ -27,50 +55,61 @@ export class RhythmStage {
   private readonly score: HTMLElement;
   private readonly streak: HTMLElement;
   private readonly hits: HTMLElement;
+  private readonly healthCountEl: HTMLElement;
+  private readonly healthRowEl: HTMLElement;
+  private readonly healthPips: HTMLElement[] = [];
   private readonly countdown: HTMLElement;
   private readonly feedback: HTMLElement;
   private readonly board: HTMLElement;
   private readonly result: HTMLElement;
+  private readonly resultBadge: HTMLElement;
+  private readonly resultHeading: HTMLElement;
   private readonly resultScore: HTMLElement;
   private readonly resultHits: HTMLElement;
   private readonly resultBest: HTMLElement;
+  private readonly resultHealth: HTMLElement;
   private readonly toolbar: HTMLElement;
   private readonly lanes: HTMLElement[];
   private readonly laneButtons: HTMLButtonElement[];
   private readonly effects: HTMLElement;
   private readonly tiles = new Map<number, HTMLElement>();
   private readonly events = new AbortController();
+  private readonly activePointers = new Map<number, number>();
   private lastFeedbackId: number | null = null;
   private lastFeedback: RhythmFrame['feedback'] | null = null;
   private lastCrowdCueId = 0;
+  private lastCrashEventId = 0;
   private finished = false;
+  private crashTimerId: number | null = null;
 
   constructor(
     host: HTMLElement,
-    onLane: (lane: number) => void,
+    onLaneDown: (lane: number) => void,
+    onLaneUp: (lane: number) => void,
     onRestart: () => void,
     onExit: () => void,
     songs: readonly GuidedSong[],
     onSelectSong: (song: GuidedSong) => void,
   ) {
     const document = host.ownerDocument;
-    this.previousFocus = document.activeElement instanceof HTMLElement
-      ? document.activeElement
-      : null;
+    this.previousFocus =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
     this.root = document.createElement('section');
     this.root.className = 'rex-rhythm';
     this.root.tabIndex = -1;
-    this.root.setAttribute('aria-label', 'Meteoritos al ritmo');
+    this.root.setAttribute('aria-label', 'Piano Tiles · Cañón Doble');
     this.root.innerHTML = `
       <aside class="rex-rhythm-live" aria-hidden="true">
-        <span>En vivo</span>
-        <strong>Dúo jurásico</strong>
+        <span>Cañón Doble · En vivo</span>
+        <strong>Dúo Jurásico vs Meteoritos</strong>
       </aside>
       <div class="rex-rhythm-shell">
         <header class="rex-rhythm-header">
           <div class="rex-rhythm-heading">
-            <p class="rex-rhythm-label">Mundo musical · Meteoritos al ritmo</p>
-            <h2 data-stage="title">Meteoritos al ritmo</h2>
+            <p class="rex-rhythm-label">Piano Tiles · Cañón Láser Doble</p>
+            <h2 data-stage="title">Piano Tiles</h2>
           </div>
           <div class="rex-rhythm-actions" data-stage="toolbar">
             <button type="button" data-action="restart">Reiniciar</button>
@@ -81,6 +120,10 @@ export class RhythmStage {
           <label>Repertorio <select data-stage="song"></select></label>
           <span data-stage="songMeta"></span>
         </div>
+        <div class="rex-rhythm-health" data-stage="healthRow" aria-label="Vida del escenario">
+          <span class="rex-rhythm-health-label">❤️ Escudo <strong data-stage="healthCount">9 / 9</strong></span>
+          <div class="rex-rhythm-pips" data-stage="pips" aria-hidden="true"></div>
+        </div>
         <div class="rex-rhythm-stats">
           <div><span>Puntos</span><strong data-stage="score">0</strong></div>
           <div><span>Racha</span><strong data-stage="streak">0</strong></div>
@@ -90,15 +133,16 @@ export class RhythmStage {
           <div class="rex-rhythm-rail" data-stage="rail" aria-hidden="true"></div>
           <div class="rex-rhythm-effects" data-stage="effects" aria-hidden="true"></div>
           <div class="rex-rhythm-countdown" data-stage="countdown" role="status" hidden></div>
-          <div class="rex-rhythm-pads" data-stage="pads" role="group" aria-label="Carriles"></div>
+          <div class="rex-rhythm-pads" data-stage="pads" role="group" aria-label="Teclas de Piano Tiles"></div>
         </div>
         <div class="rex-rhythm-result" data-stage="result" tabindex="-1" aria-label="Resultados" hidden>
-          <p class="rex-rhythm-label">Resultados</p>
-          <h3>¡Fin de la canción!</h3>
+          <p class="rex-rhythm-label" data-stage="resultBadge">RANGO S</p>
+          <h3 data-stage="resultHeading">¡Concierto completado!</h3>
           <strong class="rex-rhythm-result-score" data-stage="resultScore">0</strong>
           <span>Puntos</span>
           <p data-stage="resultHits"></p>
           <p data-stage="resultBest"></p>
+          <p data-stage="resultHealth"></p>
           <div class="rex-rhythm-actions">
             <button type="button" data-action="restart">Volver a tocar</button>
             <button type="button" data-action="exit">Salir</button>
@@ -106,12 +150,14 @@ export class RhythmStage {
         </div>
         <footer class="rex-rhythm-footer">
           <div class="rex-rhythm-announcer">
-            <p class="rex-rhythm-feedback" data-stage="feedback" role="status" aria-live="polite">Atrapa el ritmo</p>
-            <p class="rex-rhythm-hint">Pulsa la tecla o toca el botón cuando el meteoro llegue a la línea.</p>
+            <p class="rex-rhythm-feedback" data-stage="feedback" role="status" aria-live="polite">¡Defiende el escenario con el Cañón Doble!</p>
+            <p class="rex-rhythm-hint">Teclas S · D · F · J · K (mantén en notas largas). ¡9 impactos de meteorito = Derrota!</p>
           </div>
         </footer>
       </div>`;
-    const part = (name: string) => this.root.querySelector<HTMLElement>(`[data-stage="${name}"]`)!;
+
+    const part = (name: string) =>
+      this.root.querySelector<HTMLElement>(`[data-stage="${name}"]`)!;
     this.title = part('title');
     this.songSelect = this.root.querySelector<HTMLSelectElement>('[data-stage="song"]')!;
     this.songMeta = part('songMeta');
@@ -122,23 +168,41 @@ export class RhythmStage {
       option.textContent = song.title;
       this.songSelect.append(option);
     }
-    this.songSelect.addEventListener('change', () => {
-      const song = setlist.get(this.songSelect.value);
-      if (song) {
-        onSelectSong(song);
-        this.root.focus({ preventScroll: true });
-      }
-    }, { signal: this.events.signal });
+    this.songSelect.addEventListener(
+      'change',
+      () => {
+        const song = setlist.get(this.songSelect.value);
+        if (song) {
+          onSelectSong(song);
+          this.root.focus({ preventScroll: true });
+        }
+      },
+      { signal: this.events.signal },
+    );
+
     this.score = part('score');
     this.streak = part('streak');
     this.hits = part('hits');
+    this.healthRowEl = part('healthRow');
+    this.healthCountEl = part('healthCount');
+    const pipsWrap = part('pips');
+    for (let i = 0; i < 9; i++) {
+      const pip = document.createElement('span');
+      pip.className = 'rex-rhythm-pip';
+      this.healthPips.push(pip);
+      pipsWrap.append(pip);
+    }
+
     this.countdown = part('countdown');
     this.feedback = part('feedback');
     this.board = part('board');
     this.result = part('result');
+    this.resultBadge = part('resultBadge');
+    this.resultHeading = part('resultHeading');
     this.resultScore = part('resultScore');
     this.resultHits = part('resultHits');
     this.resultBest = part('resultBest');
+    this.resultHealth = part('resultHealth');
     this.toolbar = part('toolbar');
     this.effects = part('effects');
     this.root.style.setProperty('--rhythm-strike', `${STRIKE_PERCENT}%`);
@@ -146,39 +210,87 @@ export class RhythmStage {
     const rail = part('rail');
     const pads = part('pads');
     const { signal } = this.events;
-    this.lanes = LANE_KEYS.map((key, lane) => {
+
+    const releasePointer = (ev: PointerEvent) => {
+      const lane = this.activePointers.get(ev.pointerId);
+      if (lane === undefined) return;
+      this.activePointers.delete(ev.pointerId);
+      this.setLanePressed(lane, false);
+      onLaneUp(lane);
+    };
+
+    this.root.addEventListener('pointerup', releasePointer, { signal });
+    this.root.addEventListener('pointercancel', releasePointer, { signal });
+
+    this.lanes = RHYTHM_KEY_LABELS.map((key, lane) => {
       const column = document.createElement('div');
       column.className = 'rex-rhythm-lane';
       column.dataset.lane = String(lane);
       column.dataset.key = key;
-      const emitter = document.createElement('span');
+
+      // Continuous plasma twin beams shown while sustaining a hold note
+      const holdBeamWrap = document.createElement('div');
+      holdBeamWrap.className = 'rex-rhythm-hold-beams';
+      holdBeamWrap.innerHTML =
+        '<span class="rex-rhythm-hold-beam-l"></span><span class="rex-rhythm-hold-beam-r"></span>';
+
+      // Twin-barrel lane turret cannon graphic
+      const emitter = document.createElement('div');
       emitter.className = 'rex-rhythm-emitter';
-      column.append(emitter);
-      column.addEventListener('pointerdown', (event) => {
-        if (event.button === 0 && !this.laneButtons[lane].disabled) onLane(lane);
-      }, { signal });
+      emitter.innerHTML = '<i></i><i></i>';
+
+      column.append(holdBeamWrap, emitter);
+      column.addEventListener(
+        'pointerdown',
+        (event) => {
+          if (event.button === 0 && !this.laneButtons[lane].disabled) {
+            event.preventDefault();
+            this.activePointers.set(event.pointerId, lane);
+            this.setLanePressed(lane, true);
+            onLaneDown(lane);
+          }
+        },
+        { signal },
+      );
       rail.append(column);
       return column;
     });
-    this.laneButtons = LANE_KEYS.map((key, lane) => {
+
+    this.laneButtons = RHYTHM_KEY_LABELS.map((key, lane) => {
       const button = document.createElement('button');
       button.type = 'button';
       button.className = 'rex-rhythm-pad';
       button.dataset.lane = String(lane);
-      button.textContent = key;
-      button.setAttribute('aria-label', `Carril ${lane + 1}: ${key}`);
+      button.innerHTML = `<span class="rex-pad-key">${key}</span><span class="rex-pad-bar"></span>`;
+      button.setAttribute('aria-label', `Tecla Piano ${lane + 1}: ${key}`);
       button.setAttribute('aria-keyshortcuts', key);
       button.disabled = true;
-      button.addEventListener('pointerdown', (event) => {
-        if (event.button === 0 && !button.disabled) onLane(lane);
-      }, { signal });
-      // Pointer input strikes immediately; keyboard and assistive activation arrive as clicks.
-      button.addEventListener('click', (event) => {
-        if (event.detail === 0 && !button.disabled) onLane(lane);
-      }, { signal });
+      button.addEventListener(
+        'pointerdown',
+        (event) => {
+          if (event.button === 0 && !button.disabled) {
+            event.preventDefault();
+            this.activePointers.set(event.pointerId, lane);
+            this.setLanePressed(lane, true);
+            onLaneDown(lane);
+          }
+        },
+        { signal },
+      );
+      button.addEventListener(
+        'click',
+        (event) => {
+          if (event.detail === 0 && !button.disabled) {
+            onLaneDown(lane);
+            onLaneUp(lane);
+          }
+        },
+        { signal },
+      );
       pads.append(button);
       return button;
     });
+
     this.root.querySelectorAll('[data-action="restart"]').forEach((button) => {
       button.addEventListener('click', onRestart, { signal });
     });
@@ -190,9 +302,20 @@ export class RhythmStage {
     this.root.focus({ preventScroll: true });
   }
 
+  setLanePressed(lane: number, pressed: boolean): void {
+    const btn = this.laneButtons[lane];
+    const col = this.lanes[lane];
+    if (btn) btn.classList.toggle('is-pressed', pressed);
+    if (col) col.classList.toggle('is-pressed', pressed);
+  }
+
   setSong(song: GuidedSong): void {
     this.songSelect.value = song.id;
-    setText(this.songMeta, `${INSTRUMENT_LABEL[song.instrument]} · ${song.bpm} BPM · ${song.notes.length} notas`);
+    const extra = song.audioUrl ? ' · OST Completo' : '';
+    setText(
+      this.songMeta,
+      `${INSTRUMENT_LABEL[song.instrument]} · ${song.bpm} BPM · ${song.notes.length} notas${extra}`,
+    );
     this.resetEffects();
   }
 
@@ -203,10 +326,25 @@ export class RhythmStage {
     setText(this.score, String(frame.score));
     setText(this.streak, String(frame.streak));
     setText(this.hits, `${frame.hits} / ${frame.total}`);
+
+    // Update 9-HP Shield Pips
+    setText(this.healthCountEl, `${frame.health} / ${frame.maxHealth}`);
+    this.healthRowEl.classList.toggle('is-critical', frame.health > 0 && frame.health <= 3);
+    this.healthRowEl.classList.toggle('is-empty', frame.health <= 0);
+    for (let i = 0; i < this.healthPips.length; i++) {
+      this.healthPips[i].classList.toggle('lost', i >= frame.health);
+    }
+
     this.countdown.hidden = frame.countdown <= 0 || frame.finished;
     setText(this.countdown, this.countdown.hidden ? '' : String(Math.ceil(frame.countdown)));
     for (const button of this.laneButtons) {
       button.disabled = frame.countdown > 0 || frame.finished;
+    }
+
+    // Highlight lanes currently firing continuous plasma hold beams
+    const holdSet = new Set(frame.activeHoldLanes);
+    for (let i = 0; i < this.lanes.length; i++) {
+      this.lanes[i].classList.toggle('is-hold-active', holdSet.has(i));
     }
 
     const activeTiles = new Set<number>();
@@ -215,32 +353,59 @@ export class RhythmStage {
       if (!lane || frame.finished) continue;
 
       activeTiles.add(tile.id);
-      let meteor = this.tiles.get(tile.id);
-      if (!meteor) {
-        meteor = this.root.ownerDocument.createElement('span');
-        meteor.className = 'rex-rhythm-meteor';
-        lane.append(meteor);
-        this.tiles.set(tile.id, meteor);
+      let el = this.tiles.get(tile.id);
+      if (!el) {
+        el = this.root.ownerDocument.createElement('span');
+        el.className = tile.isHold ? 'rex-rhythm-tile is-hold' : 'rex-rhythm-tile';
+        el.innerHTML = tile.isHold
+          ? '<span class="rex-tile-hold-fill"></span><span class="rex-tile-core">☄</span>'
+          : '<span class="rex-tile-core">☄</span>';
+        lane.append(el);
+        this.tiles.set(tile.id, el);
       }
-      meteor.style.top = `${tile.progress * STRIKE_PERCENT}%`;
+
+      if (tile.isHold) {
+        const headPct = Math.min(STRIKE_PERCENT + 4, tile.progress * STRIKE_PERCENT);
+        const rawTailPct = tile.tailProgress * STRIKE_PERCENT;
+        const topPct = Math.max(-18, rawTailPct);
+        const heightPct = Math.max(7, headPct - topPct);
+        el.style.top = `${topPct}%`;
+        el.style.height = `${heightPct}%`;
+        el.classList.toggle('is-holding', tile.holding);
+        const fillEl = el.querySelector<HTMLElement>('.rex-tile-hold-fill');
+        if (fillEl) {
+          fillEl.style.height = `${Math.round(tile.holdRatio * 100)}%`;
+        }
+      } else {
+        el.style.top = `${tile.progress * STRIKE_PERCENT}%`;
+      }
     }
 
     if (this.lastFeedbackId !== frame.feedbackId || this.lastFeedback !== frame.feedback) {
-      if (frame.impact) this.fireLaser(frame.impact);
+      if (frame.impact) this.fireDualLaser(frame.impact);
       this.react(frame.feedback);
-      if (frame.impact?.perfect && frame.feedback === 'hit') setText(this.feedback, '¡Impacto perfecto!');
+      if (frame.impact?.perfect && frame.feedback === 'hit') {
+        setText(this.feedback, '⚡ ¡Impacto doble perfecto!');
+      }
       this.lastFeedbackId = frame.feedbackId;
       this.lastFeedback = frame.feedback;
     }
+
+    if (frame.crashEventId !== this.lastCrashEventId) {
+      this.lastCrashEventId = frame.crashEventId;
+      this.triggerCrashEffect(frame.lastCrashLane ?? 2);
+    }
+
     if (frame.crowdCueId !== this.lastCrowdCueId) {
       if (frame.feedback === 'miss' && frame.crowdCue === 'gasp') {
         setText(this.feedback, 'La tribuna contiene el aliento');
       }
       this.lastCrowdCueId = frame.crowdCueId;
     }
-    for (const [id, meteor] of this.tiles) {
+
+    for (const [id, tileEl] of this.tiles) {
       if (!activeTiles.has(id)) {
-        meteor.remove();
+        tileEl.remove();
         this.tiles.delete(id);
       }
     }
@@ -250,10 +415,24 @@ export class RhythmStage {
       this.board.hidden = frame.finished;
       this.toolbar.hidden = frame.finished;
       this.result.hidden = !frame.finished;
+      this.result.classList.toggle('is-defeat', frame.defeated);
       if (frame.finished) {
+        const rank = computeRhythmRank(frame.hits, frame.total, frame.health);
+        setText(
+          this.resultBadge,
+          frame.defeated ? 'ESCUDO DESTRUIDO · DERROTA' : `CONCIERTO COMPLETADO · RANGO ${rank}`,
+        );
+        setText(
+          this.resultHeading,
+          frame.defeated ? '💥 ¡9 Meteoritos impactaron!' : '🏆 ¡Escenario defendido!',
+        );
         setText(this.resultScore, String(frame.score));
-        setText(this.resultHits, `${frame.hits} de ${frame.total} meteoros acertados`);
-        setText(this.resultBest, `Mejor racha: ${frame.bestStreak}`);
+        setText(this.resultHits, `${frame.hits} de ${frame.total} meteoros destruidos`);
+        setText(this.resultBest, `Mejor racha: x${frame.bestStreak}`);
+        setText(
+          this.resultHealth,
+          `Escudo restante: ❤️ ${frame.health} / ${frame.maxHealth} (${frame.meteorsCrashed} impactos)`,
+        );
         this.result.focus({ preventScroll: true });
       } else {
         this.root.focus({ preventScroll: true });
@@ -262,9 +441,14 @@ export class RhythmStage {
   }
 
   dispose(): void {
+    if (this.crashTimerId !== null) {
+      window.clearTimeout(this.crashTimerId);
+      this.crashTimerId = null;
+    }
     const restoreFocus = this.root.contains(this.root.ownerDocument.activeElement);
     this.events.abort();
     this.tiles.clear();
+    this.activePointers.clear();
     this.root.remove();
     if (restoreFocus && this.previousFocus?.isConnected) {
       this.previousFocus.focus({ preventScroll: true });
@@ -275,18 +459,28 @@ export class RhythmStage {
     this.effects.replaceChildren();
     this.lastFeedbackId = null;
     this.lastCrowdCueId = 0;
+    this.lastCrashEventId = 0;
+    for (const lane of this.lanes) {
+      lane.classList.remove('is-hold-active', 'is-pressed');
+    }
+    for (const btn of this.laneButtons) {
+      btn.classList.remove('is-pressed');
+    }
   }
 
-  private fireLaser(impact: MeteorImpact): void {
+  private fireDualLaser(impact: MeteorImpact): void {
     const document = this.root.ownerDocument;
     const shot = document.createElement('div');
     shot.className = 'rex-rhythm-shot';
     shot.dataset.lane = String(impact.lane);
     shot.dataset.perfect = String(impact.perfect);
     shot.style.setProperty('--impact-y', `${impact.progress * STRIKE_PERCENT}%`);
-    shot.style.left = `${(impact.lane + 0.5) * 25}%`;
-    const beam = document.createElement('span');
-    beam.className = 'rex-rhythm-beam';
+    shot.style.left = `${((impact.lane + 0.5) / RHYTHM_KEY_LABELS.length) * 100}%`;
+
+    const beamL = document.createElement('span');
+    beamL.className = 'rex-rhythm-beam rex-rhythm-beam-l';
+    const beamR = document.createElement('span');
+    beamR.className = 'rex-rhythm-beam rex-rhythm-beam-r';
     const muzzle = document.createElement('span');
     muzzle.className = 'rex-rhythm-muzzle';
     const burst = document.createElement('span');
@@ -297,11 +491,29 @@ export class RhythmStage {
       fragment.style.setProperty('--dy', `${dy}px`);
       burst.append(fragment);
     }
-    shot.append(beam, muzzle, burst);
+    shot.append(beamL, beamR, muzzle, burst);
     shot.addEventListener('animationend', (event) => {
       if (event.target === shot) shot.remove();
     });
     this.effects.append(shot);
+  }
+
+  private triggerCrashEffect(lane: number): void {
+    this.board.classList.remove('is-crashing');
+    void this.board.offsetWidth;
+    this.board.classList.add('is-crashing');
+    if (this.crashTimerId !== null) window.clearTimeout(this.crashTimerId);
+    this.crashTimerId = window.setTimeout(() => {
+      this.board.classList.remove('is-crashing');
+    }, 340);
+
+    const document = this.root.ownerDocument;
+    const wave = document.createElement('div');
+    wave.className = 'rex-rhythm-crash-wave';
+    wave.style.left = `${((lane + 0.5) / RHYTHM_KEY_LABELS.length) * 100}%`;
+    wave.textContent = '-1 ❤️';
+    wave.addEventListener('animationend', () => wave.remove());
+    this.effects.append(wave);
   }
 
   private react(feedback: RhythmFrame['feedback']): void {

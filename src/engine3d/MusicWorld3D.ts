@@ -75,6 +75,8 @@ const KEY_COLORS = [
   0xc084fc,
 ];
 
+const LANE_CANNON_COLORS = [0x38bdf8, 0xa855f7, 0xf43f5e, 0xfacc15, 0x22c55e] as const;
+
 export class MusicWorld3D {
   readonly group = new THREE.Group();
   private readonly particles: Pick<ParticlePool, 'emitBurst'>;
@@ -93,6 +95,35 @@ export class MusicWorld3D {
   private danceRing!: THREE.Mesh<THREE.TorusGeometry, THREE.MeshBasicMaterial>;
   private danceSpotRing!: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>;
 
+  // Dual Laser Cannon Turret & Meteor Impact 3D FX (visible in Rhythm Concert)
+  private readonly cannonGroup = new THREE.Group();
+  private cannonTurret!: THREE.Group;
+  private cannonPitch!: THREE.Group;
+  private barrelL!: THREE.Mesh;
+  private barrelR!: THREE.Mesh;
+  private muzzleL!: THREE.Mesh<THREE.SphereGeometry, THREE.MeshBasicMaterial>;
+  private muzzleR!: THREE.Mesh<THREE.SphereGeometry, THREE.MeshBasicMaterial>;
+  private beamL!: THREE.Mesh<THREE.CylinderGeometry, THREE.MeshBasicMaterial>;
+  private beamR!: THREE.Mesh<THREE.CylinderGeometry, THREE.MeshBasicMaterial>;
+  private cannonShockRing!: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>;
+  private crashShockRing!: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>;
+  private cannonYaw = 0;
+  private cannonTargetYaw = 0;
+  private cannonPitchAngle = 0.72;
+  private cannonTargetPitch = 0.72;
+  private cannonRecoil = 0;
+  private cannonBeamFlash = 0;
+  private cannonShockLife = 0;
+  private crashShockLife = 0;
+  private holdCannonLanes: readonly number[] = [];
+  private holdSparkCooldown = 0;
+  private activeBeamColor = 0x38bdf8;
+  private readonly beamStartVec = new THREE.Vector3();
+  private readonly beamEndVec = new THREE.Vector3();
+  private readonly beamMidVec = new THREE.Vector3();
+  private readonly beamDirVec = new THREE.Vector3();
+  private readonly upAxis = new THREE.Vector3(0, 1, 0);
+
   private lastSteppedMidi: number | null = null;
   danceEnergy = 0.25;
   dancePhase = 0;
@@ -106,6 +137,7 @@ export class MusicWorld3D {
     scene.add(this.group);
     this.buildStage(physics);
     this.buildGiantPianoFloor(4);
+    this.buildDualLaserCannon();
     this.duet = new DuoInstruments3D(this.ownedGeos, this.ownedMats);
     this.crowd = new RhythmCrowd3D(RHYTHM_STAGE_CENTER.x, RHYTHM_STAGE_CENTER.z);
     this.crowd.group.visible = false;
@@ -133,6 +165,15 @@ export class MusicWorld3D {
   setRhythmConcert(enabled: boolean): void {
     this.crowd.reset();
     this.crowd.group.visible = enabled;
+    this.cannonGroup.visible = enabled;
+    this.holdCannonLanes = [];
+    this.cannonBeamFlash = 0;
+    this.cannonShockLife = 0;
+    this.crashShockLife = 0;
+    this.beamL.visible = false;
+    this.beamR.visible = false;
+    this.cannonShockRing.visible = false;
+    this.crashShockRing.visible = false;
     for (const bar of this.eqBars) bar.mesh.visible = !enabled;
   }
 
@@ -385,6 +426,306 @@ export class MusicWorld3D {
     }
   }
 
+  private buildDualLaserCannon(): void {
+    const cx = RHYTHM_STAGE_CENTER.x;
+    const cz = RHYTHM_STAGE_CENTER.z + 2.35;
+    this.cannonGroup.position.set(cx, 0.05, cz);
+    this.cannonGroup.visible = false;
+
+    const baseGeo = new THREE.CylinderGeometry(0.95, 1.18, 0.28, 24);
+    const baseMat = new THREE.MeshStandardMaterial({
+      color: 0x1e293b,
+      roughness: 0.35,
+      metalness: 0.72,
+    });
+    const baseRingGeo = new THREE.TorusGeometry(1.06, 0.06, 8, 32);
+    const baseRingMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+    this.ownedGeos.push(baseGeo, baseRingGeo);
+    this.ownedMats.push(baseMat, baseRingMat);
+
+    const baseMesh = new THREE.Mesh(baseGeo, baseMat);
+    baseMesh.position.y = 0.14;
+    baseMesh.receiveShadow = true;
+    const baseRing = new THREE.Mesh(baseRingGeo, baseRingMat);
+    baseRing.rotation.x = Math.PI / 2;
+    baseRing.position.y = 0.28;
+    this.cannonGroup.add(baseMesh, baseRing);
+
+    this.cannonTurret = new THREE.Group();
+    this.cannonTurret.position.y = 0.42;
+    this.cannonGroup.add(this.cannonTurret);
+
+    this.cannonPitch = new THREE.Group();
+    this.cannonPitch.rotation.x = this.cannonPitchAngle;
+    this.cannonTurret.add(this.cannonPitch);
+
+    const housingGeo = softBox(1.08, 0.42, 0.68, 0.06);
+    const housingMat = new THREE.MeshStandardMaterial({
+      color: 0x334155,
+      roughness: 0.32,
+      metalness: 0.65,
+    });
+    const coreGlowGeo = softBox(0.42, 0.16, 0.56, 0.04);
+    const coreGlowMat = new THREE.MeshBasicMaterial({ color: 0x22d3ee });
+    const barrelGeo = new THREE.CylinderGeometry(0.095, 0.135, 1.32, 12);
+    barrelGeo.rotateX(Math.PI / 2);
+    const barrelMat = new THREE.MeshStandardMaterial({
+      color: 0x475569,
+      roughness: 0.28,
+      metalness: 0.78,
+    });
+    const muzzleGeo = new THREE.SphereGeometry(0.14, 12, 12);
+    const muzzleMatL = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+    const muzzleMatR = new THREE.MeshBasicMaterial({ color: 0xf43f5e });
+    this.ownedGeos.push(housingGeo, coreGlowGeo, barrelGeo, muzzleGeo);
+    this.ownedMats.push(housingMat, coreGlowMat, barrelMat, muzzleMatL, muzzleMatR);
+
+    const housing = new THREE.Mesh(housingGeo, housingMat);
+    const coreGlow = new THREE.Mesh(coreGlowGeo, coreGlowMat);
+    coreGlow.position.set(0, 0.22, -0.04);
+
+    this.barrelL = new THREE.Mesh(barrelGeo, barrelMat);
+    this.barrelL.position.set(-0.34, 0.06, -0.58);
+    this.barrelR = new THREE.Mesh(barrelGeo, barrelMat);
+    this.barrelR.position.set(0.34, 0.06, -0.58);
+
+    this.muzzleL = new THREE.Mesh(muzzleGeo, muzzleMatL);
+    this.muzzleL.position.set(-0.34, 0.06, -1.25);
+    this.muzzleR = new THREE.Mesh(muzzleGeo, muzzleMatR);
+    this.muzzleR.position.set(0.34, 0.06, -1.25);
+
+    this.cannonPitch.add(housing, coreGlow, this.barrelL, this.barrelR, this.muzzleL, this.muzzleR);
+    this.group.add(this.cannonGroup);
+
+    // Twin world-space laser beams & impact shockwave rings
+    const beamGeo = new THREE.CylinderGeometry(0.085, 0.11, 1, 10);
+    const beamMatL = new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.92,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const beamMatR = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.92,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const shockGeo = new THREE.RingGeometry(0.28, 0.56, 28);
+    const cannonShockMat = new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.9,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const crashShockMat = new THREE.MeshBasicMaterial({
+      color: 0xff3b30,
+      transparent: true,
+      opacity: 0.9,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    this.ownedGeos.push(beamGeo, shockGeo);
+    this.ownedMats.push(beamMatL, beamMatR, cannonShockMat, crashShockMat);
+
+    this.beamL = new THREE.Mesh(beamGeo, beamMatL);
+    this.beamR = new THREE.Mesh(beamGeo, beamMatR);
+    this.beamL.visible = false;
+    this.beamR.visible = false;
+
+    this.cannonShockRing = new THREE.Mesh(shockGeo, cannonShockMat);
+    this.cannonShockRing.visible = false;
+    this.crashShockRing = new THREE.Mesh(shockGeo, crashShockMat);
+    this.crashShockRing.rotation.x = -Math.PI / 2;
+    this.crashShockRing.visible = false;
+
+    this.group.add(this.beamL, this.beamR, this.cannonShockRing, this.crashShockRing);
+  }
+
+  private laneSkyTarget(lane: number, out: THREE.Vector3): THREE.Vector3 {
+    const safeLane = Math.max(0, Math.min(4, lane));
+    return out.set(
+      RHYTHM_STAGE_CENTER.x + (safeLane - 2) * 1.95,
+      5.5,
+      RHYTHM_STAGE_CENTER.z - 2.6,
+    );
+  }
+
+  private aimTwinBeamsAtTarget(target: THREE.Vector3): void {
+    this.cannonTurret.rotation.y = this.cannonTargetYaw;
+    this.cannonPitch.rotation.x = this.cannonTargetPitch;
+    this.cannonGroup.updateMatrixWorld(true);
+
+    const pairs: [THREE.Mesh, THREE.Mesh][] = [
+      [this.muzzleL, this.beamL],
+      [this.muzzleR, this.beamR],
+    ];
+    for (const [muzzle, beam] of pairs) {
+      muzzle.getWorldPosition(this.beamStartVec);
+      this.beamMidVec.addVectors(this.beamStartVec, target).multiplyScalar(0.5);
+      this.beamDirVec.subVectors(target, this.beamStartVec);
+      const len = Math.max(0.1, this.beamDirVec.length());
+      this.beamDirVec.normalize();
+      beam.position.copy(this.beamMidVec);
+      beam.scale.set(1, len, 1);
+      beam.quaternion.setFromUnitVectors(this.upAxis, this.beamDirVec);
+      beam.visible = true;
+    }
+  }
+
+  fireDualCannon(lane: number, perfect: boolean, isHold = false): void {
+    const safeLane = Math.max(0, Math.min(4, lane));
+    const colHex = LANE_CANNON_COLORS[safeLane];
+    this.activeBeamColor = colHex;
+    const target = this.laneSkyTarget(safeLane, this.beamEndVec);
+    if (perfect) target.y += 0.4;
+
+    const dx = target.x - this.cannonGroup.position.x;
+    const dz = target.z - this.cannonGroup.position.z;
+    const dy = target.y - (this.cannonGroup.position.y + 0.42);
+    const horiz = Math.max(0.1, Math.hypot(dx, dz));
+    this.cannonTargetYaw = Math.atan2(-dx, -dz);
+    this.cannonTargetPitch = Math.atan2(dy, horiz);
+    this.cannonYaw = this.cannonTargetYaw;
+    this.cannonPitchAngle = this.cannonTargetPitch;
+    this.cannonRecoil = 0.28;
+    this.cannonBeamFlash = isHold ? 0.24 : 0.18;
+
+    this.beamL.material.color.setHex(colHex);
+    this.beamR.material.color.setHex(0xffffff);
+    this.muzzleL.material.color.setHex(colHex);
+    this.muzzleR.material.color.setHex(colHex);
+    this.aimTwinBeamsAtTarget(target);
+
+    this.cannonShockRing.position.copy(target);
+    this.cannonShockRing.lookAt(this.cannonGroup.position);
+    this.cannonShockRing.scale.setScalar(0.6);
+    this.cannonShockRing.material.color.setHex(colHex);
+    this.cannonShockRing.material.opacity = 0.95;
+    this.cannonShockRing.visible = true;
+    this.cannonShockLife = 0.34;
+
+    this.particles.emitBurst(target.x, target.y, target.z, colHex, perfect ? 20 : 12, 6.2, 3.0, 0.85, 1.35);
+    this.particles.emitBurst(target.x, target.y, target.z, 0xffffff, 7, 3.5, 1.6, 0.5, 0.95);
+    this.stagePulse.trigger(perfect ? 1 : 0.72);
+  }
+
+  setHoldCannonLanes(lanes: readonly number[]): void {
+    this.holdCannonLanes = lanes;
+    if (lanes.length > 0) {
+      const activeLane = Math.max(0, Math.min(4, lanes[lanes.length - 1]));
+      this.activeBeamColor = LANE_CANNON_COLORS[activeLane];
+      const target = this.laneSkyTarget(activeLane, this.beamEndVec);
+      const dx = target.x - this.cannonGroup.position.x;
+      const dz = target.z - this.cannonGroup.position.z;
+      const dy = target.y - (this.cannonGroup.position.y + 0.42);
+      this.cannonTargetYaw = Math.atan2(-dx, -dz);
+      this.cannonTargetPitch = Math.atan2(dy, Math.max(0.1, Math.hypot(dx, dz)));
+    }
+  }
+
+  triggerMeteorCrash(lane: number, fatal: boolean): void {
+    const safeLane = Math.max(0, Math.min(4, lane));
+    const impactX = RHYTHM_STAGE_CENTER.x + (safeLane - 2) * 1.35;
+    const impactZ = RHYTHM_STAGE_CENTER.z + 1.55;
+    this.crashShockRing.position.set(impactX, 0.25, impactZ);
+    this.crashShockRing.scale.setScalar(fatal ? 1.8 : 0.8);
+    this.crashShockRing.material.opacity = 0.95;
+    this.crashShockRing.visible = true;
+    this.crashShockLife = fatal ? 0.65 : 0.4;
+
+    this.particles.emitBurst(impactX, 0.75, impactZ, 0xff3b30, fatal ? 36 : 16, 7.5, 6.0, 1.15, 1.65);
+    this.particles.emitBurst(impactX, 0.95, impactZ, 0xfacc15, fatal ? 20 : 8, 5.2, 4.5, 0.9, 1.35);
+    if (fatal) {
+      this.particles.emitBurst(
+        RHYTHM_STAGE_CENTER.x,
+        1.2,
+        RHYTHM_STAGE_CENTER.z + 1.4,
+        0xff4500,
+        32,
+        9.0,
+        7.5,
+        1.4,
+        1.9,
+      );
+    }
+  }
+
+  private updateDualCannon(dt: number, timeSec: number): void {
+    if (!this.cannonGroup.visible) return;
+
+    const rotBlend = 1 - Math.exp(-dt * 22);
+    this.cannonYaw += (this.cannonTargetYaw - this.cannonYaw) * rotBlend;
+    this.cannonPitchAngle += (this.cannonTargetPitch - this.cannonPitchAngle) * rotBlend;
+    this.cannonTurret.rotation.y = this.cannonYaw;
+    this.cannonPitch.rotation.x = this.cannonPitchAngle;
+
+    this.cannonRecoil = Math.max(0, this.cannonRecoil - dt * 2.1);
+    this.barrelL.position.z = -0.58 + this.cannonRecoil;
+    this.barrelR.position.z = -0.58 + this.cannonRecoil;
+    this.muzzleL.position.z = -1.25 + this.cannonRecoil;
+    this.muzzleR.position.z = -1.25 + this.cannonRecoil;
+
+    const holding = this.holdCannonLanes.length > 0;
+    if (holding) {
+      const activeLane = Math.max(0, Math.min(4, this.holdCannonLanes[this.holdCannonLanes.length - 1]));
+      const target = this.laneSkyTarget(activeLane, this.beamEndVec);
+      const pulse = 1.15 + 0.35 * Math.sin(timeSec * 36);
+      this.beamL.material.color.setHex(this.activeBeamColor);
+      this.beamR.material.color.setHex(0xffffff);
+      this.beamL.material.opacity = 0.94;
+      this.beamR.material.opacity = 0.94;
+      this.aimTwinBeamsAtTarget(target);
+      this.beamL.scale.x = pulse;
+      this.beamL.scale.z = pulse;
+      this.beamR.scale.x = pulse * 0.9;
+      this.beamR.scale.z = pulse * 0.9;
+      this.muzzleL.scale.setScalar(1.35);
+      this.muzzleR.scale.setScalar(1.35);
+
+      this.holdSparkCooldown -= dt;
+      if (this.holdSparkCooldown <= 0) {
+        this.holdSparkCooldown = 0.085;
+        this.particles.emitBurst(target.x, target.y, target.z, this.activeBeamColor, 5, 4.2, 2.0, 0.65, 1.0);
+      }
+    } else if (this.cannonBeamFlash > 0) {
+      this.cannonBeamFlash = Math.max(0, this.cannonBeamFlash - dt);
+      const alpha = Math.min(1, this.cannonBeamFlash / 0.18);
+      this.beamL.material.opacity = alpha;
+      this.beamR.material.opacity = alpha;
+      this.muzzleL.scale.setScalar(1 + alpha * 0.65);
+      this.muzzleR.scale.setScalar(1 + alpha * 0.65);
+      this.beamL.visible = alpha > 0.02;
+      this.beamR.visible = alpha > 0.02;
+    } else {
+      this.beamL.visible = false;
+      this.beamR.visible = false;
+      this.muzzleL.scale.setScalar(1);
+      this.muzzleR.scale.setScalar(1);
+    }
+
+    if (this.cannonShockLife > 0) {
+      this.cannonShockLife = Math.max(0, this.cannonShockLife - dt);
+      const ratio = 1 - this.cannonShockLife / 0.34;
+      this.cannonShockRing.scale.setScalar(0.6 + ratio * 3.4);
+      this.cannonShockRing.material.opacity = Math.max(0, 1 - ratio);
+      this.cannonShockRing.visible = this.cannonShockLife > 0;
+    }
+
+    if (this.crashShockLife > 0) {
+      this.crashShockLife = Math.max(0, this.crashShockLife - dt);
+      const ratio = 1 - this.crashShockLife / 0.4;
+      this.crashShockRing.scale.setScalar(0.8 + ratio * 4.5);
+      this.crashShockRing.material.opacity = Math.max(0, 1 - ratio);
+      this.crashShockRing.visible = this.crashShockLife > 0;
+    }
+  }
+
   update(
     dt: number,
     timeSec: number,
@@ -405,6 +746,7 @@ export class MusicWorld3D {
     const lift = 0.035 * accent + 0.012 * sway;
     this.duet.update(dt);
     if (this.crowd.group.visible) this.crowd.update(dt, timeSec);
+    this.updateDualCannon(dt, timeSec);
     this.podium.material.emissiveIntensity = 0.4 + 0.65 * accent + 0.1 * sway;
     this.podium.scale.set(1 + lift, 1, 1 + lift);
     this.danceRing.rotation.z = this.dancePhase * 0.24;

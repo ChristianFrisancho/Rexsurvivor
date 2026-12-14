@@ -49,17 +49,17 @@ All metrics below are verified from [`npm test`](./package.json) and production 
 | Engineering Pillar | Technology / Implementation | Verified Metric / Benefit |
 | --- | --- | --- |
 | **Procedural PBR Pipeline** | Python `NumPy` + `Pillow` ([`scripts/generate_assets.py`](./scripts/generate_assets.py)) | **44** seamless 512px PBR textures (`albedo`, `normal`, `roughness`) in `public/textures/` |
-| **Audio Synthesis Engine** | Procedural Web Audio + embedded WAV ([`AudioSystem.ts`](./src/systems/AudioSystem.ts)) | **20** procedural WAV SFX + **2** adaptive soundtrack stems in `public/audio/` |
+| **Audio Synthesis Engine** | Procedural Web Audio + embedded WAV ([`AudioSystem.ts`](./src/systems/AudioSystem.ts)) | **20** procedural WAV SFX + adaptive **30s** frantic (`Frentic_Music.wav`) & **Pterodactyl battle** stems |
 | **Real-Time 3D & Physics** | Three.js r187 WebGL + UnrealBloom + **Rapier3D WASM** | Rigid-body physics, character controllers, capsule colliders & organic dino gaits at **60 FPS** |
-| **Runtime Optimization** | Pooled HTML HUD nodes ([`HudOverlay.ts`](./src/ui/HudOverlay.ts)), zero-GC loops | Only `1.95 kB` HTML + `451.09 kB` gzip app JS + `146.61 kB` gzip Three.js (`1,644.49 kB` gzip Rapier WASM) |
+| **Runtime Optimization** | Pooled HTML HUD nodes ([`HudOverlay.ts`](./src/ui/HudOverlay.ts)), zero-GC loops | Only `1.95 kB` HTML + `456.87 kB` gzip app JS + `146.61 kB` gzip Three.js (`1,644.49 kB` gzip Rapier WASM) |
 | **Strict Schema & Quality** | TypeScript strict mode (`tsc --noEmit`), **Zod v4**, Vitest | **0** type errors · **30** test suites · **119** automated passing unit & physics tests |
 
 ### Game Modes & Controls
-- **Difficulty Presets:** `Normal` (`4:00`), `Volcánico` (`3:15` faster hazards), and `Extinción` (`2:30` intense survival).
+- **Difficulty Presets:** `Normal` (`4:00`), `Volcánico` (`3:15` faster hazards), and `Extinción` (`2:30` intense survival, triggering frantic 30s countdown & distinct Pterodactyl attack battle audio).
 - **1 Jugador (Misión Sombrero + Dinobot):** Transfer the Chef Hat (`Q` / `Shift` / Gamepad `Y`/`LB`/`RB`) with a choreographed head-flick → foot-catch → head-kick animation while Dinobot harvests and defends.
 - **2 Jugadores Local:** Split co-op on keyboard (`WASD + E + Q/F` vs. `Arrows + Enter + Shift`) or dual USB/Bluetooth gamepads.
 - **Mundo Abierto (Exploración Libre):** Timerless open valley with automatic `localStorage` persistence for Golden Relics, breakable boulders, and 3 Dimensional Puzzle Realms.
-- **Mundo de la Música (Chill Mode & Meteor Rhythm Concert):** Interactive 25-key 2-octave playable 3D stage with dancing dinosaurs, copyright-free guided songs (including original 168 BPM *Música Épica*), and a lane-laser **Meteor Rhythm Concert**.
+- **Mundo de la Música (Chill Mode & Piano Tiles Dual Cannon Concert):** Interactive 25-key 2-octave playable 3D stage with dancing dinosaurs, complete end-to-end game OST playback (`Base_Music.wav` & `Frentic_Music.wav`) + guided songs, and a **5-lane Piano Tiles** (`S · D · F · J · K`) mode featuring large interactive keys, sustained hold bars, a **3D Dual Laser Cannon** firing twin beams at meteorites, and **9-HP shield** survival.
 - **Utilities:** Return Home (`H` or click Radar Mini-Map), Cycle 3D Camera (`C`), Zoom (Mouse Wheel), Audio Mute (`M`), Pause (`Esc` / `P`).
 
 ---

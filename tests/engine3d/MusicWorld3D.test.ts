@@ -88,3 +88,36 @@ it('equips each dinosaur independently and preserves phase across tempo changes'
     expect(backing.children).toHaveLength(0);
   }
 });
+
+it('fires 3D dual cannon beams, sustains hold beams, and emits meteor crash explosions cleanly', () => {
+  const physics = { addStaticCylinder: vi.fn(), addStaticOrientedBox: vi.fn() };
+  const emitBurst = vi.fn();
+  const world = new MusicWorld3D(new Scene(), physics, { emitBurst });
+
+  try {
+    expect(world['cannonGroup'].visible).toBe(false);
+    world.setRhythmConcert(true);
+    expect(world['cannonGroup'].visible).toBe(true);
+
+    world.fireDualCannon(2, true, false);
+    expect(world['beamL'].visible).toBe(true);
+    expect(world['beamR'].visible).toBe(true);
+    expect(world['cannonShockRing'].visible).toBe(true);
+    expect(emitBurst).toHaveBeenCalled();
+
+    emitBurst.mockClear();
+    world.setHoldCannonLanes([4]);
+    world.update(0.1, 1.0, 0, 0, () => {});
+    expect(world['beamL'].visible).toBe(true);
+    expect(world['beamR'].visible).toBe(true);
+    expect(emitBurst).toHaveBeenCalled();
+
+    emitBurst.mockClear();
+    world.setHoldCannonLanes([]);
+    world.triggerMeteorCrash(1, true);
+    expect(world['crashShockRing'].visible).toBe(true);
+    expect(emitBurst).toHaveBeenCalledTimes(3);
+  } finally {
+    world.dispose();
+  }
+});

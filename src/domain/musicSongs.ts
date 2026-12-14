@@ -3,6 +3,7 @@ import type { InstrumentId } from './musicStudioLogic';
 export interface GuidedSongNote {
   midi: number;
   beats: number;
+  holdBeats?: number;
 }
 
 export interface GuidedSong {
@@ -12,6 +13,8 @@ export interface GuidedSong {
   bpm: number;
   instrument: InstrumentId;
   notes: GuidedSongNote[];
+  audioUrl?: string;
+  audioDurationSec?: number;
 }
 
 // All songs below use notes strictly within MIDI 60..84 (C4..C6) so players can

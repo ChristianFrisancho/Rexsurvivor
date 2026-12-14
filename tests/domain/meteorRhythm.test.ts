@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { buildMeteorChart, MeteorRhythm } from '../../src/domain/meteorRhythm';
+import {
+  buildMeteorChart,
+  MAX_RHYTHM_HEALTH,
+  MeteorRhythm,
+  RHYTHM_KEYS,
+} from '../../src/domain/meteorRhythm';
 import { GUIDED_SONGS, type GuidedSong } from '../../src/domain/musicSongs';
 
 const song: GuidedSong = {
@@ -8,99 +13,147 @@ const song: GuidedSong = {
   originNote: '',
   bpm: 120,
   instrument: 'MARIMBA',
-  notes: [60, 64, 67, 72, 67, 64].map((midi, index) => ({ midi, beats: index === 0 ? 0.5 : 1 })),
+  notes: [
+    { midi: 60, beats: 0.5 },
+    { midi: 64, beats: 1 },
+    { midi: 67, beats: 1 },
+    { midi: 71, beats: 1 },
+    { midi: 72, beats: 1 },
+    { midi: 64, beats: 1 },
+  ],
 };
 
-describe('MeteorRhythm', () => {
-  it('keeps the original melody and note lengths across the four lanes', () => {
+describe('MeteorRhythm (5-lane Piano Tiles + Hold + 9-HP)', () => {
+  it('maps notes across all five Piano Tiles lanes and supports all guided songs', () => {
+    expect(RHYTHM_KEYS).toEqual(['KeyS', 'KeyD', 'KeyF', 'KeyJ', 'KeyK']);
     const chart = buildMeteorChart(song);
     expect(chart.map(({ midi }) => midi)).toEqual(song.notes.map(({ midi }) => midi));
-    expect(chart.map(({ lane }) => lane)).toEqual([0, 1, 2, 3, 2, 1]);
+    expect(chart.map(({ lane }) => lane)).toEqual([0, 1, 2, 3, 4, 1]);
     expect(chart.map(({ time }) => time)).toEqual([0.5, 0.75, 1.25, 1.75, 2.25, 2.75]);
     for (const track of GUIDED_SONGS) {
-      expect(buildMeteorChart(track).every(({ lane }) => lane >= 0 && lane < 4)).toBe(true);
+      expect(
+        buildMeteorChart(track).every(({ lane }) => lane >= 0 && lane < RHYTHM_KEYS.length),
+      ).toBe(true);
     }
   });
 
-  it('shows the countdown and brings the first meteor to the strike line on its beat', () => {
+  it('shows countdown, spawns tiles cleanly, and starts with 9 meteorite shield HP', () => {
     const run = new MeteorRhythm(song);
     expect(run.frame().countdown).toBe(2);
+    expect(run.frame().health).toBe(MAX_RHYTHM_HEALTH);
+    expect(run.frame().maxHealth).toBe(9);
     expect(run.strike(0)).toBeNull();
     expect(run.frame().feedback).toBe('ready');
+
     run.advance(0.5);
-    expect(run.frame().tiles[0]).toMatchObject({ id: 0, lane: 0, progress: 1 });
-    expect(run.strike(0)).toBe(60);
+    expect(run.frame().tiles[0]).toMatchObject({ id: 0, lane: 0, progress: 1, isHold: false });
+    expect(run.strike(0)).toMatchObject({ midi: 60, isHold: false, perfect: true });
     expect(run.frame().tiles.some(({ id }) => id === 0)).toBe(false);
   });
 
-  it('gasps on mistakes without consuming the pending note, and celebrates five consecutive hits', () => {
-    const run = new MeteorRhythm(song);
-    const chart = buildMeteorChart(song);
-    run.advance(chart[0].time);
-    expect(run.strike(3)).toBeNull();
+  it('tracks sustained hold notes from press through tail completion and penalizes early release', () => {
+    const holdSong: GuidedSong = {
+      ...song,
+      bpm: 120,
+      notes: [
+        { midi: 60, beats: 2, holdBeats: 1.5 }, // t=0.5s, endTime=1.25s
+        { midi: 72, beats: 1 }, // t=1.5s
+      ],
+    };
+    const run = new MeteorRhythm(holdSong);
+    run.advance(0.5);
+    const hit = run.strike(0);
+    expect(hit).toEqual({ midi: 60, isHold: true, perfect: true });
+    expect(run.frame().activeHoldLanes).toEqual([0]);
+    expect(run.frame().feedback).toBe('hold');
+    expect(run.frame().tiles[0]).toMatchObject({ id: 0, isHold: true, holding: true });
+
+    // Hold halfway and gain hold tick points
+    run.advance(0.9);
+    expect(run.frame().score).toBeGreaterThan(100);
+    expect(run.frame().tiles[0].holdRatio).toBeGreaterThan(0.4);
+
+    // Complete hold past tail end
+    run.advance(1.22);
+    expect(run.frame().activeHoldLanes).toEqual([]);
+    expect(run.frame().score).toBeGreaterThanOrEqual(210);
+    expect(run.frame().feedback).toBe('hit');
+
+    // Early release test on a fresh run loses streak without losing HP
+    const runEarly = new MeteorRhythm(holdSong);
+    runEarly.advance(0.5);
+    runEarly.strike(0);
+    runEarly.advance(0.7);
+    runEarly.release(0);
+    expect(runEarly.frame().activeHoldLanes).toEqual([]);
+    expect(runEarly.frame().streak).toBe(0);
+    expect(runEarly.frame().health).toBe(9);
+  });
+
+  it('loses 1 HP per meteorite crash and defeats at 9 meteorite impacts while wrong taps spare HP', () => {
+    const ninePlusOneSong: GuidedSong = {
+      ...song,
+      bpm: 120,
+      notes: Array.from({ length: 10 }, (_, idx) => ({
+        midi: 60 + (idx % 5) * 3,
+        beats: 1,
+      })),
+    };
+    const run = new MeteorRhythm(ninePlusOneSong);
+    run.advance(0.5);
+
+    // Tapping empty lane resets streak without losing HP
+    run.strike(4);
     expect(run.frame().feedback).toBe('miss');
-    expect(run.frame().feedbackLane).toBe(3);
-    for (const note of chart.slice(0, 5)) {
-      run.advance(note.time);
-      expect(run.strike(note.lane)).toBe(note.midi);
+    expect(run.frame().health).toBe(9);
+
+    // Missing first 8 falling notes leaves 1 HP alive
+    for (let i = 0; i < 8; i++) {
+      run.advance(0.5 + i * 0.5 + 0.25);
     }
-    expect(run.frame()).toMatchObject({ feedback: 'cheer', streak: 5, bestStreak: 5, score: 550 });
-    expect(run.frame()).toMatchObject({ crowdCue: 'cheer', crowdCueId: 1 });
-    run.advance(chart[5].time + 0.17);
-    expect(run.frame()).toMatchObject({ feedback: 'miss', streak: 0, bestStreak: 5, hits: 5 });
-    run.advance(chart[5].time + 1);
-    expect(run.frame()).toMatchObject({ finished: true, feedback: 'finish', hits: 5, total: 6 });
-    expect(run.strike(0)).toBeNull();
+    expect(run.frame()).toMatchObject({
+      health: 1,
+      meteorsCrashed: 8,
+      defeated: false,
+      finished: false,
+      feedback: 'crash',
+    });
+
+    // Missing the 9th meteorite triggers defeat
+    run.advance(0.5 + 8 * 0.5 + 0.25);
+    expect(run.frame()).toMatchObject({
+      health: 0,
+      meteorsCrashed: 9,
+      defeated: true,
+      finished: true,
+      feedback: 'defeat',
+    });
+    expect(run.strike(4)).toBeNull();
   });
 
-  it('only makes the crowd gasp after three consecutive misses and resets on a hit', () => {
-    const run = new MeteorRhythm(song);
-    run.advance(0.5);
-    run.strike(3);
-    run.strike(3);
-    expect(run.frame().crowdCueId).toBe(0);
-    run.strike(0);
-    run.advance(0.75);
-    run.strike(3);
-    run.strike(3);
-    expect(run.frame().crowdCueId).toBe(0);
-    run.strike(3);
-    expect(run.frame()).toMatchObject({ crowdCue: 'gasp', crowdCueId: 1 });
-  });
-
-  it('expires all skipped meteors after a slow frame and grades a near hit below a perfect hit', () => {
-    const run = new MeteorRhythm(song);
-    run.advance(0.61);
-    expect(run.strike(0)).toBe(60);
-    expect(run.frame().score).toBe(70);
-    run.advance(2);
-    expect(run.frame()).toMatchObject({ feedback: 'miss', streak: 0, hits: 1 });
-    expect(run.frame().tiles.map(({ id }) => id)).toEqual([4, 5]);
-  });
-
-  it('reports exactly where the laser hits, and emits no impact when the player misses', () => {
-    const run = new MeteorRhythm(song);
-    run.advance(0.39);
-    const early = run.frame().tiles[0].progress;
-    expect(run.strike(2)).toBeNull();
-    expect(run.frame().impact).toBeNull();
-    expect(run.strike(0)).toBe(60);
-    expect(run.frame().impact).toEqual({ lane: 0, progress: early, perfect: false });
-    expect(early).toBeLessThan(1);
-
-    run.advance(0.80);
-    const late = run.frame().tiles[0].progress;
-    expect(run.strike(1)).toBe(64);
-    expect(run.frame().impact).toEqual({ lane: 1, progress: late, perfect: true });
-    expect(late).toBeGreaterThan(1);
-  });
-
-  it('allows the next fast note to be hit on time even if the previous note was skipped', () => {
-    const fast: GuidedSong = { ...song, bpm: 150, notes: [{ midi: 60, beats: 0.25 }, { midi: 72, beats: 1 }] };
-    const run = new MeteorRhythm(fast);
-    run.advance(0.5);
-    expect(run.frame().feedback).toBe('miss');
-    expect(run.strike(2)).toBe(72);
-    expect(run.frame()).toMatchObject({ hits: 1, streak: 1, impact: { lane: 2, perfect: true } });
+  it('celebrates five consecutive hits and respects audioDurationSec before finishing', () => {
+    const timedSong: GuidedSong = {
+      ...song,
+      audioUrl: '/audio/Test.wav',
+      audioDurationSec: 5.0,
+    };
+    const run = new MeteorRhythm(timedSong);
+    const chart = buildMeteorChart(timedSong);
+    for (const note of chart) {
+      run.advance(note.time);
+      expect(run.strike(note.lane)).toMatchObject({ midi: note.midi });
+    }
+    expect(run.frame()).toMatchObject({
+      hits: 6,
+      streak: 6,
+      bestStreak: 6,
+      feedback: 'hit',
+      finished: false,
+    });
+    // Still holds until full song duration finishes
+    run.advance(4.2);
+    expect(run.frame().finished).toBe(false);
+    run.advance(5.05);
+    expect(run.frame()).toMatchObject({ finished: true, defeated: false, feedback: 'finish' });
   });
 });

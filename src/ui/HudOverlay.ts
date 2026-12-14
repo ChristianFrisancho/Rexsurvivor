@@ -19,6 +19,7 @@ import {
   type PianoKeySpec,
 } from '../domain/musicStudioLogic';
 import { GUIDED_SONGS } from '../domain/musicSongs';
+import { GAME_OST_SONGS } from '../domain/meteorSongs';
 import { MUSIC_GROOVES, type MusicGroove } from '../domain/musicGrooves';
 import { validateScoreSubmission } from '../domain/leaderboardValidation';
 import type { ProjectedLabel } from '../game3d/KitchenManager3D';
@@ -1811,6 +1812,9 @@ export class HudOverlay {
     };
 
     addSongBtn('FREE', '🎵 Libre');
+    for (const s of GAME_OST_SONGS) {
+      addSongBtn(s.id, s.title, s.originNote);
+    }
     for (const s of GUIDED_SONGS) {
       addSongBtn(s.id, `${s.title} (Guía)`, s.originNote);
     }
@@ -1827,8 +1831,8 @@ export class HudOverlay {
     };
     this.meteorRhythmBtn = document.createElement('button');
     this.meteorRhythmBtn.className = 'rex-music-pill';
-    this.meteorRhythmBtn.textContent = '☄ Meteoritos al ritmo';
-    this.meteorRhythmBtn.title = 'Jugar con la canción seleccionada';
+    this.meteorRhythmBtn.textContent = '☄️ Piano Tiles · Cañón Doble';
+    this.meteorRhythmBtn.title = 'Defender con el Cañón Doble (9 Vidas)';
     this.meteorRhythmBtn.onclick = () => this.callbacks.onStartMeteorRhythm?.();
     songGroup.append(this.musicDemoBtn, this.meteorRhythmBtn);
 

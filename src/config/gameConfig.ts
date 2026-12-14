@@ -1,6 +1,6 @@
 import type { DinoClass, Point2D } from '../types/gameTypes';
 
-export const EXTINCTION_THRESHOLD_SECONDS = 10;
+export const EXTINCTION_THRESHOLD_SECONDS = 30;
 export const MAX_SPICY_OVERHEAT = 3;
 export const LASER_MELTDOWN_DURATION = 25;
 export const ICE_CUBE_SPAWN_TIME = 120;

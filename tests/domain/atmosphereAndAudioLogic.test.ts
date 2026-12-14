@@ -53,13 +53,13 @@ describe('atmosphereAndAudioLogic', () => {
     expect(canPlayDinoVocalization(tracker, 'dino_1', 1100, true)).toBe(true);
   });
 
-  it('activates extinction window only during the last 10 seconds of MISSION mode', () => {
-    expect(EXTINCTION_THRESHOLD_SECONDS).toBe(10);
-    expect(isExtinctionWindowActive('MISSION', 10.1)).toBe(false);
-    expect(isExtinctionWindowActive('MISSION', 10)).toBe(true);
+  it('activates extinction window only during the last 30 seconds of MISSION mode', () => {
+    expect(EXTINCTION_THRESHOLD_SECONDS).toBe(30);
+    expect(isExtinctionWindowActive('MISSION', 30.1)).toBe(false);
+    expect(isExtinctionWindowActive('MISSION', 30)).toBe(true);
     expect(isExtinctionWindowActive('MISSION', 0.5)).toBe(true);
     expect(isExtinctionWindowActive('MISSION', 0)).toBe(false);
-    expect(isExtinctionWindowActive('FREE_ROAM', 5)).toBe(false);
+    expect(isExtinctionWindowActive('FREE_ROAM', 15)).toBe(false);
   });
 
   it('fades pterodactyl danger tint toward 0.16 and decays back to zero', () => {
@@ -110,14 +110,14 @@ describe('atmosphereAndAudioLogic', () => {
   });
 
   it('scales extinction camera micro-tremor progressively as countdown approaches zero', () => {
-    expect(computeExtinctionShakeIntensity(12)).toBe(0);
+    expect(computeExtinctionShakeIntensity(32)).toBe(0);
     expect(computeExtinctionShakeIntensity(0)).toBe(0);
-    const atTen = computeExtinctionShakeIntensity(10);
-    const atFive = computeExtinctionShakeIntensity(5);
+    const atThirty = computeExtinctionShakeIntensity(30);
+    const atFifteen = computeExtinctionShakeIntensity(15);
     const atOne = computeExtinctionShakeIntensity(1);
-    expect(atTen).toBeGreaterThan(0);
-    expect(atFive).toBeGreaterThan(atTen);
-    expect(atOne).toBeGreaterThan(atFive);
+    expect(atThirty).toBeGreaterThan(0);
+    expect(atFifteen).toBeGreaterThan(atThirty);
+    expect(atOne).toBeGreaterThan(atFifteen);
     expect(atOne).toBeLessThanOrEqual(GAME_CONFIG.extinction.cameraShakeIntensity);
   });
 });

@@ -1,16 +1,139 @@
 import { GUIDED_SONGS, type GuidedSong, type GuidedSongNote } from './musicSongs';
 
-type Note = readonly [midi: number, beats: number];
+type NoteTuple =
+  | readonly [midi: number, beats: number]
+  | readonly [midi: number, beats: number, holdBeats: number];
 
-function melody(notes: readonly Note[]): GuidedSongNote[] {
-  return notes.map(([midi, beats]) => ({ midi, beats }));
+function melody(notes: readonly NoteTuple[]): GuidedSongNote[] {
+  return notes.map(([midi, beats, holdBeats]) =>
+    holdBeats !== undefined ? { midi, beats, holdBeats } : { midi, beats },
+  );
 }
 
 const SWING_LONG = 2 / 3;
 const SWING_SHORT = 1 / 3;
 
+// Five clean pitch registers in Oct 4 (C4..A5) mapping 1:1 into Piano Tiles lanes S-D-F-J-K.
+const INTRO_BAR: NoteTuple[] = [
+  [60, 2, 1.5], [64, 2, 1.5], [67, 2, 1.5], [72, 2, 1.5],
+  [76, 1.5, 1.0], [72, 1], [67, 1.5, 1.0], [64, 2, 1.4],
+  [60, 2, 1.5], [67, 2, 1.5], [64, 1.5], [72, 1], [76, 1.5, 1.1],
+  [72, 1], [67, 1], [64, 1], [60, 1],
+];
+
+const VERSE_BAR_A: NoteTuple[] = [
+  [64, 1], [67, 0.5], [72, 0.5], [76, 1], [72, 1],
+  [67, 1], [64, 0.5], [60, 0.5], [64, 1], [67, 1],
+  [72, 1.5, 1.1], [76, 0.5], [72, 1], [67, 1],
+  [64, 1], [60, 1], [67, 1], [72, 1],
+];
+
+const VERSE_BAR_B: NoteTuple[] = [
+  [60, 0.75], [64, 0.75], [67, 0.5], [72, 1], [76, 1],
+  [72, 0.75], [67, 0.75], [64, 0.5], [60, 2, 1.4],
+  [64, 0.75], [72, 0.75], [76, 0.5], [67, 1], [60, 1],
+  [64, 1], [67, 1], [72, 1], [76, 1],
+];
+
+const CHORUS_BAR_A: NoteTuple[] = [
+  [76, 0.5], [72, 0.5], [67, 0.5], [76, 0.5], [72, 1], [64, 1],
+  [60, 0.5], [64, 0.5], [67, 0.5], [72, 0.5], [76, 1.5, 1.1], [67, 0.5],
+  [72, 0.5], [64, 0.5], [60, 0.5], [67, 0.5], [76, 0.5], [72, 0.5], [64, 1],
+  [60, 0.5], [67, 0.5], [72, 0.5], [76, 0.5], [72, 2, 1.5],
+];
+
+const CHORUS_BAR_B: NoteTuple[] = [
+  [67, 0.5], [76, 0.5], [72, 0.5], [64, 0.5], [60, 1], [67, 1],
+  [72, 0.5], [76, 0.5], [64, 0.5], [60, 0.5], [76, 1.5, 1.15], [72, 0.5],
+  [67, 0.5], [64, 0.5], [60, 0.5], [67, 0.5], [72, 0.5], [76, 0.5], [67, 1],
+  [64, 0.5], [72, 0.5], [76, 1], [60, 2, 1.5],
+];
+
+const BREAK_HOLD_BAR: NoteTuple[] = [
+  [60, 2.5, 2.0], [72, 2.5, 2.0], [67, 1.5, 1.1], [76, 1.5, 1.1],
+  [64, 2, 1.5], [72, 2, 1.5], [67, 2, 1.5], [76, 2, 1.5],
+];
+
+const OUTRO_BAR: NoteTuple[] = [
+  [76, 1.5, 1.1], [72, 1.5, 1.1], [67, 1.5, 1.1], [64, 1.5, 1.1],
+  [60, 2, 1.6], [67, 2, 1.6], [72, 4, 2.8],
+];
+
+export const GAME_OST_SONGS: readonly GuidedSong[] = [
+  {
+    id: 'ost_base_music',
+    title: '🦖 La Taquería Jurásica (OST Completo)',
+    originNote: 'Música oficial completa (2:52) · 106 BPM · Piano Tiles + Hold',
+    bpm: 106,
+    instrument: 'MARIMBA',
+    audioUrl: '/audio/Base_Music.wav',
+    audioDurationSec: 172.52,
+    notes: melody([
+      // 0s..15s Soft Intro (26 beats)
+      ...INTRO_BAR,
+      // 15s..33s Verse 1 Groove (32 beats)
+      ...VERSE_BAR_A,
+      ...VERSE_BAR_B,
+      // 33s..51s Chorus 1 (32 beats)
+      ...CHORUS_BAR_A,
+      ...CHORUS_BAR_B,
+      // 51s..60s Tension Drop Break (16 beats)
+      ...BREAK_HOLD_BAR,
+      // 60s..96s Peak Drop Double Chorus (64 beats)
+      ...CHORUS_BAR_A,
+      ...CHORUS_BAR_B,
+      ...CHORUS_BAR_A,
+      ...CHORUS_BAR_B,
+      // 96s..123s Atmospheric Mid Bridge (48 beats)
+      ...VERSE_BAR_A,
+      ...VERSE_BAR_B,
+      ...VERSE_BAR_A,
+      // 123s..141s Rising Pre-Finale Build (32 beats)
+      ...BREAK_HOLD_BAR,
+      ...VERSE_BAR_B,
+      // 141s..160s Grand Finale Chorus (32 beats)
+      ...CHORUS_BAR_A,
+      ...CHORUS_BAR_B,
+      // 160s..172.5s Outro Fade (14 beats -> 296 beats total ~ 170s)
+      ...OUTRO_BAR,
+    ]),
+  },
+  {
+    id: 'ost_frentic_music',
+    title: '☄️ Alerta Frenética 30s (OST Completo)',
+    originNote: 'Música oficial de peligro completa (0:32) · 136 BPM · Piano Tiles + Hold',
+    bpm: 136,
+    instrument: 'SYNTH',
+    audioUrl: '/audio/Frentic_Music.wav',
+    audioDurationSec: 31.77,
+    notes: melody([
+      // 0s..11s Opening Assault (24 beats)
+      [62, 0.5], [69, 0.5], [74, 0.5], [81, 0.5], [77, 1], [74, 0.5], [69, 0.5],
+      [62, 0.5], [65, 0.5], [74, 0.5], [81, 0.5], [77, 1.5, 1.15], [65, 0.5],
+      [69, 0.5], [74, 0.5], [81, 0.5], [77, 0.5], [65, 0.5], [62, 0.5], [69, 0.5], [74, 0.5],
+      [81, 0.5], [77, 0.5], [69, 0.5], [65, 0.5], [62, 2, 1.5],
+      [74, 1], [65, 1], [81, 1], [69, 1], [77, 1], [62, 1],
+      [74, 0.5], [77, 0.5], [81, 1], [69, 1], [65, 1],
+
+      // 11s..16s Dramatic Half-Time Plasma Hold (10 beats)
+      [74, 1.5, 1.1], [81, 1.5, 1.1], [69, 1], [65, 1], [77, 1.5, 1.1], [62, 1.5, 1.1], [69, 2, 1.4],
+
+      // 16s..24s Second Assault Surge (18 beats)
+      [62, 0.5], [74, 0.5], [81, 0.5], [77, 0.5], [69, 0.5], [65, 0.5], [74, 0.5], [81, 0.5],
+      [65, 0.5], [69, 0.5], [77, 0.5], [81, 0.5], [74, 1.5, 1.15], [69, 0.5],
+      [62, 0.5], [65, 0.5], [69, 0.5], [74, 0.5], [77, 0.5], [81, 0.5], [74, 1],
+      [65, 1], [69, 1], [77, 1.5, 1.1], [62, 1],
+
+      // 24s..31.7s Final Climax Cascade & Impact Resolution (16 beats)
+      [81, 0.5], [77, 0.5], [74, 0.5], [69, 0.5], [65, 0.5], [62, 0.5], [69, 0.5], [74, 0.5],
+      [77, 0.5], [81, 0.5], [74, 0.5], [65, 0.5], [69, 1], [62, 1],
+      [74, 1.5, 1.1], [77, 1.5, 1.1], [65, 1.5, 1.1], [81, 3.5, 2.2],
+    ]),
+  },
+];
+
 // Each row is a four-beat bar. Blank lines mark the halfway phrase change.
-const ORIGINAL_METEOR_SONGS: readonly GuidedSong[] = [
+export const ORIGINAL_METEOR_SONGS: readonly GuidedSong[] = [
   {
     id: 'luna_de_sal',
     title: 'Luna de sal',
@@ -103,7 +226,11 @@ const ORIGINAL_METEOR_SONGS: readonly GuidedSong[] = [
   },
 ];
 
-export const METEOR_SONGS: readonly GuidedSong[] = [...GUIDED_SONGS, ...ORIGINAL_METEOR_SONGS];
+export const METEOR_SONGS: readonly GuidedSong[] = [
+  ...GAME_OST_SONGS,
+  ...GUIDED_SONGS,
+  ...ORIGINAL_METEOR_SONGS,
+];
 
 export function getMeteorSongById(id: string): GuidedSong | null {
   return METEOR_SONGS.find((song) => song.id === id) ?? null;

@@ -130,6 +130,10 @@ class HybridAudioSystem {
   private musicTimerId: number | null = null;
   private baseMusic: HTMLAudioElement | null = null;
   private dangerMusic: HTMLAudioElement | null = null;
+  private concertAudio: HTMLAudioElement | null = null;
+  private concertAudioUrl = '';
+  private concertPlaying = false;
+  private concertPaused = false;
   private readonly buffers = new Map<SoundKey, AudioBuffer>();
   private preloadStarted = false;
   private vocalCooldowns = createVocalCooldownTracker();
@@ -190,13 +194,111 @@ class HybridAudioSystem {
     this.dangerMusic.preload = 'auto';
   }
 
+  private ensureConcertAudio(url: string): HTMLAudioElement | null {
+    if (typeof Audio === 'undefined') return null;
+    if (!this.concertAudio || this.concertAudioUrl !== url) {
+      if (this.concertAudio) {
+        this.concertAudio.pause();
+      }
+      this.concertAudio = new Audio(url);
+      this.concertAudio.loop = false;
+      this.concertAudio.preload = 'auto';
+      this.concertAudioUrl = url;
+    }
+    return this.concertAudio;
+  }
+
+  prepareConcertTrack(url: string): void {
+    this.unlock();
+    const audio = this.ensureConcertAudio(url);
+    if (!audio) return;
+    this.concertPlaying = false;
+    this.concertPaused = false;
+    audio.pause();
+    audio.currentTime = 0;
+    audio.volume = this.muted ? 0 : Math.min(1, Math.max(0.18, this.musicVolume * 1.65));
+    // Prime media element silently inside the user click gesture so auto-start at t=0s succeeds cleanly.
+    const prevVol = audio.volume;
+    audio.volume = 0;
+    void audio
+      .play()
+      .then(() => {
+        if (!this.concertPlaying && this.concertAudio === audio) {
+          audio.pause();
+          audio.currentTime = 0;
+        }
+        audio.volume = this.muted ? 0 : prevVol;
+      })
+      .catch(() => {
+        audio.volume = this.muted ? 0 : prevVol;
+      });
+  }
+
+  startConcertTrack(url: string): void {
+    this.unlock();
+    const audio = this.ensureConcertAudio(url);
+    if (!audio) return;
+    this.concertPlaying = true;
+    this.concertPaused = false;
+    audio.currentTime = 0;
+    this.syncBusGains();
+    if (!this.muted) {
+      void audio.play().catch((error: unknown) => {
+        console.error('Unable to play concert track:', error);
+      });
+    }
+  }
+
+  pauseConcertTrack(): void {
+    this.concertPaused = true;
+    if (this.concertAudio && !this.concertAudio.paused) {
+      this.concertAudio.pause();
+    }
+  }
+
+  resumeConcertTrack(): void {
+    this.concertPaused = false;
+    if (
+      this.concertPlaying &&
+      this.concertAudio &&
+      this.concertAudio.paused &&
+      !this.concertAudio.ended &&
+      !this.muted
+    ) {
+      void this.concertAudio.play().catch(() => {});
+    }
+  }
+
+  stopConcertTrack(): void {
+    this.concertPlaying = false;
+    this.concertPaused = false;
+    if (this.concertAudio) {
+      this.concertAudio.pause();
+      this.concertAudio.currentTime = 0;
+    }
+    this.syncBusGains();
+  }
+
+  getConcertTrackTime(): number | null {
+    if (
+      !this.concertPlaying ||
+      !this.concertAudio ||
+      this.concertAudio.paused ||
+      this.concertAudio.ended
+    ) {
+      return null;
+    }
+    return this.concertAudio.currentTime;
+  }
+
   private syncMusicPlayback(): void {
-    const dangerActive =
-      this.musicMood === 'DANGER' || this.musicMood === 'EXTINCTION';
-    const activeMusic =
-      this.musicMood === 'MENU'
+    const useConcert = this.concertPlaying;
+    // EXTINCTION (last 30s) plays Frentic_Music.wav; DANGER (Pterodactyl attack) and MENU use procedural Web Audio tracks.
+    const activeMusic = useConcert
+      ? null
+      : this.musicMood === 'MENU' || this.musicMood === 'DANGER'
         ? null
-        : dangerActive
+        : this.musicMood === 'EXTINCTION'
           ? this.dangerMusic
           : this.baseMusic;
     const shouldPlay = !this.musicPaused && !this.muted;
@@ -214,15 +316,33 @@ class HybridAudioSystem {
         console.error('Unable to play game music:', error);
       });
     }
+
+    if (this.concertAudio) {
+      this.concertAudio.volume = this.muted
+        ? 0
+        : Math.min(1, Math.max(0.18, this.musicVolume * 1.65));
+      if (!useConcert || this.muted || this.concertPaused) {
+        this.concertAudio.pause();
+      } else if (
+        this.concertAudio.paused &&
+        !this.concertAudio.ended &&
+        this.concertAudio.currentTime > 0
+      ) {
+        void this.concertAudio.play().catch(() => {});
+      }
+    }
   }
 
   private tickMusicScheduler(): void {
     const ctx = this.ctx;
     const bus = this.musicGain;
+    const isSynthMood =
+      !this.concertPlaying &&
+      (this.musicMood === 'MENU' || this.musicMood === 'DANGER');
     if (
       !ctx ||
       !bus ||
-      this.musicMood !== 'MENU' ||
+      !isSynthMood ||
       ctx.state !== 'running' ||
       this.muted ||
       this.musicPaused ||
@@ -232,6 +352,7 @@ class HybridAudioSystem {
     }
 
     const pattern = MOOD_PATTERNS[this.musicMood];
+    const isPteroAttack = this.musicMood === 'DANGER';
     if (this.musicNextNoteTime < ctx.currentTime) {
       this.musicNextNoteTime = ctx.currentTime + 0.04;
     }
@@ -245,18 +366,41 @@ class HybridAudioSystem {
       if (melFreq > 0) {
         const osc = ctx.createOscillator();
         const g = ctx.createGain();
-        const noteDur = pattern.stepSec * (pattern.staccato ?? (pattern.marimba ? 0.58 : 0.85));
+        const noteDur =
+          pattern.stepSec * (pattern.staccato ?? (pattern.marimba ? 0.58 : 0.85));
         osc.type = pattern.leadWave;
         osc.frequency.setValueAtTime(melFreq, noteTime);
         g.gain.setValueAtTime(0.001, noteTime);
         g.gain.linearRampToValueAtTime(pattern.leadGain, noteTime + 0.012);
         g.gain.exponentialRampToValueAtTime(0.001, noteTime + noteDur);
-        osc.connect(g);
+
+        if (isPteroAttack) {
+          const filter = ctx.createBiquadFilter();
+          filter.type = 'lowpass';
+          filter.frequency.setValueAtTime(2800, noteTime);
+          filter.frequency.exponentialRampToValueAtTime(920, noteTime + noteDur);
+          osc.connect(filter);
+          filter.connect(g);
+        } else {
+          osc.connect(g);
+        }
         g.connect(bus);
         osc.start(noteTime);
         osc.stop(noteTime + noteDur + 0.02);
 
-        if (pattern.marimba) {
+        if (isPteroAttack && idx % 2 === 0) {
+          const harm = ctx.createOscillator();
+          const hg = ctx.createGain();
+          harm.type = 'triangle';
+          harm.frequency.setValueAtTime(melFreq * 1.498, noteTime);
+          hg.gain.setValueAtTime(0.001, noteTime);
+          hg.gain.linearRampToValueAtTime(pattern.leadGain * 0.45, noteTime + 0.01);
+          hg.gain.exponentialRampToValueAtTime(0.001, noteTime + noteDur);
+          harm.connect(hg);
+          hg.connect(bus);
+          harm.start(noteTime);
+          harm.stop(noteTime + noteDur + 0.02);
+        } else if (pattern.marimba) {
           const over = ctx.createOscillator();
           const og = ctx.createGain();
           over.type = 'sine';
@@ -275,36 +419,80 @@ class HybridAudioSystem {
         const bOsc = ctx.createOscillator();
         const bg = ctx.createGain();
         const bassDur = pattern.stepSec * (pattern.staccato ? 0.52 : 0.78);
-        bOsc.type = 'sine';
+        bOsc.type = isPteroAttack ? 'sawtooth' : 'sine';
         bOsc.frequency.setValueAtTime(bassFreq * 1.18, noteTime);
         bOsc.frequency.exponentialRampToValueAtTime(bassFreq, noteTime + 0.028);
         bg.gain.setValueAtTime(0.001, noteTime);
-        bg.gain.linearRampToValueAtTime(pattern.bassGain, noteTime + 0.012);
+        bg.gain.linearRampToValueAtTime(
+          isPteroAttack ? pattern.bassGain * 0.65 : pattern.bassGain,
+          noteTime + 0.012,
+        );
         bg.gain.exponentialRampToValueAtTime(0.001, noteTime + bassDur);
-        bOsc.connect(bg);
+        if (isPteroAttack) {
+          const bf = ctx.createBiquadFilter();
+          bf.type = 'lowpass';
+          bf.frequency.setValueAtTime(520, noteTime);
+          bOsc.connect(bf);
+          bf.connect(bg);
+        } else {
+          bOsc.connect(bg);
+        }
         bg.connect(bus);
         bOsc.start(noteTime);
         bOsc.stop(noteTime + bassDur + 0.02);
       }
 
-      if (pattern.echoScreech && idx === 15) {
+      if (isPteroAttack) {
+        // Urgent percussion groove exclusive to Pterodactyl raid combat
+        if (idx % 4 === 0) {
+          const kick = ctx.createOscillator();
+          const kg = ctx.createGain();
+          kick.type = 'sine';
+          kick.frequency.setValueAtTime(138, noteTime);
+          kick.frequency.exponentialRampToValueAtTime(42, noteTime + 0.11);
+          kg.gain.setValueAtTime(0.001, noteTime);
+          kg.gain.linearRampToValueAtTime(0.24, noteTime + 0.008);
+          kg.gain.exponentialRampToValueAtTime(0.001, noteTime + 0.14);
+          kick.connect(kg);
+          kg.connect(bus);
+          kick.start(noteTime);
+          kick.stop(noteTime + 0.15);
+        }
+        if (idx % 4 === 2) {
+          const snare = ctx.createBufferSource();
+          snare.buffer = this.getOrCreateNoiseBuffer(ctx);
+          const bp = ctx.createBiquadFilter();
+          bp.type = 'bandpass';
+          bp.frequency.setValueAtTime(2200, noteTime);
+          const sg = ctx.createGain();
+          sg.gain.setValueAtTime(0.11, noteTime);
+          sg.gain.exponentialRampToValueAtTime(0.001, noteTime + 0.085);
+          snare.connect(bp);
+          bp.connect(sg);
+          sg.connect(bus);
+          snare.start(noteTime);
+          snare.stop(noteTime + 0.09);
+        }
+      }
+
+      if (pattern.echoScreech && (idx === 7 || idx === 15)) {
         const echoOsc = ctx.createOscillator();
         const echoFilter = ctx.createBiquadFilter();
         const echoGain = ctx.createGain();
         echoOsc.type = 'sawtooth';
-        echoOsc.frequency.setValueAtTime(1620, noteTime);
-        echoOsc.frequency.exponentialRampToValueAtTime(840, noteTime + 0.24);
+        echoOsc.frequency.setValueAtTime(idx === 15 ? 1620 : 1380, noteTime);
+        echoOsc.frequency.exponentialRampToValueAtTime(840, noteTime + 0.22);
         echoFilter.type = 'bandpass';
         echoFilter.frequency.setValueAtTime(1400, noteTime);
         echoFilter.Q.setValueAtTime(2.4, noteTime);
         echoGain.gain.setValueAtTime(0.001, noteTime);
-        echoGain.gain.linearRampToValueAtTime(0.042, noteTime + 0.03);
-        echoGain.gain.exponentialRampToValueAtTime(0.001, noteTime + 0.26);
+        echoGain.gain.linearRampToValueAtTime(0.048, noteTime + 0.025);
+        echoGain.gain.exponentialRampToValueAtTime(0.001, noteTime + 0.24);
         echoOsc.connect(echoFilter);
         echoFilter.connect(echoGain);
         echoGain.connect(bus);
         echoOsc.start(noteTime);
-        echoOsc.stop(noteTime + 0.28);
+        echoOsc.stop(noteTime + 0.26);
       }
 
       this.musicNextNoteTime += pattern.stepSec;
@@ -331,8 +519,11 @@ class HybridAudioSystem {
       this.sfxGain.gain.value = this.muted ? 0 : this.sfxVolume;
     }
     if (this.musicGain) {
+      const usesSynthScheduler =
+        !this.concertPlaying &&
+        (this.musicMood === 'MENU' || this.musicMood === 'DANGER');
       this.musicGain.gain.value =
-        this.muted || this.musicPaused || this.musicMood !== 'MENU'
+        this.muted || this.musicPaused || !usesSynthScheduler
           ? 0
           : this.musicVolume;
     }
@@ -374,12 +565,14 @@ class HybridAudioSystem {
 
   setMusicContext(mood: MusicMood): void {
     if (this.musicMood === mood) return;
-    const wasDangerActive =
-      this.musicMood === 'DANGER' || this.musicMood === 'EXTINCTION';
-    const dangerRemainsActive = mood === 'DANGER' || mood === 'EXTINCTION';
+    const wasExtinction = this.musicMood === 'EXTINCTION';
+    const staysExtinction = mood === 'EXTINCTION';
     this.musicMood = mood;
     this.musicStep = this.musicStep % 16;
-    if (wasDangerActive && !dangerRemainsActive && this.dangerMusic) {
+    if (!wasExtinction && staysExtinction && this.dangerMusic) {
+      // Restart full 31.77s frantic track right at the 30-second countdown mark.
+      this.dangerMusic.currentTime = 0;
+    } else if (wasExtinction && !staysExtinction && this.dangerMusic) {
       this.dangerMusic.pause();
       this.dangerMusic.currentTime = 0;
     }
@@ -498,11 +691,79 @@ class HybridAudioSystem {
     this.playBufferOrFallback('laser_blast', (c) => this.synthSweep(c, 180, 1400, 0.65, 0.22));
   }
 
-  playMeteorLaser(lane: number): void {
+  playMeteorLaser(lane: number, sustained = false): void {
+    if (this.muted || this.sfxVolume <= 0.005) return;
+    this.unlock();
     const ctx = this.ctx;
-    if (this.muted || !ctx) return;
-    const pitch = 1260 + lane * 130;
-    this.synthSweep(ctx, pitch, pitch * 0.42, 0.075, 0.035);
+    if (!ctx) return;
+    const pitch = 1220 + lane * 125;
+    this.synthSweep(ctx, pitch, pitch * 0.42, sustained ? 0.14 : 0.085, 0.055);
+    this.synthSweep(ctx, pitch * 1.5, pitch * 0.65, sustained ? 0.16 : 0.075, 0.035);
+  }
+
+  playHoldTick(lane: number): void {
+    if (this.muted || this.sfxVolume <= 0.005) return;
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const pitch = 880 + lane * 95;
+    this.synthSweep(ctx, pitch, pitch * 1.08, 0.09, 0.025);
+  }
+
+  playMeteorCrash(hpRemaining: number): void {
+    if (this.muted || this.sfxVolume <= 0.005) return;
+    this.unlock();
+    const ctx = this.ctx;
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    const bus = this.sfxGain ?? ctx.destination;
+
+    // Deep sub-bass impact boom
+    const sub = ctx.createOscillator();
+    const subGain = ctx.createGain();
+    sub.type = 'triangle';
+    sub.frequency.setValueAtTime(hpRemaining <= 0 ? 140 : 120, now);
+    sub.frequency.exponentialRampToValueAtTime(28, now + (hpRemaining <= 0 ? 0.65 : 0.36));
+    subGain.gain.setValueAtTime(0.001, now);
+    subGain.gain.linearRampToValueAtTime(hpRemaining <= 0 ? 0.45 : 0.32, now + 0.015);
+    subGain.gain.exponentialRampToValueAtTime(0.001, now + (hpRemaining <= 0 ? 0.72 : 0.4));
+    sub.connect(subGain);
+    subGain.connect(bus);
+    sub.start(now);
+    sub.stop(now + 0.75);
+
+    // Filtered explosion crunch
+    const noise = ctx.createBufferSource();
+    noise.buffer = this.getOrCreateNoiseBuffer(ctx);
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(1100, now);
+    filter.frequency.exponentialRampToValueAtTime(220, now + 0.32);
+    const ng = ctx.createGain();
+    ng.gain.setValueAtTime(0.001, now);
+    ng.gain.linearRampToValueAtTime(0.24, now + 0.012);
+    ng.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
+    noise.connect(filter);
+    filter.connect(ng);
+    ng.connect(bus);
+    noise.start(now);
+    noise.stop(now + 0.38);
+
+    // Urgent damage alert chirp when shields drop low
+    if (hpRemaining <= 3 && hpRemaining > 0) {
+      const warn = ctx.createOscillator();
+      const wg = ctx.createGain();
+      warn.type = 'square';
+      warn.frequency.setValueAtTime(740, now + 0.08);
+      warn.frequency.exponentialRampToValueAtTime(520, now + 0.24);
+      wg.gain.setValueAtTime(0.001, now + 0.08);
+      wg.gain.linearRampToValueAtTime(0.075, now + 0.1);
+      wg.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
+      warn.connect(wg);
+      wg.connect(bus);
+      warn.start(now + 0.08);
+      warn.stop(now + 0.28);
+    }
   }
 
   playLaserChargeUp(): void {

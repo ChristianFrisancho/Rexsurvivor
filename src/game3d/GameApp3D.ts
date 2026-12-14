@@ -31,11 +31,10 @@ import {
 } from '../domain/musicStudioLogic';
 import {
   evaluateGuidedStep,
-  getGuidedSongById,
   type GuidedSong,
 } from '../domain/musicSongs';
 import { MeteorRhythm, RHYTHM_INTRO, RHYTHM_KEYS } from '../domain/meteorRhythm';
-import { METEOR_SONGS } from '../domain/meteorSongs';
+import { getMeteorSongById, METEOR_SONGS } from '../domain/meteorSongs';
 import { MUSIC_GROOVES, type MusicGroove } from '../domain/musicGrooves';
 import { selectCryoHuntSpots } from '../domain/laserOverheatLogic';
 import { getNextDinoClass } from '../domain/puzzleLogic';
@@ -176,6 +175,11 @@ export class GameApp3D {
   private rhythmLastBeat = -Infinity;
   private rhythmFeedbackId = 0;
   private rhythmCrowdCueId = 0;
+  private rhythmCrashEventId = 0;
+  private rhythmTrackStarted = false;
+  private rhythmOutcomeSfxPlayed = false;
+  private rhythmHoldTickTimer = 0;
+  private readonly rhythmHeldLanes = new Set<number>();
   private rhythmPreviousPositions: { x: number; z: number; facingX: number; facingZ: number }[] = [];
   private chillBeatEnabled = false;
   private chillGroove: MusicGroove = MUSIC_GROOVES[0];
@@ -325,10 +329,11 @@ export class GameApp3D {
         this.chillBeatStep = 0;
       },
       onSelectGuidedSong: (songId) => {
+        audioSystem.stopConcertTrack();
         this.songDemoPlaying = false;
         this.songDemoIdx = 0;
         this.songDemoTimer = 0;
-        this.activeGuidedSong = songId ? getGuidedSongById(songId) : null;
+        this.activeGuidedSong = songId ? getMeteorSongById(songId) : null;
         this.guidedNoteIdx = 0;
         if (this.activeGuidedSong) {
           this.hud.setMusicOctave(4);
@@ -340,19 +345,32 @@ export class GameApp3D {
         }
       },
       onToggleSongDemo: (playing) => {
+        audioSystem.stopConcertTrack();
         this.songDemoPlaying = playing && this.activeGuidedSong !== null;
         this.songDemoIdx = 0;
         this.songDemoTimer = 0;
         if (this.songDemoPlaying && this.activeGuidedSong && this.activeGuidedSong.notes.length > 0) {
           const song = this.activeGuidedSong;
-          const first = song.notes[0];
-          this.triggerMusicNote(first.midi, undefined, song.instrument, true);
-          this.songDemoTimer = (60 / song.bpm) * first.beats;
-          this.songDemoIdx = 1 % song.notes.length;
+          if (song.audioUrl) {
+            audioSystem.startConcertTrack(song.audioUrl);
+            const first = song.notes[0];
+            this.dino1.cueRhythm(true, 0);
+            this.musicWorld?.triggerNoteVisual(first.midi, this.dino1);
+            this.songDemoTimer = (60 / song.bpm) * first.beats;
+            this.songDemoIdx = 1 % song.notes.length;
+          } else {
+            const first = song.notes[0];
+            this.triggerMusicNote(first.midi, undefined, song.instrument, true);
+            this.songDemoTimer = (60 / song.bpm) * first.beats;
+            this.songDemoIdx = 1 % song.notes.length;
+          }
         }
       },
       onStartMeteorRhythm: () => {
-        const song = this.activeGuidedSong ?? getGuidedSongById('lluvia_ambar');
+        const song =
+          this.activeGuidedSong ??
+          getMeteorSongById('ost_base_music') ??
+          getMeteorSongById('lluvia_ambar');
         if (song && this.musicWorld) this.startMeteorRhythm(song);
       },
     });
@@ -806,6 +824,7 @@ export class GameApp3D {
 
   private enterMenu(): void {
     this.userPaused = false;
+    audioSystem.stopConcertTrack();
     audioSystem.stopExtinctionAlarm();
     audioSystem.setMusicPaused(false);
     audioSystem.setMusicContext('OVERWORLD');
@@ -1116,7 +1135,7 @@ export class GameApp3D {
       audioSystem.startExtinctionAlarm();
       if (!this.extinctionBannerShown) {
         this.extinctionBannerShown = true;
-        this.hud.showAlertBanner('⚠️ ¡EXTINCIÓN INMINENTE! ¡10 SEGUNDOS!', '#fecaca');
+        this.hud.showAlertBanner('⚠️ ¡EXTINCIÓN INMINENTE! ¡30 SEGUNDOS!', '#fecaca');
       }
       this.shakeIntensity = Math.max(
         this.shakeIntensity,
@@ -1819,7 +1838,7 @@ export class GameApp3D {
     mw.equipInstrument(lead.id, lead.rig.carryAnchor, instrument, [lead.rig.elbowL, lead.rig.elbowR]);
     mw.equipInstrument(backing.id, backing.rig.carryAnchor, DUET_PARTNER[instrument],
       [backing.rig.elbowL, backing.rig.elbowR]);
-    if (rhythm) this.updateMeteorRhythm();
+    if (rhythm) this.updateMeteorRhythm(undefined, dt);
 
     if (this.consumeJustPressed('KeyM')) {
       audioSystem.toggleMute();
@@ -1873,8 +1892,13 @@ export class GameApp3D {
         const song = this.activeGuidedSong;
         const note = song.notes[this.songDemoIdx];
         const performer = this.songDemoIdx % 2 === 0 ? lead : backing;
-        const voice = performer === lead ? song.instrument : DUET_PARTNER[song.instrument];
-        this.triggerMusicNote(note.midi, undefined, voice, true, performer);
+        if (song.audioUrl) {
+          performer.cueRhythm(true, this.songDemoIdx % 5);
+          this.musicWorld?.triggerNoteVisual(note.midi, performer);
+        } else {
+          const voice = performer === lead ? song.instrument : DUET_PARTNER[song.instrument];
+          this.triggerMusicNote(note.midi, undefined, voice, true, performer);
+        }
         this.songDemoTimer += (60 / song.bpm) * note.beats;
         this.songDemoIdx = (this.songDemoIdx + 1) % song.notes.length;
       }
@@ -1965,15 +1989,24 @@ export class GameApp3D {
       return;
     }
     audioSystem.unlock();
+    audioSystem.stopConcertTrack();
     this.songDemoPlaying = false;
     this.hud.setSongDemoPlaying(false);
     this.keysDown.clear();
     this.keysJustPressed.clear();
+    this.rhythmHeldLanes.clear();
     this.rhythmStartMs = performance.now() + RHYTHM_INTRO * 1000;
     this.rhythmSuspendedAt = document.hidden ? performance.now() : null;
     this.rhythmLastBeat = -Infinity;
     this.rhythmFeedbackId = 0;
     this.rhythmCrowdCueId = 0;
+    this.rhythmCrashEventId = 0;
+    this.rhythmTrackStarted = false;
+    this.rhythmOutcomeSfxPlayed = false;
+    this.rhythmHoldTickTimer = 0;
+    if (song.audioUrl) {
+      audioSystem.prepareConcertTrack(song.audioUrl);
+    }
     this.meteorRhythm = new MeteorRhythm(song);
     this.musicWorld?.setRhythmConcert(true);
     if (!this.rhythmStage) {
@@ -1990,6 +2023,7 @@ export class GameApp3D {
       this.rhythmStage = new RhythmStage(
         this.container,
         (lane) => this.strikeMeteor(lane),
+        (lane) => this.releaseMeteor(lane),
         () => {
           if (this.meteorRhythm) this.startMeteorRhythm(this.meteorRhythm.song);
         },
@@ -2003,6 +2037,9 @@ export class GameApp3D {
   }
 
   private stopMeteorRhythm(restoreFocus: boolean): void {
+    audioSystem.stopConcertTrack();
+    this.rhythmHeldLanes.clear();
+    this.musicWorld?.setHoldCannonLanes([]);
     if (!this.rhythmStage) return;
     this.rhythmStage.dispose();
     this.rhythmStage = null;
@@ -2026,45 +2063,127 @@ export class GameApp3D {
     return ((this.rhythmSuspendedAt ?? performance.now()) - this.rhythmStartMs) / 1000;
   }
 
-  private updateMeteorRhythm(time = this.rhythmTime()): void {
+  private updateMeteorRhythm(rawTime = this.rhythmTime(), dt = 1 / 60): void {
     const rhythm = this.meteorRhythm;
     if (!rhythm || this.rhythmSuspendedAt !== null) return;
+
+    let time = rawTime;
+    const preFrame = rhythm.frame();
+    if (rhythm.song.audioUrl && time >= 0 && !preFrame.finished) {
+      if (!this.rhythmTrackStarted) {
+        this.rhythmTrackStarted = true;
+        audioSystem.startConcertTrack(rhythm.song.audioUrl);
+      } else {
+        const mediaTime = audioSystem.getConcertTrackTime();
+        if (mediaTime !== null && Math.abs(mediaTime - time) > 0.12) {
+          time = mediaTime;
+          this.rhythmStartMs = performance.now() - mediaTime * 1000;
+        }
+      }
+    }
+
     rhythm.advance(time);
     const frame = rhythm.frame();
-    // Use absolute song time: a slow frame skips a beat rather than moving the entire chart.
+
+    // Sync beat lights & procedural groove (skip synthetic drum loop when full OST WAV plays).
     const step = Math.floor(time / (30 / rhythm.song.bpm));
     if (!frame.finished && time >= 0 && step !== this.rhythmLastBeat) {
       this.rhythmLastBeat = step;
-      audioSystem.playChillBeatStep(step);
+      if (!rhythm.song.audioUrl) {
+        audioSystem.playChillBeatStep(step);
+      }
       this.musicWorld?.pulseBeat(step % 8);
     }
+
+    // Continuous 3D Dual Cannon plasma beams while holding Piano Tiles bars
+    this.musicWorld?.setHoldCannonLanes(frame.activeHoldLanes);
+    if (frame.activeHoldLanes.length > 0 && !frame.finished) {
+      this.rhythmHoldTickTimer += dt;
+      if (this.rhythmHoldTickTimer >= 0.18) {
+        this.rhythmHoldTickTimer = 0;
+        audioSystem.playHoldTick(frame.activeHoldLanes[0]);
+      }
+    } else {
+      this.rhythmHoldTickTimer = 0;
+    }
+
+    // Explosive 3D crash shockwave + SFX + screen shake whenever a meteorite strikes Earth
+    if (frame.crashEventId !== this.rhythmCrashEventId) {
+      this.rhythmCrashEventId = frame.crashEventId;
+      this.musicWorld?.triggerMeteorCrash(frame.lastCrashLane ?? 2, frame.defeated);
+      audioSystem.playMeteorCrash(frame.health);
+      this.shakeIntensity = Math.max(
+        this.shakeIntensity,
+        frame.defeated ? 0.68 : 0.34,
+      );
+      this.dino1.cueRhythm(false, 0);
+      this.dino2.cueRhythm(false, 4);
+    }
+
     if (frame.feedbackId !== this.rhythmFeedbackId) {
       this.rhythmFeedbackId = frame.feedbackId;
       if (frame.feedback === 'miss') {
         this.dino1.cueRhythm(false, 0);
-        this.dino2.cueRhythm(false, 3);
+        this.dino2.cueRhythm(false, 4);
       }
     }
+
     if (frame.crowdCue && frame.crowdCueId !== this.rhythmCrowdCueId) {
       this.rhythmCrowdCueId = frame.crowdCueId;
       this.musicWorld?.reactCrowd(frame.crowdCue);
       audioSystem.playRhythmCrowd(frame.crowdCue === 'cheer');
     }
+
+    if (frame.finished && !this.rhythmOutcomeSfxPlayed) {
+      this.rhythmOutcomeSfxPlayed = true;
+      this.rhythmHeldLanes.clear();
+      for (let i = 0; i < RHYTHM_KEYS.length; i++) {
+        this.rhythmStage?.setLanePressed(i, false);
+      }
+      this.musicWorld?.setHoldCannonLanes([]);
+      if (frame.defeated) {
+        audioSystem.stopConcertTrack();
+        audioSystem.playDefeatExplosion();
+      } else {
+        audioSystem.playVictoryFanfare();
+      }
+    }
+
     this.rhythmStage?.update(frame);
   }
 
   private strikeMeteor(lane: number): void {
     const rhythm = this.meteorRhythm;
     if (!rhythm || this.paused || this.userPaused || this.rhythmSuspendedAt !== null) return;
+    this.rhythmHeldLanes.add(lane);
+    this.rhythmStage?.setLanePressed(lane, true);
+
     const time = this.rhythmTime();
     rhythm.advance(time);
-    const midi = rhythm.strike(lane);
-    if (midi !== null) {
+    const hit = rhythm.strike(lane);
+    if (hit !== null) {
       const performer = lane < 2 ? this.dino1 : this.dino2;
       const voice = lane < 2 ? rhythm.song.instrument : DUET_PARTNER[rhythm.song.instrument];
-      this.triggerMusicNote(midi, undefined, voice, true, performer, lane);
-      audioSystem.playMeteorLaser(lane);
+      this.musicWorld?.fireDualCannon(lane, hit.perfect, hit.isHold);
+      audioSystem.playMeteorLaser(lane, hit.isHold);
+      if (rhythm.song.audioUrl) {
+        performer.cueRhythm(true, lane);
+        this.musicWorld?.triggerNoteVisual(hit.midi, performer);
+      } else {
+        this.triggerMusicNote(hit.midi, undefined, voice, true, performer, lane);
+      }
     }
+    this.updateMeteorRhythm(time);
+  }
+
+  private releaseMeteor(lane: number): void {
+    this.rhythmHeldLanes.delete(lane);
+    this.rhythmStage?.setLanePressed(lane, false);
+    const rhythm = this.meteorRhythm;
+    if (!rhythm || this.rhythmSuspendedAt !== null) return;
+    const time = this.rhythmTime();
+    rhythm.advance(time);
+    rhythm.release(lane);
     this.updateMeteorRhythm(time);
   }
 
@@ -2552,11 +2671,20 @@ export class GameApp3D {
 
     window.addEventListener('keyup', (ev) => {
       this.keysDown.delete(ev.code);
+      if (this.meteorRhythm) {
+        const lane = RHYTHM_KEYS.findIndex((key) => key === ev.code);
+        if (lane >= 0) this.releaseMeteor(lane);
+      }
     });
 
     window.addEventListener('blur', () => {
       this.keysDown.clear();
       this.keysJustPressed.clear();
+      if (this.meteorRhythm) {
+        for (const lane of Array.from(this.rhythmHeldLanes)) {
+          this.releaseMeteor(lane);
+        }
+      }
     });
 
     document.addEventListener('visibilitychange', this.syncRhythmVisibility);
@@ -2597,9 +2725,11 @@ export class GameApp3D {
     const now = performance.now();
     if (document.hidden) {
       this.rhythmSuspendedAt ??= now;
+      audioSystem.pauseConcertTrack();
     } else if (this.rhythmSuspendedAt !== null) {
       this.rhythmStartMs += now - this.rhythmSuspendedAt;
       this.rhythmSuspendedAt = null;
+      audioSystem.resumeConcertTrack();
     }
   };
 
