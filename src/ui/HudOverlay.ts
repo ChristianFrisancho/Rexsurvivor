@@ -337,8 +337,6 @@ export class HudOverlay {
     this.setCutsceneCaption(null);
     this.resetAtmosphereOverlay();
     this.clearProjectedTags();
-
-    void this.loadBedrockRecipe(false);
   }
 
   private async loadBedrockRecipe(isManualRefresh = false): Promise<void> {
@@ -1391,7 +1389,7 @@ export class HudOverlay {
     bedrockTitle.textContent = '✨ AMAZON BEDROCK AI';
     this.bedrockSourceBadgeEl = document.createElement('span');
     this.bedrockSourceBadgeEl.className = 'rex-bedrock-pill local';
-    this.bedrockSourceBadgeEl.textContent = 'CARGANDO...';
+    this.bedrockSourceBadgeEl.textContent = 'LISTO';
     bedrockLabelGroup.append(bedrockTitle, this.bedrockSourceBadgeEl);
 
     this.bedrockRefreshBtn = document.createElement('button');
@@ -1409,12 +1407,12 @@ export class HudOverlay {
 
     this.bedrockRecipeNameEl = document.createElement('div');
     this.bedrockRecipeNameEl.className = 'rex-bedrock-name';
-    this.bedrockRecipeNameEl.textContent = '🌮 Especial Jurásico de Hoy: Cargando...';
+    this.bedrockRecipeNameEl.textContent = '🌮 Especial Jurásico de Hoy';
 
     this.bedrockTaglineEl = document.createElement('div');
     this.bedrockTaglineEl.className = 'rex-bedrock-tagline';
     this.bedrockTaglineEl.textContent =
-      'Conectando con Amazon Bedrock Nova Micro vía API Gateway...';
+      'Pulsa «Nueva Receta» para que Amazon Bedrock invente un especial.';
 
     bedrockCard.append(bedrockHead, this.bedrockRecipeNameEl, this.bedrockTaglineEl);
 
