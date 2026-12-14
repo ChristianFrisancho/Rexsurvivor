@@ -417,6 +417,7 @@ export class GameApp3D {
     audioSystem.setMusicContext('MENU');
     app.appState = 'MENU';
     app.hud.showMenu();
+    audioSystem.unlock();
     app.loop(performance.now());
     return app;
   }
@@ -739,7 +740,6 @@ export class GameApp3D {
       return;
     }
     this.userPaused = !this.userPaused;
-    audioSystem.setMusicPaused(this.userPaused || this.playStyle === 'MUSIC_CHILL');
     if (this.userPaused) {
       audioSystem.stopExtinctionAlarm();
       this.hud.showPause({
@@ -1895,7 +1895,7 @@ export class GameApp3D {
       [backing.rig.elbowL, backing.rig.elbowR]);
 
     const kb = this.keyBindings;
-    if (this.consumeJustPressed(kb.mute)) {
+    if (this.playStyle !== 'MUSIC_CHILL' && this.consumeJustPressed(kb.mute)) {
       audioSystem.toggleMute();
     }
     if (this.consumeJustPressed(kb.camera) || pads[0].justCamera) {
@@ -2784,10 +2784,19 @@ export class GameApp3D {
   }
 
   private bindInputEvents(): void {
+    window.addEventListener('pointerdown', () => {
+      if (this.appState === 'MENU') audioSystem.unlock();
+    });
+
     window.addEventListener('keydown', (ev) => {
+      if (this.appState === 'MENU') audioSystem.unlock();
       if (this.hud.isTypingInInput()) return;
-      const muteKey = this.keyBindings.mute;
-      if (this.rhythmStage) {
+      const muteKey =
+        this.playStyle === 'MUSIC_CHILL' ? null : this.keyBindings.mute;
+      if (
+        this.rhythmStage &&
+        !(this.playStyle === 'MUSIC_CHILL' && ev.code === 'KeyM')
+      ) {
         if (ev.target instanceof HTMLSelectElement && ev.code !== 'Escape') return;
         if (this.meteorRhythm) {
           const lane = getRhythmLaneKeys(this.keyBindings).findIndex((key) => key === ev.code);

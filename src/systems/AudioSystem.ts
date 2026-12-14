@@ -166,7 +166,9 @@ class HybridAudioSystem {
 
         this.musicGain = this.ctx.createGain();
         this.musicGain.gain.value =
-          this.muted || this.musicPaused ? 0 : this.musicVolume;
+          this.muted || this.musicPaused || this.musicMood !== 'DANGER'
+            ? 0
+            : this.musicVolume;
         this.musicGain.connect(this.ctx.destination);
       }
     }
@@ -391,14 +393,14 @@ class HybridAudioSystem {
 
   private syncMusicPlayback(): void {
     const useConcert = this.concertPlaying;
-    // EXTINCTION (last 30s) plays Frentic_Music.wav; DANGER (Pterodactyl attack) and MENU use procedural Web Audio tracks.
+    // Keep the procedural danger cue only as a fallback when file audio is unavailable.
+    const dangerActive =
+      this.musicMood === 'DANGER' || this.musicMood === 'EXTINCTION';
     const activeMusic = useConcert
       ? null
-      : this.musicMood === 'MENU' || this.musicMood === 'DANGER'
-        ? null
-        : this.musicMood === 'EXTINCTION'
-          ? this.dangerMusic
-          : this.baseMusic;
+      : dangerActive
+        ? this.dangerMusic
+        : this.baseMusic;
     const shouldPlay = !this.musicPaused && !this.muted;
 
     const tracks = [this.baseMusic, this.dangerMusic];
@@ -411,6 +413,7 @@ class HybridAudioSystem {
     }
     if (activeMusic && shouldPlay && activeMusic.paused) {
       void activeMusic.play().catch((error: unknown) => {
+        if (error instanceof Error && error.name === 'NotAllowedError') return;
         console.error('Unable to play game music:', error);
       });
     }
@@ -436,7 +439,8 @@ class HybridAudioSystem {
     const bus = this.musicGain;
     const isSynthMood =
       !this.concertPlaying &&
-      (this.musicMood === 'MENU' || this.musicMood === 'DANGER');
+      this.musicMood === 'DANGER' &&
+      !this.dangerMusic;
     if (
       !ctx ||
       !bus ||
@@ -619,7 +623,8 @@ class HybridAudioSystem {
     if (this.musicGain) {
       const usesSynthScheduler =
         !this.concertPlaying &&
-        (this.musicMood === 'MENU' || this.musicMood === 'DANGER');
+        this.musicMood === 'DANGER' &&
+        !this.dangerMusic;
       this.musicGain.gain.value =
         this.muted || this.musicPaused || !usesSynthScheduler
           ? 0
@@ -663,14 +668,19 @@ class HybridAudioSystem {
 
   setMusicContext(mood: MusicMood): void {
     if (this.musicMood === mood) return;
-    const wasExtinction = this.musicMood === 'EXTINCTION';
-    const staysExtinction = mood === 'EXTINCTION';
+    const wasDangerActive =
+      this.musicMood === 'DANGER' || this.musicMood === 'EXTINCTION';
+    const isDangerActive = mood === 'DANGER' || mood === 'EXTINCTION';
+    const enteringExtinction =
+      mood === 'EXTINCTION' && this.musicMood !== 'EXTINCTION';
     this.musicMood = mood;
     this.musicStep = this.musicStep % 16;
-    if (!wasExtinction && staysExtinction && this.dangerMusic) {
-      // Restart full 31.77s frantic track right at the 30-second countdown mark.
+    if (
+      this.dangerMusic &&
+      ((!wasDangerActive && isDangerActive) || enteringExtinction)
+    ) {
       this.dangerMusic.currentTime = 0;
-    } else if (wasExtinction && !staysExtinction && this.dangerMusic) {
+    } else if (wasDangerActive && !isDangerActive && this.dangerMusic) {
       this.dangerMusic.pause();
       this.dangerMusic.currentTime = 0;
     }
