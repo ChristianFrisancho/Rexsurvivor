@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" width="1280" height="720" role="img" aria-labelledby="arch-title arch-desc">
   <title id="arch-title">RexSurvivor 3D AWS Serverless &amp; Amazon Bedrock Architecture</title>
-  <desc id="arch-desc">Official AWS-style architecture diagram showing Players in the browser connecting via CloudFront and AWS Amplify Hosting, REST traffic routed through Amazon API Gateway and AWS Lambda (Node.js 22) to Amazon Bedrock (Amazon Nova Micro), Amazon DynamoDB, and Amazon CloudWatch, provisioned via AWS SAM and deployed from GitHub.</desc>
+  <desc id="arch-desc">Official AWS-style architecture diagram showing Players in the browser (Three.js r187, Rapier3D 0.21 WASM, OGG audio sampler and 44 PBR textures) connecting via Amazon CloudFront and AWS Amplify Hosting, REST traffic routed through Amazon API Gateway and AWS Lambda (Node.js 22) to Amazon Bedrock (Amazon Nova Micro Converse API for on-demand GET /recipe and post-match POST /coach), Amazon DynamoDB leaderboard, and Amazon CloudWatch logs, provisioned via AWS SAM and deployed from GitHub CI/CD.</desc>
 
   <defs>
     <style>
@@ -29,18 +29,19 @@
 
   <!-- External Players / Browser Node (Left) -->
   <g class="font-sans">
-    <!-- Dual Players + Monitor Icon -->
-    <circle cx="88" cy="285" r="11" fill="none" stroke="#1E293B" stroke-width="2.4" />
-    <path d="M 70 315 C 70 301, 106 301, 106 315" fill="none" stroke="#1E293B" stroke-width="2.4" stroke-linecap="round" />
-    <circle cx="118" cy="289" r="9.5" fill="none" stroke="#1E293B" stroke-width="2.2" />
-    <path d="M 103 315 C 103 304, 133 304, 133 315" fill="none" stroke="#1E293B" stroke-width="2.2" stroke-linecap="round" />
-    <rect x="74" y="321" width="60" height="36" rx="5" fill="#F8FAFC" stroke="#1E293B" stroke-width="2" />
-    <path d="M 92 339 L 100 339 M 96 335 L 96 343" stroke="#0F766E" stroke-width="2.4" stroke-linecap="round" />
-    <circle cx="114" cy="336" r="2.2" fill="#E11D48" />
-    <circle cx="120" cy="342" r="2.2" fill="#2563EB" />
-    <text x="104" y="376" text-anchor="middle" class="svc-title">Players (Web Browser)</text>
-    <text x="104" y="393" text-anchor="middle" class="svc-sub">Three.js r187 · Rapier3D</text>
-    <text x="104" y="408" text-anchor="middle" class="svc-mono">Web Audio · 60 FPS · Local Fallback</text>
+    <!-- Dual Players + Monitor Icon (centered x=100, shifted up 10px) -->
+    <circle cx="84" cy="275" r="11" fill="none" stroke="#1E293B" stroke-width="2.4" />
+    <path d="M 66 305 C 66 291, 102 291, 102 305" fill="none" stroke="#1E293B" stroke-width="2.4" stroke-linecap="round" />
+    <circle cx="114" cy="279" r="9.5" fill="none" stroke="#1E293B" stroke-width="2.2" />
+    <path d="M 99 305 C 99 294, 129 294, 129 305" fill="none" stroke="#1E293B" stroke-width="2.2" stroke-linecap="round" />
+    <rect x="70" y="311" width="60" height="36" rx="5" fill="#F8FAFC" stroke="#1E293B" stroke-width="2" />
+    <path d="M 88 329 L 96 329 M 92 325 L 92 333" stroke="#0F766E" stroke-width="2.4" stroke-linecap="round" />
+    <circle cx="110" cy="326" r="2.2" fill="#E11D48" />
+    <circle cx="116" cy="332" r="2.2" fill="#2563EB" />
+    <text x="100" y="368" text-anchor="middle" class="svc-title">Players (Web Browser)</text>
+    <text x="100" y="385" text-anchor="middle" class="svc-sub">Three.js r187 · Rapier3D 0.21</text>
+    <text x="100" y="400" text-anchor="middle" class="svc-mono">OGG Sampler · 44 PBR Textures</text>
+    <text x="100" y="415" text-anchor="middle" class="svc-mono">1P+AI / 2P · localStorage Fallback</text>
   </g>
 
   <!-- AWS Cloud Outer Container -->
@@ -72,7 +73,7 @@
     <path d="M 578 164 L 591 134 L 597 148 L 589 164 Z M 594 134 L 612 164 L 604 164 L 591 141 Z" fill="#FFFFFF" />
     <text x="595" y="198" text-anchor="middle" class="svc-title">AWS Amplify Hosting</text>
     <text x="595" y="215" text-anchor="middle" class="svc-sub">CI/CD Build (amplify.yml)</text>
-    <text x="595" y="231" text-anchor="middle" class="svc-mono">Vite dist/ + VITE_AWS_API_URL</text>
+    <text x="595" y="231" text-anchor="middle" class="svc-mono">Vite dist/ · OGG/PBR · API URL</text>
   </g>
 
   <!-- Component 2: CI/CD & IaC component (Top-Right inside AWS Cloud) -->
@@ -88,7 +89,7 @@
     <path d="M 865 142.5 L 865 155.5 M 865 153 C 865 146 886 151 886 148.5" fill="none" stroke="#FFFFFF" stroke-width="2" />
     <text x="875" y="198" text-anchor="middle" class="svc-title">GitHub (Public Repo)</text>
     <text x="875" y="215" text-anchor="middle" class="svc-sub">ChristianFrisancho/Rexsurvivor</text>
-    <text x="875" y="231" text-anchor="middle" class="svc-mono">main branch · Webhook CI/CD</text>
+    <text x="875" y="231" text-anchor="middle" class="svc-mono">main · Webhook CI/CD · Asset Scripts</text>
   </g>
 
   <!-- AWS SAM / CloudFormation -->
@@ -99,7 +100,7 @@
     <polyline points="1096,158 1115,168 1134,158" fill="none" stroke="#FFFFFF" stroke-width="2" />
     <text x="1115" y="198" text-anchor="middle" class="svc-title">AWS SAM &amp; CloudFormation</text>
     <text x="1115" y="215" text-anchor="middle" class="svc-sub">infra/aws/template.yaml</text>
-    <text x="1115" y="231" text-anchor="middle" class="svc-mono">Least-Privilege IAM Policies</text>
+    <text x="1115" y="231" text-anchor="middle" class="svc-mono">us-east-1 · Least-Privilege IAM</text>
   </g>
 
   <!-- Component 3: Serverless API & Compute component (Bottom-Left inside AWS Cloud) -->
@@ -114,7 +115,8 @@
     <polygon points="381,448 376,453 381,458" fill="#FFFFFF" />
     <text x="370" y="502" text-anchor="middle" class="svc-title">Amazon API Gateway</text>
     <text x="370" y="519" text-anchor="middle" class="svc-sub">HTTP API (CORS Enabled)</text>
-    <text x="370" y="535" text-anchor="middle" class="svc-mono">/recipe · /coach · /scores · /leaderboard</text>
+    <text x="370" y="535" text-anchor="middle" class="svc-mono">GET /recipe · POST /coach</text>
+    <text x="370" y="550" text-anchor="middle" class="svc-mono">POST /scores · GET /leaderboard</text>
   </g>
 
   <!-- AWS Lambda -->
@@ -122,7 +124,7 @@
     <rect x="616" y="424" width="58" height="58" rx="6" fill="#ED7100" />
     <path d="M 633 468 L 644 446 L 638 437 M 644 446 L 656 468" fill="none" stroke="#FFFFFF" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" />
     <text x="645" y="502" text-anchor="middle" class="svc-title">AWS Lambda (Node.js 22)</text>
-    <text x="645" y="519" text-anchor="middle" class="svc-sub">ScoresFunction Handler</text>
+    <text x="645" y="519" text-anchor="middle" class="svc-sub">ScoresFunction (256 MB · 15s)</text>
     <text x="645" y="535" text-anchor="middle" class="svc-mono">Converse SDK · DynamoDB · Validation</text>
   </g>
 
@@ -130,19 +132,20 @@
   <rect x="830" y="302" width="400" height="176" rx="4" fill="#F0FDFA" stroke="#0D9488" stroke-width="1.6" stroke-dasharray="6 4" />
   <text x="846" y="324" class="font-sans comp-title">Generative AI component</text>
 
-  <!-- Amazon Bedrock -->
+  <!-- Amazon Bedrock (icon shifted up 4px, center y=363) -->
   <g class="font-sans">
-    <rect x="1001" y="338" width="58" height="58" rx="6" fill="#01A88D" />
+    <rect x="1001" y="334" width="58" height="58" rx="6" fill="#01A88D" />
     <!-- Neural / AI Spark Icon -->
-    <circle cx="1019" cy="355" r="3.5" fill="#FFFFFF" />
-    <circle cx="1041" cy="355" r="3.5" fill="#FFFFFF" />
-    <circle cx="1019" cy="379" r="3.5" fill="#FFFFFF" />
-    <circle cx="1041" cy="379" r="3.5" fill="#FFFFFF" />
-    <circle cx="1030" cy="367" r="5" fill="#FFFFFF" />
-    <path d="M 1019 355 L 1030 367 L 1041 355 M 1019 379 L 1030 367 L 1041 379" stroke="#FFFFFF" stroke-width="1.8" />
-    <text x="1030" y="416" text-anchor="middle" class="svc-title">Amazon Bedrock</text>
-    <text x="1030" y="433" text-anchor="middle" class="svc-sub">Amazon Nova Micro (Converse API)</text>
-    <text x="1030" y="449" text-anchor="middle" class="svc-mono">Live Taco Recipes &amp; AI Team Coach</text>
+    <circle cx="1019" cy="351" r="3.5" fill="#FFFFFF" />
+    <circle cx="1041" cy="351" r="3.5" fill="#FFFFFF" />
+    <circle cx="1019" cy="375" r="3.5" fill="#FFFFFF" />
+    <circle cx="1041" cy="375" r="3.5" fill="#FFFFFF" />
+    <circle cx="1030" cy="363" r="5" fill="#FFFFFF" />
+    <path d="M 1019 351 L 1030 363 L 1041 351 M 1019 375 L 1030 363 L 1041 375" stroke="#FFFFFF" stroke-width="1.8" />
+    <text x="1030" y="411" text-anchor="middle" class="svc-title">Amazon Bedrock</text>
+    <text x="1030" y="428" text-anchor="middle" class="svc-sub">Amazon Nova Micro (Converse API)</text>
+    <text x="1030" y="444" text-anchor="middle" class="svc-mono">On-Demand /recipe · Post-Match /coach</text>
+    <text x="1030" y="459" text-anchor="middle" class="svc-mono">Cost-Optimized · Zero Idle Calls</text>
   </g>
 
   <!-- Component 5: Persistence & Observability component (Bottom-Right inside AWS Cloud) -->
@@ -157,7 +160,7 @@
     <path d="M 925 550 C 925 554, 955 554, 955 550 M 925 559 C 925 563, 955 563, 955 559" fill="none" stroke="#FFFFFF" stroke-width="1.8" />
     <text x="940" y="602" text-anchor="middle" class="svc-title">Amazon DynamoDB</text>
     <text x="940" y="618" text-anchor="middle" class="svc-sub">RexSurvivorScores</text>
-    <text x="940" y="633" text-anchor="middle" class="svc-mono">PAY_PER_REQUEST + GSI</text>
+    <text x="940" y="633" text-anchor="middle" class="svc-mono">PAY_PER_REQUEST · Top-5 GSI</text>
   </g>
 
   <!-- Amazon CloudWatch -->
@@ -168,7 +171,7 @@
     <line x1="1146.5" y1="569.5" x2="1151" y2="574" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" />
     <text x="1130" y="602" text-anchor="middle" class="svc-title">Amazon CloudWatch</text>
     <text x="1130" y="618" text-anchor="middle" class="svc-sub">Logs &amp; Metrics</text>
-    <text x="1130" y="633" text-anchor="middle" class="svc-mono">Latency &amp; Bedrock Errors</text>
+    <text x="1130" y="633" text-anchor="middle" class="svc-mono">Latency &amp; Bedrock Diagnostics</text>
   </g>
 
   <!-- ========================================================= -->
@@ -176,7 +179,7 @@
   <!-- ========================================================= -->
 
   <!-- Flow 1: Players -> CloudFront -->
-  <path d="M 142 325 L 188 325 L 188 149 L 325 149" fill="none" stroke="#334155" stroke-width="2" marker-end="url(#arrow)" />
+  <path d="M 138 318 L 200 318 L 200 149 L 325 149" fill="none" stroke="#334155" stroke-width="2" marker-end="url(#arrow)" />
   <circle cx="272" cy="149" r="12" fill="#0F172A" />
   <text x="272" y="153.5" text-anchor="middle" class="font-sans badge-num">1</text>
 
@@ -186,7 +189,7 @@
   <text x="478" y="153.5" text-anchor="middle" class="font-sans badge-num">2</text>
 
   <!-- Flow 3: Players -> Amazon API Gateway -->
-  <path d="M 142 349 L 188 349 L 188 453 L 335 453" fill="none" stroke="#334155" stroke-width="2" marker-end="url(#arrow)" />
+  <path d="M 138 342 L 200 342 L 200 453 L 335 453" fill="none" stroke="#334155" stroke-width="2" marker-end="url(#arrow)" />
   <circle cx="272" cy="453" r="12" fill="#0F172A" />
   <text x="272" y="457.5" text-anchor="middle" class="font-sans badge-num">3</text>
 
@@ -196,9 +199,9 @@
   <text x="507" y="457.5" text-anchor="middle" class="font-sans badge-num">4</text>
 
   <!-- Flow 5: AWS Lambda <-> Amazon Bedrock (Converse API) -->
-  <path d="M 680 442 L 770 442 L 770 367 L 995 367" fill="none" stroke="#0D9488" stroke-width="2.2" marker-start="url(#arrow-teal)" marker-end="url(#arrow-teal)" />
-  <circle cx="812" cy="367" r="12" fill="#0F172A" />
-  <text x="812" y="371.5" text-anchor="middle" class="font-sans badge-num">5</text>
+  <path d="M 680 442 L 770 442 L 770 363 L 995 363" fill="none" stroke="#0D9488" stroke-width="2.2" marker-start="url(#arrow-teal)" marker-end="url(#arrow-teal)" />
+  <circle cx="812" cy="363" r="12" fill="#0F172A" />
+  <text x="812" y="367.5" text-anchor="middle" class="font-sans badge-num">5</text>
 
   <!-- Flow 6: AWS Lambda <-> Amazon DynamoDB -->
   <path d="M 680 468 L 770 468 L 770 555 L 905 555" fill="none" stroke="#334155" stroke-width="2" marker-start="url(#arrow)" marker-end="url(#arrow)" />
@@ -210,14 +213,17 @@
   <circle cx="740" cy="149" r="12" fill="#0F172A" />
   <text x="740" y="153.5" text-anchor="middle" class="font-sans badge-num">7</text>
 
-  <!-- Flow 8: AWS SAM & CloudFormation -> Provisions Serverless API & GenAI Stack -->
-  <path d="M 1115 240 L 1115 282 L 645 282 L 645 418" fill="none" stroke="#64748B" stroke-width="1.8" stroke-dasharray="5 3" marker-end="url(#arrow-muted)" />
+  <!-- Flow 8: AWS SAM & CloudFormation -> Provisions Stack & IAM -->
+  <path d="M 1115 240 L 1115 282 L 645 282 L 645 301" fill="none" stroke="#64748B" stroke-width="1.8" stroke-dasharray="5 3" marker-end="url(#arrow-muted)" />
   <path d="M 1030 282 L 1030 301" fill="none" stroke="#64748B" stroke-width="1.8" stroke-dasharray="5 3" marker-end="url(#arrow-muted)" />
-  <circle cx="812" cy="282" r="12" fill="#0F172A" />
-  <text x="812" y="286.5" text-anchor="middle" class="font-sans badge-num">8</text>
+  <path d="M 1115 282 L 1244 282 L 1244 580 L 1232 580" fill="none" stroke="#64748B" stroke-width="1.8" stroke-dasharray="5 3" marker-end="url(#arrow-muted)" />
+  <circle cx="740" cy="282" r="12" fill="#0F172A" />
+  <text x="740" y="286.5" text-anchor="middle" class="font-sans badge-num">8</text>
+  <rect x="853" y="273" width="144" height="18" rx="4" fill="#FFFFFF" />
+  <text x="925" y="285.5" text-anchor="middle" class="font-sans flow-lbl">Provisions Stack &amp; IAM</text>
 
   <!-- Telemetry link: Lambda -> CloudWatch Logs & Metrics -->
-  <path d="M 645 544 L 645 658 L 1130 658 L 1130 644" fill="none" stroke="#64748B" stroke-width="1.6" stroke-dasharray="4 4" marker-end="url(#arrow-muted)" />
+  <path d="M 645 546 L 645 658 L 1130 658 L 1130 644" fill="none" stroke="#64748B" stroke-width="1.6" stroke-dasharray="4 4" marker-end="url(#arrow-muted)" />
   <rect x="698" y="648" width="166" height="18" rx="4" fill="#FFFFFF" />
   <text x="781" y="661" text-anchor="middle" class="font-sans flow-lbl">Telemetry &amp; Invocation Logs</text>
 </svg>

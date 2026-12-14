@@ -26,4 +26,5 @@ dist/
 build/
 out/
 coverage/
+.aws-sam/
 *.log

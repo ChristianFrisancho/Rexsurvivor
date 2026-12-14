@@ -7,7 +7,7 @@ s3_prefix = "rexsurvivor-backend"
 region = "us-east-1"
 confirm_changeset = true
 capabilities = "CAPABILITY_IAM"
-parameter_overrides = "TableName=\"RexSurvivorScores\" EnableBedrock=\"false\" BedrockModelId=\"anthropic.claude-3-5-haiku-20241022-v1:0\""
+parameter_overrides = "TableName=\"RexSurvivorScores\" EnableBedrock=\"true\" BedrockModelId=\"amazon.nova-micro-v1:0\""
 image_repositories = []
 
 [default.global.parameters]
