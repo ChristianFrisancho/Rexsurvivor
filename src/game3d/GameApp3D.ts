@@ -2026,10 +2026,9 @@ export class GameApp3D {
     return ((this.rhythmSuspendedAt ?? performance.now()) - this.rhythmStartMs) / 1000;
   }
 
-  private updateMeteorRhythm(): void {
+  private updateMeteorRhythm(time = this.rhythmTime()): void {
     const rhythm = this.meteorRhythm;
     if (!rhythm || this.rhythmSuspendedAt !== null) return;
-    const time = this.rhythmTime();
     rhythm.advance(time);
     const frame = rhythm.frame();
     // Use absolute song time: a slow frame skips a beat rather than moving the entire chart.
@@ -2057,14 +2056,16 @@ export class GameApp3D {
   private strikeMeteor(lane: number): void {
     const rhythm = this.meteorRhythm;
     if (!rhythm || this.paused || this.userPaused || this.rhythmSuspendedAt !== null) return;
-    rhythm.advance(this.rhythmTime());
+    const time = this.rhythmTime();
+    rhythm.advance(time);
     const midi = rhythm.strike(lane);
     if (midi !== null) {
       const performer = lane < 2 ? this.dino1 : this.dino2;
       const voice = lane < 2 ? rhythm.song.instrument : DUET_PARTNER[rhythm.song.instrument];
       this.triggerMusicNote(midi, undefined, voice, true, performer, lane);
+      audioSystem.playMeteorLaser(lane);
     }
-    this.updateMeteorRhythm();
+    this.updateMeteorRhythm(time);
   }
 
   private triggerMusicNote(

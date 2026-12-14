@@ -498,6 +498,13 @@ class HybridAudioSystem {
     this.playBufferOrFallback('laser_blast', (c) => this.synthSweep(c, 180, 1400, 0.65, 0.22));
   }
 
+  playMeteorLaser(lane: number): void {
+    const ctx = this.ctx;
+    if (this.muted || !ctx) return;
+    const pitch = 1260 + lane * 130;
+    this.synthSweep(ctx, pitch, pitch * 0.42, 0.075, 0.035);
+  }
+
   playLaserChargeUp(): void {
     if (this.muted) return;
     this.unlock();

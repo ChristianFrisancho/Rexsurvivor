@@ -1,10 +1,11 @@
-import type { RhythmFrame } from '../domain/meteorRhythm';
+import type { MeteorImpact, RhythmFrame } from '../domain/meteorRhythm';
 import type { GuidedSong } from '../domain/musicSongs';
 import './rhythmStage.css';
 
 const LANE_KEYS = ['D', 'F', 'J', 'K'] as const;
 const STRIKE_PERCENT = 84;
 const INSTRUMENT_LABEL = { PIANO: 'Piano', GUITAR: 'Guitarra', MARIMBA: 'Marimba', SYNTH: 'Sintetizador' } as const;
+const DEBRIS = [[-30, -32], [7, -36], [34, -15], [27, 22], [-19, 29], [-37, 1]] as const;
 const FEEDBACK_TEXT: Record<RhythmFrame['feedback'], string> = {
   ready: 'Atrapa el ritmo',
   hit: '¡Impacto!',
@@ -150,6 +151,9 @@ export class RhythmStage {
       column.className = 'rex-rhythm-lane';
       column.dataset.lane = String(lane);
       column.dataset.key = key;
+      const emitter = document.createElement('span');
+      emitter.className = 'rex-rhythm-emitter';
+      column.append(emitter);
       column.addEventListener('pointerdown', (event) => {
         if (event.button === 0 && !this.laneButtons[lane].disabled) onLane(lane);
       }, { signal });
@@ -189,6 +193,7 @@ export class RhythmStage {
   setSong(song: GuidedSong): void {
     this.songSelect.value = song.id;
     setText(this.songMeta, `${INSTRUMENT_LABEL[song.instrument]} · ${song.bpm} BPM · ${song.notes.length} notas`);
+    this.resetEffects();
   }
 
   update(frame: RhythmFrame): void {
@@ -221,10 +226,9 @@ export class RhythmStage {
     }
 
     if (this.lastFeedbackId !== frame.feedbackId || this.lastFeedback !== frame.feedback) {
-      if (frame.feedback === 'hit' || frame.feedback === 'cheer') {
-        this.burst(frame.feedbackLane);
-      }
+      if (frame.impact) this.fireLaser(frame.impact);
       this.react(frame.feedback);
+      if (frame.impact?.perfect && frame.feedback === 'hit') setText(this.feedback, '¡Impacto perfecto!');
       this.lastFeedbackId = frame.feedbackId;
       this.lastFeedback = frame.feedback;
     }
@@ -267,15 +271,37 @@ export class RhythmStage {
     }
   }
 
-  private burst(lane: number | null): void {
-    const burst = this.root.ownerDocument.createElement('span');
+  private resetEffects(): void {
+    this.effects.replaceChildren();
+    this.lastFeedbackId = null;
+    this.lastCrowdCueId = 0;
+  }
+
+  private fireLaser(impact: MeteorImpact): void {
+    const document = this.root.ownerDocument;
+    const shot = document.createElement('div');
+    shot.className = 'rex-rhythm-shot';
+    shot.dataset.lane = String(impact.lane);
+    shot.dataset.perfect = String(impact.perfect);
+    shot.style.setProperty('--impact-y', `${impact.progress * STRIKE_PERCENT}%`);
+    shot.style.left = `${(impact.lane + 0.5) * 25}%`;
+    const beam = document.createElement('span');
+    beam.className = 'rex-rhythm-beam';
+    const muzzle = document.createElement('span');
+    muzzle.className = 'rex-rhythm-muzzle';
+    const burst = document.createElement('span');
     burst.className = 'rex-rhythm-burst';
-    if (lane !== null && this.lanes[lane]) {
-      burst.dataset.lane = String(lane);
-      burst.style.left = `${(lane + 0.5) * 25}%`;
+    for (const [dx, dy] of DEBRIS) {
+      const fragment = document.createElement('i');
+      fragment.style.setProperty('--dx', `${dx}px`);
+      fragment.style.setProperty('--dy', `${dy}px`);
+      burst.append(fragment);
     }
-    burst.addEventListener('animationend', () => burst.remove(), { once: true });
-    this.effects.append(burst);
+    shot.append(beam, muzzle, burst);
+    shot.addEventListener('animationend', (event) => {
+      if (event.target === shot) shot.remove();
+    });
+    this.effects.append(shot);
   }
 
   private react(feedback: RhythmFrame['feedback']): void {
