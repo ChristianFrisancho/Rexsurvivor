@@ -2,6 +2,31 @@ import { describe, expect, it } from 'vitest';
 import { PhysicsWorld } from '../../src/engine3d/PhysicsWorld';
 
 describe('MAGMA orb pushing', () => {
+  it('resets both orbs together only after players clear their spawn points', async () => {
+    const physics = await PhysicsWorld.create();
+    try {
+      const ids = ['magma_orb_a', 'magma_orb_b'];
+      const a = physics.createNamedDynamicBoulder(ids[0], 213.5, -8.5);
+      const b = physics.createNamedDynamicBoulder(ids[1], 226.5, -7.2);
+      a.body.setTranslation({ x: 210, y: 0.85, z: -20 }, true);
+      b.body.setTranslation({ x: 229, y: 0.85, z: -20 }, true);
+      b.body.setAngvel({ x: 5, y: 1, z: 0 }, true);
+      physics.pushRealmOrb(ids[0], 1, 0, true, 1 / 30);
+      physics.createDinoController(1, 226.5, -7.2);
+      expect(physics.resetRealmOrbs(ids)).toBe(false);
+      expect(a.body.translation().x).toBe(210);
+      physics.teleportDino(1, 220, 12);
+      expect(physics.resetRealmOrbs(ids)).toBe(true);
+      physics.step(1 / 60);
+      expect(a.body.translation().x).toBeCloseTo(213.5);
+      expect(b.body.translation().z).toBeCloseTo(-7.2);
+      expect(a.body.linvel().x).toBe(0);
+      expect(b.body.angvel().x).toBe(0);
+    } finally {
+      physics.dispose();
+    }
+  });
+
   it('scales with elapsed time, normalizes aim and gives charging a higher limit', async () => {
     const physics = await PhysicsWorld.create();
     try {

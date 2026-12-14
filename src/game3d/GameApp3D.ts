@@ -168,6 +168,7 @@ export class GameApp3D {
   private readonly dinobotNavigator = new DinobotNavigator();
   private readonly blockedDinobotTasks = new Map<string, number>();
   private dinobotFollowing = false;
+  private plateWait = 0;
   private chefHat!: ChefHat3D;
   private secondHatMesh?: THREE.Group;
 
@@ -1233,8 +1234,8 @@ export class GameApp3D {
       const bot = this.activeDino === this.dino1 ? this.dino2 : this.dino1;
       if (this.realmManager.activeRealm === 'OVERWORLD') {
         this.updateDinobot(bot, dt);
-      } else if (this.realmManager.activeRealm === 'SUN_TEMPLE') {
-        this.updateSunCompanion(bot, dt);
+      } else {
+        this.updateRealmCompanion(bot, dt);
       }
     }
 
@@ -1648,6 +1649,7 @@ export class GameApp3D {
   }
 
   private resetDinobotNavigation(): void {
+    this.plateWait = 0;
     this.dinobotNavigator.reset();
     this.blockedDinobotTasks.clear();
     this.dinobotFollowing = false;
@@ -1667,7 +1669,20 @@ export class GameApp3D {
     const now = this.totalTimeSec;
     const isBlocked = (task: string) => (this.blockedDinobotTasks.get(task) ?? 0) > now;
 
-    const readySummaries = this.exterior.resourceNodes
+    // A brief pause distinguishes an intentional request from crossing the pad.
+    const plate = this.exterior.getPartnerPlate(this.activeDino);
+    this.plateWait = plate ? this.plateWait + dt : 0;
+    if (plate && this.plateWait >= 0.5 && !bot.dinobotHoldingPlate && !isBlocked('partner-plate')) {
+      if (bot.dinobotState !== 'HOLDING_PLATE') {
+        this.spawnWorldFloatingText(plate.x, 2, plate.z, '¡VOY A LA OTRA PLACA!', '#38bdf8');
+      }
+      bot.dinobotState = 'HOLDING_PLATE';
+      bot.dinobotHarvestTimer = 0;
+      this.moveDinobot(bot, 'partner-plate', plate, 1.25, dt, 1);
+      return;
+    }
+
+    const readySummaries = bot.carriedItem || bot.dinobotHoldingPlate ? [] : this.exterior.resourceNodes
       .filter((n) => n.ready && !isBlocked(n.id))
       .map((n) => ({ id: n.id, kind: n.kind, x: n.lx, y: n.ly }));
 
@@ -1774,10 +1789,10 @@ export class GameApp3D {
     }
   }
 
-  private updateSunCompanion(bot: DinoController3D, dt: number): void {
-    const target = this.realmManager.getSunCompanionTarget();
+  private updateRealmCompanion(bot: DinoController3D, dt: number): void {
+    const target = this.realmManager.getCompanionSwitch();
     if (target) {
-      this.moveDinobot(bot, 'sun-switch', target, 1.25, dt, 0.8);
+      this.moveDinobot(bot, 'realm-switch', target, 1.25, dt, 0.8);
     } else {
       this.dinobotNavigator.reset();
       bot.applyMove(0, 0, dt);
@@ -2438,11 +2453,19 @@ export class GameApp3D {
     this.hud.spawnProjectedFloatingText(p.sx, p.sy, text, color);
   }
 
-  private syncHudAndProjections(): void {
-    const w = this.container.clientWidth || 1280;
-    const h = this.container.clientHeight || 720;
+  private syncHudSnapshot(
+    w: number, h: number, isOverworld: boolean,
+    cryoMarkers: ReturnType<KitchenManager3D['getCryoMarkerPositions']>,
+    alerts: HudSnapshot['alerts'],
+  ): void {
+    const nowMs = performance.now();
+    const roundedLaser = Math.round(this.kitchen.laserCharge);
+    if (roundedLaser === this.lastLaserSent && this.kitchen.tacosDelivered === this.lastTacosSent &&
+        nowMs - this.lastHudSyncMs < 100) return;
+    this.lastHudSyncMs = nowMs;
+    this.lastLaserSent = roundedLaser;
+    this.lastTacosSent = this.kitchen.tacosDelivered;
     const hatCd = this.chefHat.cooldownRemaining;
-    const isOverworld = this.realmManager.activeRealm === 'OVERWORLD';
 
     const toDinoHud = (d: DinoController3D): DinoHudSnapshot => ({
       id: d.id,
@@ -2457,19 +2480,6 @@ export class GameApp3D {
       hatCooldownTotal: GAME_CONFIG.timers.hatCooldownSeconds,
     });
 
-    const cryoMarkers = isOverworld ? this.kitchen.getCryoMarkerPositions() : [];
-    const alerts = isOverworld
-      ? [
-          ...this.hazards.getAlerts(),
-          ...cryoMarkers.map((m) => ({
-            id: m.id,
-            kind: 'CRYO' as const,
-            worldX: m.wx,
-            worldY: m.wz,
-            label: '❄️ BUCKET S3?',
-          })),
-        ]
-      : [];
     const conqueredMap = this.realmManager.getConqueredMap();
     const holdingCryo = [this.dino1, this.dino2].some(
       (d) => d.carriedItem?.type === 'CRYO_S3_CUBE',
@@ -2590,18 +2600,19 @@ export class GameApp3D {
       cameraView: { x: 0, y: 0, width: w, height: h },
     };
 
-    const nowMs = performance.now();
-    const roundedLaser = Math.round(snapshot.laserCharge);
-    if (
-      roundedLaser !== this.lastLaserSent ||
-      snapshot.tacosDelivered !== this.lastTacosSent ||
-      nowMs - this.lastHudSyncMs >= 100
-    ) {
-      this.lastHudSyncMs = nowMs;
-      this.lastLaserSent = roundedLaser;
-      this.lastTacosSent = snapshot.tacosDelivered;
-      this.hud.updateHud(snapshot, this.smoothedFps);
+    this.hud.updateHud(snapshot, this.smoothedFps);
+  }
+
+  private syncHudAndProjections(): void {
+    const w = this.container.clientWidth || 1280;
+    const h = this.container.clientHeight || 720;
+    const isOverworld = this.realmManager.activeRealm === 'OVERWORLD';
+    const cryoMarkers = isOverworld ? this.kitchen.getCryoMarkerPositions() : [];
+    const alerts = isOverworld ? [...this.hazards.getAlerts()] : [];
+    for (const m of cryoMarkers) {
+      alerts.push({ id: m.id, kind: 'CRYO', worldX: m.wx, worldY: m.wz, label: '❄️ BUCKET S3?' });
     }
+    this.syncHudSnapshot(w, h, isOverworld, cryoMarkers, alerts);
 
     const dinoTags: ProjectedLabel[] = [this.dino1, this.dino2].map((d) => {
       const isBot = this.mode === '1P' && !d.hasHat && isOverworld;

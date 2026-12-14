@@ -143,9 +143,7 @@ export class DinoAnimator3D {
 
     // 3. Locomotion vs Idle base pose
     const cadence = isTri ? 11.5 : input.dinoClass === 'PYRORAPTOR' ? 13 : 14.5;
-    if (this.gait.advance(dt, input.strideSpeed, cadence)) {
-      input.onFootstep?.(input.worldX, input.worldZ, isTri || input.isCharging);
-    }
+    const footfall = this.gait.advance(dt, input.strideSpeed, cadence);
     const { stride: s, sway: c, weight, phase, lift } = this.gait;
     const settling = weight > 0.01 && input.harvestProgress === null &&
       !input.isChanneling && (input.danceEnergy ?? 0) <= 0.02;
@@ -375,7 +373,7 @@ export class DinoAnimator3D {
     );
 
     // Banking into turns
-    const targetBank = THREE.MathUtils.clamp(-input.yawVelocity * 0.032, -0.26, 0.26);
+    const targetBank = weight * THREE.MathUtils.clamp(-input.yawVelocity * 0.032, -0.26, 0.26);
     this.bankAngle = THREE.MathUtils.lerp(this.bankAngle, targetBank, lerpMed);
 
     // 4. Layered dramatic one-shot overrides
@@ -472,5 +470,11 @@ export class DinoAnimator3D {
     this.rig.tail1.rotation.x = THREE.MathUtils.lerp(this.rig.tail1.rotation.x, tail1X, lerpMed);
     this.rig.tail2.rotation.y = THREE.MathUtils.lerp(this.rig.tail2.rotation.y, tail2Y, lerpMed);
     this.rig.tail3.rotation.y = THREE.MathUtils.lerp(this.rig.tail3.rotation.y, tail3Y, lerpMed);
+    if (footfall && input.onFootstep) {
+      const foot = Math.cos(phase) > 0 ? this.rig.ankleL : this.rig.ankleR;
+      foot.updateWorldMatrix(true, false);
+      const matrix = foot.matrixWorld.elements;
+      input.onFootstep(matrix[12], matrix[14], isTri || input.isCharging);
+    }
   }
 }

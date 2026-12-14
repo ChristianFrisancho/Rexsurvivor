@@ -160,6 +160,7 @@ export class HudOverlay {
   private realmCard!: HTMLDivElement;
   private realmTitleEl!: HTMLDivElement;
   private realmStepsEl!: HTMLDivElement;
+  private readonly valleyOutline = getValleyBoundaryPolygon(48, 0);
   private alertEl!: HTMLDivElement;
   private alertTimeout?: number;
   private lastLaser = 0;
@@ -821,13 +822,16 @@ export class HudOverlay {
     if (data.realm !== 'OVERWORLD' && data.realmObjectives) {
       this.minimapBox.style.display = 'none';
       this.realmCard.style.display = 'block';
-      this.realmTitleEl.textContent = data.realmObjectives.title;
-      this.realmStepsEl.innerHTML = data.realmObjectives.steps
-        .map(
-          (st) =>
-            `<div class="rex-realm-step ${st.done ? 'done' : ''}">${st.done ? '✓' : '○'} ${st.label}</div>`,
-        )
-        .join('');
+      const { title, steps } = data.realmObjectives;
+      if (this.realmTitleEl.textContent !== title) this.realmTitleEl.textContent = title;
+      while (this.realmStepsEl.childElementCount > steps.length) this.realmStepsEl.lastElementChild!.remove();
+      steps.forEach((step, i) => {
+        const row = this.realmStepsEl.children[i] ?? this.realmStepsEl.appendChild(document.createElement('div'));
+        const label = `${step.done ? '✓' : '○'} ${step.label}`;
+        if (row.textContent === label) return;
+        row.className = step.done ? 'rex-realm-step done' : 'rex-realm-step';
+        row.textContent = label;
+      });
       return;
     }
 
@@ -851,7 +855,7 @@ export class HudOverlay {
     ctx.clearRect(0, 0, w, h);
 
     // Non-square organic oval valley outline
-    const poly = getValleyBoundaryPolygon(48, 0);
+    const poly = this.valleyOutline;
     const traceValley = () => {
       ctx.beginPath();
       poly.forEach((pt, idx) => {

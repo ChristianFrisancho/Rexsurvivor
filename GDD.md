@@ -57,6 +57,8 @@ Seamless 4-quadrant 3D arena with zero loading screens:
 3. **East (`x > +12m`) — Puzzle Ruins & Ancestral Totem**
    - **Mutation Totem:** Channels `2.5s` to cycle active dinosaur class (`Velociraptor` -> `Triceratops` -> `Pyroraptor`).
    - **2-Plate Pressure Puzzle:** Pressing both stone plates simultaneously (using both dinosaurs or rolling the Rapier3D CCD stone boulder onto one plate while standing on the other) unlocks the reward cage—alternating between a **Mini-Dino Ayudante** (`45s`) and a **Cofre de Chile Dorado** (`+35%` direct laser fuel).
+   - In solo play, standing on an available plate for half a second calls the partner to the other one. Hat handoffs still let players station a partner on a plate.
+   - Helpers watch cooking meat, save urgent batches, bring tortillas and prioritize tables close to completing a taco. They share grill and ingredient slot reservations. Kitchen time pauses in puzzle realms and helpers leave carried food on the floor when their timer ends.
 4. **North (`z < -10m`) & South (`z > +10m`) — Danger & Rescue Zones**
    - Periodic bush wildfires erupt and spread every `8s` until extinguished for bonus ingredient drops.
 
@@ -71,6 +73,7 @@ Seamless 4-quadrant 3D arena with zero loading screens:
   - **Triceratops (Blue):** `2.2x` chopping speed + **Embestida** (`F`, heavy `210`-impulse boulder slam + pterodactyl repel).
   - **Pyroraptor (Red):** **Cono de Fuego** (`F`, cooks targeted comales instantly or ignites ground if aimed off-comal).
 - **Chef Hat & Dinobot AI (1P Mode):** Throwing the hat (`Q` / `Shift`) glides the camera to the partner, who turns to catch it. Control switches when the hat settles on the new head.
+- **Movement and puzzle recovery** — Players slide around each other and can reverse immediately. Dinobot assists with the Magma switch after the third brazier and the Solar switch after altar placement. Interact on a pink floor ring to reset the current realm's orbs. A player inside the solar chamber can roar to reopen the timed gate. Crystal labels track the next note, blocked pushes and visible cube arrivals.
 - **Pterodactyl Raids:** Three pterodactyls arrive every `28s` above `30%` laser charge with a HUD warning (`"¡AVISTAMIENTO DE PTERODÁCTILO!"`) and off-screen arrow indicator; they swoop for tacos or loose ingredients unless repelled by an ability.
 
 ## 5. Controls & Game Modes

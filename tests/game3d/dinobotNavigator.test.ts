@@ -34,6 +34,35 @@ function walkBot(
   return { arrived: false, blocked: false, from };
 }
 
+it('routes around a parked partner while ignoring its own capsule', async () => {
+  const physics = await PhysicsWorld.create();
+  try {
+    physics.createDinoController(1, -5, 0);
+    physics.createDinoController(2, 0, 0);
+    physics.step(DT);
+    const nav = new DinobotNavigator();
+    let from = { id: 1 as const, x: -5, z: 0 };
+    let detour = 0;
+    for (let i = 0; i < 140 && from.x < 4; i++) {
+      const waypoint = nav.nextWaypoint(physics, 'plate', from, { x: 5, z: 0 }, 1, DT);
+      if (!waypoint) continue;
+      const dx = waypoint.x - from.x;
+      const dz = waypoint.z - from.z;
+      const scale = Math.min(1, STRIDE / Math.hypot(dx, dz));
+      // Follow the route itself without relying on the collision solver for avoidance.
+      from = { id: 1, x: from.x + dx * scale, z: from.z + dz * scale };
+      physics.teleportDino(1, from.x, from.z);
+      physics.step(DT);
+      expect(Math.hypot(from.x, from.z)).toBeGreaterThan(1.08);
+      detour = Math.max(detour, Math.abs(from.z));
+    }
+    expect(detour).toBeGreaterThan(1);
+    expect(from.x).toBeGreaterThanOrEqual(4);
+  } finally {
+    physics.dispose();
+  }
+});
+
 it('replans through the opening after a collider blocks its current route', async () => {
   const physics = await PhysicsWorld.create();
   try {

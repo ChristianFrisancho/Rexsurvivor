@@ -3,6 +3,53 @@ import { isInsidePlayableValley } from '../../src/domain/worldShape';
 import { PhysicsWorld } from '../../src/engine3d/PhysicsWorld';
 
 describe('PhysicsWorld (Rapier3D)', () => {
+  it.each([24, 60, 120])('slides past an oncoming partner at %i FPS without overlap', async (fps) => {
+    const physics = await PhysicsWorld.create();
+    physics.createDinoController(1, -2, 0);
+    physics.createDinoController(2, 2, 0);
+    for (let i = 0; i < fps; i++) {
+      const a = physics.moveDino(1, 7 / fps, 0);
+      const b = physics.moveDino(2, -7 / fps, 0);
+      physics.step(1 / fps);
+      expect(Math.hypot(a.x - b.x, a.z - b.z)).toBeGreaterThanOrEqual(1.08);
+    }
+    expect(physics.getDinoPosition(1).x).toBeGreaterThan(2);
+    expect(physics.getDinoPosition(2).x).toBeLessThan(-2);
+    physics.dispose();
+  });
+
+  it('avoids a stationary partner against a wall even during a dash', async () => {
+    const physics = await PhysicsWorld.create();
+    physics.addStaticBox(0, -1.1, 8, 0.5);
+    physics.createDinoController(1, -2, 0);
+    physics.createDinoController(2, 0, 0);
+    for (let i = 0; i < 5; i++) {
+      const a = physics.moveDino(1, 1.6, 0);
+      physics.step(1 / 24);
+      expect(a.z).toBeGreaterThan(-0.06);
+      expect(Math.hypot(a.x, a.z)).toBeGreaterThanOrEqual(1.08);
+    }
+    expect(physics.getDinoPosition(1).x).toBeGreaterThan(1);
+    expect(physics.getDinoPosition(2)).toEqual({ x: 0, z: 0 });
+    physics.dispose();
+  });
+
+  it('recovers from coincident spawns and allows immediate retreat', async () => {
+    const physics = await PhysicsWorld.create();
+    physics.createDinoController(1, 0, 0);
+    physics.createDinoController(2, 0, 0);
+    for (let i = 0; i < 12; i++) {
+      physics.moveDino(2, 0, 0);
+      physics.moveDino(1, 0, 0);
+      physics.step(1 / 60);
+    }
+    const a = physics.getDinoPosition(1);
+    const b = physics.getDinoPosition(2);
+    expect(Math.hypot(a.x - b.x, a.z - b.z)).toBeGreaterThanOrEqual(1.08);
+    expect(physics.moveDino(1, -0.15, 0).x).toBeCloseTo(a.x - 0.15);
+    physics.dispose();
+  });
+
   it('blocks character controller from clipping through static kitchen walls', async () => {
     const physics = await PhysicsWorld.create();
     physics.addStaticBox(0, -3, 2, 1, 2);

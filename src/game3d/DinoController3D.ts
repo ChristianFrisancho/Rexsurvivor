@@ -111,6 +111,9 @@ export class DinoController3D {
   }
 
   setWorldPosition(wx: number, wz: number): void {
+    this.isMoving = false;
+    this.burstTimer = 0;
+    this.isCharging = false;
     this.strideSpeed = 0;
     this.yawVelocity = 0;
     this.x = wx;
@@ -191,10 +194,11 @@ export class DinoController3D {
     const speedMeters = getDinoSpeed(this.dinoClass) / WORLD_UNITS_PER_METER;
 
     if (this.burstTimer > 0) {
-      this.burstTimer = Math.max(0, this.burstTimer - deltaSec);
+      const burstStep = Math.min(this.burstTimer, deltaSec);
+      this.burstTimer -= burstStep;
       const spd = speedMeters * this.burstMultiplier;
-      desiredDx = this.burstDirX * spd * deltaSec;
-      desiredDz = this.burstDirZ * spd * deltaSec;
+      desiredDx = this.burstDirX * spd * burstStep;
+      desiredDz = this.burstDirZ * spd * burstStep;
       this.facingX = this.burstDirX;
       this.facingZ = this.burstDirZ;
       this.isMoving = true;
@@ -222,14 +226,19 @@ export class DinoController3D {
     }
 
     const next = this.physics.moveDino(this.id, desiredDx, desiredDz);
-    const distance = Math.hypot(next.x - this.x, next.z - this.z);
+    const dx = next.x - this.x;
+    const dz = next.z - this.z;
+    const distance = Math.hypot(dx, dz);
     this.strideSpeed = distance / Math.max(0.001, speedMeters * deltaSec);
     this.x = next.x;
     this.z = next.z;
     this.rig.root.position.set(this.x, 0, this.z);
 
     // Smooth yaw toward facing vector and track turn angular speed for banking
-    const targetYaw = Math.atan2(this.facingX, this.facingZ);
+    // Follow the actual slide visually while keeping the player's aim for interactions.
+    const targetYaw = this.isMoving && this.strideSpeed > 0.12 && !this.isCharging
+      ? Math.atan2(dx, dz)
+      : Math.atan2(this.facingX, this.facingZ);
     const nextYaw = turnToward(this.yaw, targetYaw, deltaSec);
     const deltaYaw = nextYaw - this.yaw;
     this.yawVelocity = deltaSec > 0.0005 ? deltaYaw / deltaSec : 0;

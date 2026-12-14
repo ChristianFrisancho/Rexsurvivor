@@ -29,7 +29,12 @@ const distance = (a: Position, b: Position) => Math.hypot(a.x - b.x, a.z - b.z);
 
 export class DinobotNavigator {
   // A horizontal sweep with the character's radius plus its controller clearance.
-  private readonly probe = new RAPIER.Ball(0.6);
+  private readonly probe: RAPIER.Ball;
+  private self?: RAPIER.Collider;
+
+  constructor(radius = 0.6, private readonly avoidAllPlayers = false) {
+    this.probe = new RAPIER.Ball(radius);
+  }
   private route: Position[] = [];
   private goal: Position | null = null;
   private task = '';
@@ -49,11 +54,12 @@ export class DinobotNavigator {
   nextWaypoint(
     physics: PhysicsWorld,
     task: string,
-    from: Position,
+    from: Position & { id?: 1 | 2 },
     target: Position,
     stopRadius: number,
     dt: number,
   ): Position | null | false {
+    this.self = from.id ? physics.getDinoCollider(from.id) : undefined;
     if (this.task !== task) {
       this.reset();
       this.task = task;
@@ -131,7 +137,10 @@ export class DinobotNavigator {
       0,
       1,
       false,
-      RAPIER.QueryFilterFlags.EXCLUDE_KINEMATIC | RAPIER.QueryFilterFlags.EXCLUDE_SENSORS,
+      RAPIER.QueryFilterFlags.EXCLUDE_SENSORS |
+        (this.self || this.avoidAllPlayers ? 0 : RAPIER.QueryFilterFlags.EXCLUDE_KINEMATIC),
+      undefined,
+      this.self,
     );
   }
 

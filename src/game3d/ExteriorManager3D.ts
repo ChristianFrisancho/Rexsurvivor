@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GAME_CONFIG } from '../config/gameConfig';
-import { computeNavigationTarget } from '../domain/dinobotBrain';
+import { MINI_REACH, MINI_SPEED, type HelperJob } from '../domain/miniDinoBrain';
+import { DinobotNavigator } from './DinobotNavigator';
 import {
   createInitialPuzzleState,
   evaluatePressurePuzzle,
@@ -8,7 +9,6 @@ import {
 } from '../domain/puzzleLogic';
 import {
   logicalToWorld,
-  WORLD_UNITS_PER_METER,
   worldToLogical,
 } from '../domain/worldCoordinates';
 import type { DinoRig, MeshFactory } from '../engine3d/MeshFactory';
@@ -70,8 +70,9 @@ interface MiniDino3D {
   remainingSeconds: number;
   carriedItem: CarriedItem | null;
   carriedMesh: THREE.Group | null;
-  targetComalId: string | null;
-  targetAssemblyId: string | null;
+  job: HelperJob | null;
+  navigator: DinobotNavigator;
+  retry: number;
   motion: MiniDinoMotion;
 }
 
@@ -106,6 +107,7 @@ export class ExteriorManager3D {
   relicsCollected = 0;
   readonly totalRelics = 6;
   readonly miniDinos: MiniDino3D[] = [];
+  private readonly helperClaims = new Set<string>();
 
   constructor(
     scene: THREE.Scene,
@@ -354,6 +356,13 @@ export class ExteriorManager3D {
     return t ? { x: t.x, z: t.z } : { x: 24.8, z: -1 };
   }
 
+  getPartnerPlate(player: DinoController3D): { x: number; z: number } | null {
+    if (this.puzzleState.currentlySolved || this.puzzleState.cooldownRemaining > 0) return null;
+    if (Math.hypot(player.x - this.plateAPos.x, player.z - this.plateAPos.z) <= 1.9) return this.plateBPos;
+    if (Math.hypot(player.x - this.plateBPos.x, player.z - this.plateBPos.z) <= 1.9) return this.plateAPos;
+    return null;
+  }
+
   getMaxMiniDinoRemaining(): number {
     return this.miniDinos.reduce((m, d) => Math.max(m, d.remainingSeconds), 0);
   }
@@ -558,7 +567,9 @@ export class ExteriorManager3D {
       );
     }
 
-    this.updateMiniDinos(deltaSec, timeSec, kitchen, onFloatingText);
+    if (isOverworldActive && this.miniDinos.length) {
+      this.updateMiniDinos(deltaSec, timeSec, kitchen, onFloatingText);
+    }
   }
 
   private spawnMiniDino(wx: number, wz: number): void {
@@ -573,8 +584,9 @@ export class ExteriorManager3D {
       remainingSeconds: GAME_CONFIG.timers.miniDinoDurationSeconds,
       carriedItem: null,
       carriedMesh: null,
-      targetComalId: null,
-      targetAssemblyId: null,
+      job: null,
+      navigator: new DinobotNavigator(0.4, true),
+      retry: 0,
       motion: new MiniDinoMotion(),
     });
   }
@@ -585,77 +597,85 @@ export class ExteriorManager3D {
     kitchen: KitchenManager3D,
     onFloatingText: (wx: number, wy: number, wz: number, text: string, color: string) => void,
   ): void {
+    this.helperClaims.clear();
     for (let i = this.miniDinos.length - 1; i >= 0; i--) {
       const m = this.miniDinos[i];
-      m.remainingSeconds = Math.max(0, m.remainingSeconds - deltaSec);
+      m.remainingSeconds -= deltaSec;
       if (m.remainingSeconds <= 0) {
+        if (m.carriedItem) kitchen.spawnGroundItem(m.wx, m.wz, m.carriedItem);
         this.particles.emitBurst(m.wx, 0.8, m.wz, 0x5eead4, 16, 4.0);
         this.scene.remove(m.rig.root);
         this.miniDinos.splice(i, 1);
         continue;
       }
-
-      let destL = { x: 1000, y: 840 };
-      if (!m.carriedItem) {
-        const comal = kitchen.getCookedComalForMiniDino();
-        if (comal) {
-          m.targetComalId = comal.id;
-          destL = { x: comal.lx, y: comal.ly };
-          if (Math.hypot(m.wx - comal.wx, m.wz - comal.wz) <= 2.4 && m.targetComalId) {
-            const picked = kitchen.takeCookedMeatFromComal(m.targetComalId);
+      m.retry = Math.max(0, m.retry - deltaSec);
+      m.job = m.carriedItem && !m.retry ? kitchen.getHelperJob(m, this.helperClaims) : null;
+      // A player may have filled the last tortilla slot during the trip.
+      // Free the helper for urgent grills without losing the ingredient.
+      if (!m.retry && !m.job && m.carriedItem?.type === 'TORTILLA') {
+        kitchen.spawnGroundItem(m.wx, m.wz, m.carriedItem);
+        if (m.carriedMesh) m.rig.carryAnchor.remove(m.carriedMesh);
+        m.carriedMesh = null;
+        m.carriedItem = null;
+        m.motion.reach();
+      }
+    }
+    for (const [i, m] of this.miniDinos.entries()) {
+      if (!m.carriedItem && !m.retry) m.job = kitchen.getHelperJob(m, this.helperClaims);
+      const job = m.job;
+      const target = job?.target;
+      const goal = target ? { x: target.wx, z: target.wz } : {
+        x: m.carriedItem ? 5 : -5, z: (i % 3 - 1) * 1.5,
+      };
+      const radius = target ? MINI_REACH : 0.8;
+      let stride = 0;
+      let dx = goal.x - m.wx;
+      let dz = goal.z - m.wz;
+      if (Math.hypot(dx, dz) <= radius) {
+        m.navigator.reset();
+        if (job && target && job.action !== 'WATCH') {
+          if (m.carriedItem) {
+            if (kitchen.placeHelperIngredient(target.id, m.carriedItem)) {
+              if (m.carriedMesh) m.rig.carryAnchor.remove(m.carriedMesh);
+              const name = m.carriedItem.type === 'MEAT' ? 'CARNE' : 'TORTILLA';
+              m.carriedItem = null;
+              m.carriedMesh = null;
+              this.particles.emitBurst(goal.x, 1.4, goal.z, 0x5eead4, 10, 3.0);
+              onFloatingText(goal.x, 2.2, goal.z, '¡' + name + ' EN MESA!', '#5eead4');
+              m.motion.reach();
+            }
+          } else {
+            const picked: CarriedItem | null = job.action === 'TORTILLA'
+              ? { type: 'TORTILLA', state: 'RAW' }
+              : kitchen.takeCookedMeatFromComal(target.id);
             if (picked) {
               m.carriedItem = picked;
               m.carriedMesh = this.factory.createItemMesh(picked);
               m.rig.carryAnchor.add(m.carriedMesh);
-              m.targetComalId = null;
+              m.motion.reach();
             }
           }
         }
-      } else {
-        const assembly = kitchen.getAssemblyNeedingMeat();
-        if (assembly) {
-          m.targetAssemblyId = assembly.id;
-          destL = { x: assembly.lx, y: assembly.ly };
-          if (
-            Math.hypot(m.wx - assembly.wx, m.wz - assembly.wz) <= 2.5 &&
-            m.targetAssemblyId
-          ) {
-            const ok = kitchen.placeCookedMeatOnAssembly(
-              m.targetAssemblyId,
-              m.carriedItem,
-            );
-            if (ok) {
-              m.carriedItem = null;
-              if (m.carriedMesh) {
-                m.rig.carryAnchor.remove(m.carriedMesh);
-                m.carriedMesh = null;
-              }
-              m.targetAssemblyId = null;
-              this.particles.emitBurst(assembly.wx, 1.4, assembly.wz, 0x5eead4, 10, 3.0);
-              onFloatingText(assembly.wx, 2.2, assembly.wz, '¡CARNE EN MESA!', '#5eead4');
-            }
-          }
-        } else {
-          destL = { x: 1120, y: 750 };
+      } else if (!m.retry) {
+        const waypoint = m.navigator.nextWaypoint(this.physics, target?.id ?? 'standby',
+          { x: m.wx, z: m.wz }, goal, radius, deltaSec);
+        if (waypoint === false) {
+          m.retry = 0.5;
+          m.navigator.reset();
+        } else if (waypoint) {
+          dx = waypoint.x - m.wx;
+          dz = waypoint.z - m.wz;
+          const distance = Math.hypot(dx, dz);
+          const step = Math.min(distance, MINI_SPEED * deltaSec);
+          stride = step / Math.max(0.001, MINI_SPEED * deltaSec);
+          m.wx += dx * step / (distance || 1);
+          m.wz += dz * step / (distance || 1);
         }
       }
-
-      const curL = worldToLogical(m.wx, m.wz);
-      const wpL = computeNavigationTarget(curL, destL);
-      const wpW = logicalToWorld(wpL.x, wpL.y);
-      const dx = wpW.x - m.wx;
-      const dz = wpW.z - m.wz;
-      const dist = Math.hypot(dx, dz);
-
-      const moving = dist > 0.25;
-      if (moving) {
-        const speed = 235 / WORLD_UNITS_PER_METER;
-        const travel = Math.min(dist, speed * deltaSec);
-        m.wx += (dx / dist) * travel;
-        m.wz += (dz / dist) * travel;
+      if (stride || target) {
         m.rig.root.rotation.y = turnToward(m.rig.root.rotation.y, Math.atan2(dx, dz), deltaSec);
       }
-      m.motion.update(m.rig, deltaSec, timeSec, moving);
+      m.motion.update(m.rig, deltaSec, timeSec, stride, !!m.carriedItem);
       m.rig.root.position.set(m.wx, 0, m.wz);
     }
   }
@@ -677,8 +697,10 @@ export class ExteriorManager3D {
       wy: 1.8,
       wz: 5.2,
       text: this.puzzleState.currentlySolved
-        ? '¡PUZLE ACTIVO!'
-        : `PUZLE PLACAS (${activeCount}/2)`,
+        ? '✓ SUELTA UNA PLACA'
+        : this.puzzleState.cooldownRemaining > 0
+          ? `PLACAS · ${Math.ceil(this.puzzleState.cooldownRemaining)}s`
+          : `PLACAS ${activeCount}/2 · ${this.puzzleState.solvedCount % 2 ? 'CHILE DORADO' : 'MINI-DINO'}`,
       color: '#bbf7d0',
     });
 
@@ -729,7 +751,9 @@ export class ExteriorManager3D {
         wx: m.wx,
         wy: 1.6,
         wz: m.wz,
-        text: `MINI-DINO ${Math.ceil(m.remainingSeconds)}s`,
+        text: `MINI ${Math.ceil(m.remainingSeconds)}s · ${m.job
+          ? { WATCH: 'VIGILANDO', RESCUE: 'AL COMAL', TORTILLA: 'TORTILLA', DELIVER: 'A LA MESA' }[m.job.action]
+          : m.carriedItem ? 'ESPERANDO MESA' : 'DISPONIBLE'}`,
         color: '#5eead4',
       });
     });

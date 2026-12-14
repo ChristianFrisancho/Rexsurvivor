@@ -69,6 +69,8 @@ const ORB_B_COLOR = 0x6dcfff;
 const SWITCH_COLOR = 0xe79bff;
 const PAD_RADIUS = 1.95;
 const SWITCH_RADIUS = 1.9;
+const MAGMA_RESET = { x: MAGMA_CENTER.x - 11, z: -6.5, ids: ['magma_orb_a', 'magma_orb_b'] };
+const SUN_RESET = { x: SUN_CENTER.x + 10, z: -6.5, ids: ['sun_sphere'] };
 
 export class RealmManager3D {
   private readonly assets: AssetRegistry;
@@ -151,6 +153,8 @@ export class RealmManager3D {
     this.buildMagmaSanctuary();
     this.buildSunTemple();
     this.buildCrystalCavern();
+    floorRing(this.magmaGroup, MAGMA_RESET.x, MAGMA_RESET.z, 1.2, 0xfb7185);
+    floorRing(this.sunGroup, SUN_RESET.x, SUN_RESET.z, 1.2, 0xfb7185);
 
     this.magmaGroup.visible = false;
     this.sunGroup.visible = false;
@@ -363,7 +367,9 @@ export class RealmManager3D {
     return disc;
   }
 
-  getSunCompanionTarget(): { x: number; z: number } | null {
+  getCompanionSwitch(): { x: number; z: number } | null {
+    if (this.activeRealm === 'MAGMA_SANCTUARY' && this.magmaState.stage1Complete &&
+        !this.magmaChuteGateOpen && !this.magmaState.vaultOpen) return this.magmaSwitchPos;
     return this.activeRealm === 'SUN_TEMPLE' && this.sunBridgeReady &&
       this.sunState.sphereOnAltar && !this.sunState.vaultOpen ? this.sunSwitchPos : null;
   }
@@ -792,7 +798,26 @@ export class RealmManager3D {
     this.createExitPortalArch(this.crystalReturnPos.x, this.crystalReturnPos.z, 0x22d3ee, this.crystalGroup);
   }
 
+  private getOrbReset() {
+    if (this.activeRealm === 'MAGMA_SANCTUARY' && this.magmaState.stage1Complete && !this.magmaState.vaultOpen) {
+      return MAGMA_RESET;
+    }
+    if (this.activeRealm === 'SUN_TEMPLE' && this.sunBridgeReady && !this.sunState.vaultOpen) return SUN_RESET;
+    return null;
+  }
+
   interact(dino: DinoController3D): boolean {
+    const reset = this.getOrbReset();
+    if (reset && Math.hypot(dino.x - reset.x, dino.z - reset.z) <= 1.9) {
+      if (this.physics.resetRealmOrbs(reset.ids)) {
+        dino.gestureAt('press', reset.x, reset.z);
+        audioSystem.playCrystalChime(1.1);
+        this.callbacks.onFloatingText(reset.x, 2, reset.z, '✓ POSICIÓN RESTAURADA', '#5eead4');
+      } else {
+        this.callbacks.onFloatingText(reset.x, 2, reset.z, 'DESPEJA EL PUNTO DE INICIO', '#fda4af');
+      }
+      return true;
+    }
     if (this.activeRealm === 'OVERWORLD') {
       for (const p of this.portals) {
         if (Math.hypot(dino.x - p.wx, dino.z - p.wz) <= 3.4) {
@@ -812,7 +837,7 @@ export class RealmManager3D {
         return true;
       }
       if (
-        !dino.carriedItem &&
+        !this.magmaState.stage1Complete && !dino.carriedItem &&
         Math.hypot(dino.x - this.magmaForgePos.x, dino.z - this.magmaForgePos.z) <= 3.1
       ) {
         dino.setCarriedItem({ type: 'MAGMA_EMBER', state: 'READY' });
@@ -822,6 +847,7 @@ export class RealmManager3D {
       }
       for (let i = 0; i < 3; i++) {
         const b = this.magmaBraziers[i];
+        if (this.magmaState.braziersLit[i]) continue;
         if (Math.hypot(dino.x - b.wx, dino.z - b.wz) <= 3.0) {
           if (dino.carriedItem?.type === 'MAGMA_EMBER' || dino.dinoClass === 'PYRORAPTOR') {
             if (dino.carriedItem?.type === 'MAGMA_EMBER') dino.setCarriedItem(null);
@@ -842,6 +868,7 @@ export class RealmManager3D {
       }
       for (let i = 0; i < 3; i++) {
         const p = this.sunPillars[i];
+        if (this.sunState.bridgeExtended) break;
         if (Math.hypot(dino.x - p.wx, dino.z - p.wz) <= 3.0) {
           const res = rotateSunPillar(this.sunState, i as 0 | 1 | 2);
           this.sunState = res.nextState;
@@ -856,13 +883,15 @@ export class RealmManager3D {
           return true;
         }
       }
-      if (Math.hypot(dino.x - this.sunGongPos.x, dino.z - this.sunGongPos.z) <= 3.0) {
+      const inside = dino.z < SOLAR_GATE.z && !this.sunState.vaultOpen && this.sunState.gongTimer <= 0;
+      if (inside || Math.hypot(dino.x - this.sunGongPos.x, dino.z - this.sunGongPos.z) <= 3.0) {
         this.sunState = ringSunGong(this.sunState);
         this.sunGongWave = 0.8;
-        dino.gestureAt('strike', this.sunGongPos.x, this.sunGongPos.z);
+        if (inside) dino.triggerRoarAnim();
+        else dino.gestureAt('strike', this.sunGongPos.x, this.sunGongPos.z);
         audioSystem.playPuzzleUnlock();
         this.callbacks.onScreenShake(0.32);
-        this.callbacks.onFloatingText(this.sunGongPos.x, 2.6, this.sunGongPos.z, '¡GONG! REJA ABIERTA (6s)', '#facc15');
+        this.callbacks.onFloatingText(dino.x, 2.6, dino.z, '¡REJA ABIERTA (6s)!', '#facc15');
         return true;
       }
       return false;
@@ -937,6 +966,8 @@ export class RealmManager3D {
         dino.gestureAt('press', cm.position.x, cm.position.z);
         audioSystem.playCrystalChime(1.1);
         this.particles.emitBurst(cm.position.x, 0.9, cm.position.z, 0xa5f3fc, 10, 3.2);
+      } else {
+        this.callbacks.onFloatingText(cm.position.x, 2.6, cm.position.z, 'BLOQUEADO · CAMBIA DE LADO', '#fda4af');
       }
       return true;
     }
@@ -1232,7 +1263,7 @@ export class RealmManager3D {
             done: this.magmaState.stage1Complete,
           },
           { label: 'Abre compuerta (placa)', done: this.magmaChuteGateOpen },
-          { label: 'Coloca los 2 Orbes en altares', done: this.magmaState.vaultOpen },
+          { label: `Orbes en su color (${Number(this.magmaState.orbAOnPad) + Number(this.magmaState.orbBOnPad)}/2)`, done: this.magmaState.vaultOpen },
         ],
       };
     }
@@ -1259,16 +1290,28 @@ export class RealmManager3D {
       return {
         title: '❄️ Caverna de Cristales',
         steps: [
-          { label: 'Melodía: Cian → Oro → Verde', done: this.crystalState.iceWallShattered },
-          { label: 'Desliza Cubos de Hielo (E)', done: this.crystalState.vaultOpen },
+          { label: `Cian → Oro → Verde (${this.crystalState.enteredSequence.length}/3)`, done: this.crystalState.iceWallShattered },
+          { label: `Cubos en aros (${this.frostCubeMeshes.filter(m => this.onFrostGoal(m)).length}/2)`, done: this.crystalState.vaultOpen },
         ],
       };
     }
     return null;
   }
 
+  private onFrostGoal(mesh: THREE.Mesh): boolean {
+    return FROST_GRID_GOALS.some(cell => {
+      const goal = frostTarget(cell);
+      return goal.x === mesh.position.x && goal.z === mesh.position.z;
+    });
+  }
+
   getProjectedLabels(): ProjectedLabel[] {
     const out: ProjectedLabel[] = [];
+    const reset = this.getOrbReset();
+    if (reset) {
+      out.push({ id: 'orb_reset', wx: reset.x, wy: 1.2, wz: reset.z,
+        text: reset === SUN_RESET ? 'REINICIAR ESFERA (E)' : 'REINICIAR ORBES (E)', color: '#fda4af' });
+    }
     if (this.activeRealm === 'OVERWORLD') {
       for (const p of this.portals) {
         const done = this.getConqueredMap()[p.realm];
@@ -1286,7 +1329,9 @@ export class RealmManager3D {
 
     if (this.activeRealm === 'MAGMA_SANCTUARY') {
       out.push({ id: 'm_ret', wx: this.magmaReturnPos.x, wy: 3.6, wz: this.magmaReturnPos.z, text: 'VOLVER AL VALLE (E)', color: '#fdba74' });
-      out.push({ id: 'm_forge', wx: this.magmaForgePos.x, wy: 1.9, wz: this.magmaForgePos.z, text: 'BRASA MAGMA (E)', color: '#fb923c' });
+      if (!this.magmaState.stage1Complete) {
+        out.push({ id: 'm_forge', wx: this.magmaForgePos.x, wy: 1.9, wz: this.magmaForgePos.z, text: 'BRASA MAGMA (E)', color: '#fb923c' });
+      }
       this.magmaBraziers.forEach((b, i) => {
         out.push({
           id: `m_b_${i}`,
@@ -1297,7 +1342,15 @@ export class RealmManager3D {
           color: this.magmaState.braziersLit[i] ? '#4ade80' : '#fef08a',
         });
       });
-      out.push({ id: 'm_sw', wx: this.magmaSwitchPos.x, wy: 1.4, wz: this.magmaSwitchPos.z, text: 'COMPUERTA ORBE B', color: '#a5f3fc' });
+      if (this.magmaState.stage1Complete && !this.magmaState.vaultOpen) {
+        if (!this.magmaChuteGateOpen) out.push({ id: 'm_sw', wx: this.magmaSwitchPos.x, wy: 1.4, wz: this.magmaSwitchPos.z, text: 'PISA PARA ABRIR', color: '#a5f3fc' });
+        for (const [pad, done, name, color] of [
+          [this.magmaPadA, this.magmaState.orbAOnPad, 'ÁMBAR', '#ffb545'],
+          [this.magmaPadB, this.magmaState.orbBOnPad, 'AZUL', '#6dcfff'],
+        ] as const) {
+          out.push({ id: name, wx: pad.x, wy: 1.8, wz: pad.z, text: done ? '✓ ' + name : name, color: done ? '#4ade80' : color });
+        }
+      }
     } else if (this.activeRealm === 'SUN_TEMPLE') {
       out.push({ id: 's_ret', wx: this.sunReturnPos.x, wy: 3.6, wz: this.sunReturnPos.z, text: 'VOLVER AL VALLE (E)', color: '#fef08a' });
       this.sunPillars.forEach((p, i) => {
@@ -1312,24 +1365,34 @@ export class RealmManager3D {
           color: ok ? '#4ade80' : '#fef08a',
         });
       });
+      if (!this.sunState.vaultOpen && this.sunState.gongTimer <= 0) {
+        out.push({ id: 's_exit', wx: SUN_CENTER.x, wy: 2.8, wz: SOLAR_GATE.z - 2, text: 'DESDE DENTRO · RUGE (E)', color: '#facc15' });
+      }
       out.push({ id: 's_gong', wx: this.sunGongPos.x, wy: 2.8, wz: this.sunGongPos.z, text: 'GONG SOLAR (E)', color: '#facc15' });
       out.push({ id: 's_alt', wx: this.sunAltarPos.x, wy: 1.5, wz: this.sunAltarPos.z, text: 'ALTAR ESFERA', color: '#fdba74' });
       out.push({ id: 's_sw', wx: this.sunSwitchPos.x, wy: 1.5, wz: this.sunSwitchPos.z, text: 'PLACA EQUIPO', color: '#a5f3fc' });
     } else if (this.activeRealm === 'CRYSTAL_CAVERN') {
       out.push({ id: 'c_ret', wx: this.crystalReturnPos.x, wy: 3.6, wz: this.crystalReturnPos.z, text: 'VOLVER AL VALLE (E)', color: '#67e8f9' });
       const names = ['CIAN (E)', 'VERDE (E)', 'DORADO (E)', 'VIOLETA (E)'];
-      this.crystalNodes.forEach((n) => {
-        out.push({ id: `c_n_${n.idx}`, wx: n.wx, wy: 2.9, wz: n.wz, text: names[n.idx], color: '#e0f2fe' });
-      });
+      if (!this.crystalState.iceWallShattered) {
+        const next = this.crystalState.targetSequence[this.crystalState.enteredSequence.length];
+        for (const n of this.crystalNodes) {
+          const active = n.idx === next;
+          out.push({ id: `c_n_${n.idx}`, wx: n.wx, wy: 2.9, wz: n.wz, text: (active ? '♪ ' : '') + names[n.idx], color: active ? '#fef08a' : '#e0f2fe' });
+        }
+        return out;
+      }
+      if (this.crystalState.vaultOpen) return out;
       out.push({ id: 'c_rst', wx: this.frostResetPos.x, wy: 2.3, wz: this.frostResetPos.z, text: 'REINICIAR CUBOS (E)', color: '#fda4af' });
       this.frostCubeMeshes.forEach((m, i) => {
+        const onGoal = this.onFrostGoal(m);
         out.push({
           id: `c_cube_${i}`,
           wx: m.position.x,
           wy: 2.4,
           wz: m.position.z,
-          text: 'DESLIZAR CUBO (E)',
-          color: '#67e8f9',
+          text: onGoal ? '✓ EN EL ARO' : 'EMPUJA DESDE UN LADO (E)',
+          color: onGoal ? '#4ade80' : '#67e8f9',
         });
       });
     }

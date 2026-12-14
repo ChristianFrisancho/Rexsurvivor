@@ -10,6 +10,9 @@ let rapierReadyPromise: Promise<void> | null = null;
 const GUIDED_ORBS = ['magma_orb_a', 'magma_orb_b', 'sun_sphere'];
 const MAGMA_PUSH_SPEED = 2.4;
 const MAGMA_CHARGE_SPEED = 3.6;
+const DINO_RADIUS = 0.54;
+const CLEARANCE = 0.06;
+const PARTNER_DISTANCE = 2 * DINO_RADIUS + CLEARANCE;
 
 export async function ensureRapierInitialized(): Promise<void> {
   if (!rapierReadyPromise) {
@@ -35,7 +38,7 @@ export class PhysicsWorld {
   readonly world: RAPIER.World;
   private readonly dinos = new Map<1 | 2, DinoPhysicsHandle>();
   private boulder: BoulderPhysicsHandle | null = null;
-  private readonly namedBoulders = new Map<string, BoulderPhysicsHandle>();
+  private readonly namedBoulders = new Map<string, BoulderPhysicsHandle & { spawn: RAPIER.Vector }>();
   private readonly chargingOrbs = new Set<string>();
   private readonly removableStaticBodies = new Map<string, RAPIER.RigidBody>();
   private readonly fixedDt = 1 / 60;
@@ -247,11 +250,11 @@ export class PhysicsWorld {
     );
     // Capsule total height ~ 1.92m, radius 0.54m so dino snout/shoulders never clip into solid props
     const collider = this.world.createCollider(
-      RAPIER.ColliderDesc.capsule(0.42, 0.54),
+      RAPIER.ColliderDesc.capsule(0.42, DINO_RADIUS),
       body,
     );
 
-    const controller = this.world.createCharacterController(0.06);
+    const controller = this.world.createCharacterController(CLEARANCE);
     controller.setSlideEnabled(true);
     controller.setApplyImpulsesToDynamicBodies(true);
     controller.setCharacterMass(65);
@@ -283,19 +286,45 @@ export class PhysicsWorld {
     const stepDx = desiredDx / substeps;
     const stepDz = desiredDz / substeps;
 
-    let cur = handle.body.translation();
+    const cur = handle.body.translation();
+    // The first mover has already reserved its endpoint when the second one runs.
+    const partner = this.dinos.get(id === 1 ? 2 : 1)?.body.nextTranslation();
+    if (!totalDist && (!partner || Math.hypot(cur.x - partner.x, cur.z - partner.z) >= PARTNER_DISTANCE - 0.001)) {
+      return { x: cur.x, z: cur.z };
+    }
     let curX = cur.x;
     let curZ = cur.z;
 
     for (let i = 0; i < substeps; i++) {
-      handle.controller.computeColliderMovement(handle.collider, {
-        x: stepDx,
-        y: 0,
-        z: stepDz,
-      });
-      const corrected = handle.controller.computedMovement();
-      curX += corrected.x;
-      curZ += corrected.z;
+      const rx = partner ? curX - partner.x : 0;
+      const rz = partner ? curZ - partner.z : 0;
+      const distance = partner ? Math.hypot(rx, rz) : Infinity;
+      const nx = distance > 1e-6 ? rx / distance : id === 1 ? -1 : 1;
+      const nz = distance > 1e-6 ? rz / distance : 0;
+      const normal = stepDx * nx + stepDz * nz;
+      // Keep the outward and tangential components. On a head-on approach both
+      // players turn to their own right, with a bounded correction for overlaps.
+      const limit = Math.min(0.1, PARTNER_DISTANCE - distance);
+      let dx = stepDx;
+      let dz = stepDz;
+      let side = 0;
+      if (normal < limit) {
+        const tangent = stepDz * nx - stepDx * nz;
+        const assist = Math.max(0, Math.min(0, limit) - normal) * 0.78;
+        side = Math.abs(tangent) < assist ? (tangent < -0.001 ? -assist : assist) : tangent;
+        dx = nx * limit - nz * side;
+        dz = nz * limit + nx * side;
+      }
+      let corrected = this.sweepDino(handle, dx, dz);
+      // The preferred side may be flush against a wall.
+      if (side && Math.hypot(corrected.x, corrected.z) < Math.abs(side) * 0.2) {
+        corrected = this.sweepDino(handle, nx * limit + nz * side, nz * limit - nx * side);
+      }
+      // Wall sliding can redirect a valid step back into the partner.
+      const projected = corrected.x * nx + corrected.z * nz;
+      const allowed = projected < Math.min(0, limit) - 1e-5 ? Math.min(0, limit) / projected : 1;
+      curX += corrected.x * allowed;
+      curZ += corrected.z * allowed;
       if (i < substeps - 1) {
         handle.body.setTranslation({ x: curX, y: 0.96, z: curZ }, true);
         this.world.propagateModifiedBodyPositionsToColliders();
@@ -308,6 +337,18 @@ export class PhysicsWorld {
       z: curZ,
     });
     return { x: curX, z: curZ };
+  }
+
+  private sweepDino(handle: DinoPhysicsHandle, x: number, z: number): RAPIER.Vector {
+    // Only the two players are kinematic. Rapier still handles scenery and dynamic puzzle bodies.
+    handle.controller.computeColliderMovement(
+      handle.collider, { x, y: 0, z }, RAPIER.QueryFilterFlags.EXCLUDE_KINEMATIC,
+    );
+    return handle.controller.computedMovement();
+  }
+
+  getDinoCollider(id: 1 | 2): RAPIER.Collider | undefined {
+    return this.dinos.get(id)?.collider;
   }
 
   getDinoPosition(id: 1 | 2): { x: number; z: number } {
@@ -387,9 +428,33 @@ export class PhysicsWorld {
         .setRestitution(0.22),
       body,
     );
-    const handle: BoulderPhysicsHandle = { body, collider, radius };
+    const handle = { body, collider, radius, spawn: { x, y: radius + 0.02, z } };
     this.namedBoulders.set(id, handle);
     return handle;
+  }
+
+  resetRealmOrbs(ids: readonly string[]): boolean {
+    // Validate every spawn before moving either orb. Include pending player movement.
+    for (const id of ids) {
+      const orb = this.namedBoulders.get(id);
+      if (!orb || !GUIDED_ORBS.includes(id)) return false;
+      for (const { body } of this.dinos.values()) {
+        const p = body.nextTranslation();
+        if (Math.hypot(p.x - orb.spawn.x, p.z - orb.spawn.z) < orb.radius + DINO_RADIUS + CLEARANCE) {
+          return false;
+        }
+      }
+    }
+    for (const id of ids) {
+      const { body, spawn } = this.namedBoulders.get(id)!;
+      body.setTranslation(spawn, true);
+      body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+      body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+      this.chargingOrbs.delete(id);
+    }
+    this.world.propagateModifiedBodyPositionsToColliders();
+    this.dirtyBroadphase = true;
+    return true;
   }
 
   shoveNamedBoulder(id: string, dirX: number, dirZ: number, impulse = 160): void {

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { chooseHelperJob } from '../domain/miniDinoBrain';
 import { GAME_CONFIG } from '../config/gameConfig';
 import {
   advanceGrillState,
@@ -199,18 +200,8 @@ export class KitchenManager3D {
     }
   }
 
-  getCookedComalForMiniDino(): { id: string; wx: number; wz: number; lx: number; ly: number } | null {
-    const s = this.stations.find((st) => st.type === 'COMAL' && st.grill.phase === 'COOKED');
-    if (!s) return null;
-    const logical = worldToLogical(s.wx + 1.4, s.wz);
-    return { id: s.id, wx: s.wx, wz: s.wz, lx: logical.x, ly: logical.y };
-  }
-
-  getAssemblyNeedingMeat(): { id: string; wx: number; wz: number; lx: number; ly: number } | null {
-    const s = this.stations.find((st) => st.type === 'ASSEMBLY' && !st.assembly.hasCookedMeat);
-    if (!s) return null;
-    const logical = worldToLogical(s.wx - 1.4, s.wz);
-    return { id: s.id, wx: s.wx, wz: s.wz, lx: logical.x, ly: logical.y };
+  getHelperJob(helper: { wx: number; wz: number; carriedItem: CarriedItem | null }, claims: Set<string>) {
+    return chooseHelperJob(this.stations, helper, claims, this.cookSpeedMultiplier);
   }
 
   getNearestAssemblySlots(wx: number, wz: number): AssemblySlots | null {
@@ -234,16 +225,18 @@ export class KitchenManager3D {
     if (!s || !s.grill.item) return null;
     const item = { ...s.grill.item };
     s.grill = createEmptyGrillState();
+    s.motion.react();
     this.syncStationPreview(s);
     return item;
   }
 
-  placeCookedMeatOnAssembly(id: string, item: CarriedItem): boolean {
+  placeHelperIngredient(id: string, item: CarriedItem): boolean {
     const s = this.stations.find((st) => st.id === id && st.type === 'ASSEMBLY');
     if (!s || !canAcceptAssemblyItem(s.assembly, item)) return false;
     const updated = applyAssemblyItem(s.assembly, item);
     if (!updated) return false;
     s.assembly = updated;
+    s.motion.react();
     this.syncStationPreview(s);
     return true;
   }
