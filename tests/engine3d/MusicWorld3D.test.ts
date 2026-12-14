@@ -1,7 +1,30 @@
 import { Group, Scene } from 'three';
 import { expect, it, vi } from 'vitest';
 import type { InstrumentId } from '../../src/domain/musicStudioLogic';
-import { MusicWorld3D } from '../../src/engine3d/MusicWorld3D';
+import { CONCERT_SPOTS, MusicWorld3D, stageHeight } from '../../src/engine3d/MusicWorld3D';
+
+it('centers the blue performer on top of the podium and follows the song clock', () => {
+  const physics = { addStaticCylinder: vi.fn(), addStaticOrientedBox: vi.fn() };
+  const world = new MusicWorld3D(new Scene(), physics, { emitBurst() {} });
+  try {
+    const blue = CONCERT_SPOTS[1];
+    const ring = world['danceSpotRing'].position;
+    expect(blue.x).toBe(ring.x);
+    expect(blue.z).toBe(ring.z);
+    expect(stageHeight(blue.x, blue.z)).toBeCloseTo(world['podium'].position.y * 2);
+    expect(stageHeight(CONCERT_SPOTS[0].x, CONCERT_SPOTS[0].z)).toBe(0);
+    world.setRhythmConcert(true, true);
+    expect(world['shieldDomeGroup'].visible).toBe(false);
+    world.setRhythmConcert(true);
+    expect(world['shieldDomeGroup'].visible).toBe(true);
+    for (const dt of [1 / 24, 1 / 60, 1 / 120]) {
+      world.update(dt, 25, blue.x, blue.z, () => {}, 3.25);
+      expect(world.dancePhase).toBeCloseTo(6.5 * Math.PI);
+    }
+  } finally {
+    world.dispose();
+  }
+});
 
 it('reverses a releasing note without snapping the key, glow or equalizer', () => {
   const physics = { addStaticCylinder: vi.fn(), addStaticOrientedBox: vi.fn() };

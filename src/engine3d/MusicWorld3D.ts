@@ -10,6 +10,18 @@ import { RhythmCrowd3D } from './RhythmCrowd3D';
 
 export const MUSIC_WORLD_CENTER = { x: 640, z: 0 } as const;
 export const RHYTHM_STAGE_CENTER = { x: MUSIC_WORLD_CENTER.x + 0.8, z: -5.25 } as const;
+const PODIUM = { x: MUSIC_WORLD_CENTER.x + 5.2, z: -4.8, height: 0.35, radius: 2.5 };
+export const CONCERT_SPOTS = [
+  { x: RHYTHM_STAGE_CENTER.x - 2.5, z: RHYTHM_STAGE_CENTER.z - 0.35 },
+  PODIUM,
+] as const;
+export const CONCERT_CENTER_X = (CONCERT_SPOTS[0].x + PODIUM.x) / 2;
+
+export function stageHeight(x: number, z: number): number {
+  const distance = Math.hypot(x - PODIUM.x, z - PODIUM.z);
+  return PODIUM.height * (1 - THREE.MathUtils.smoothstep(distance, PODIUM.radius, PODIUM.radius + 0.3));
+}
+
 const DEFAULT_BPM = 96;
 
 type StagePhysics = Pick<PhysicsWorld, 'addStaticCylinder' | 'addStaticOrientedBox'>;
@@ -98,8 +110,8 @@ const KEY_COLORS = [
 ];
 
 const LANE_CANNON_COLORS = [0x38bdf8, 0xa855f7, 0xf43f5e, 0xfacc15, 0x22c55e] as const;
-const SHIELD_RADIUS = 3.85;
-const SHIELD_CENTER_OFFSET = { x: -0.25, y: 0.06, z: 0.65 } as const;
+const SHIELD_RADIUS = PODIUM.x - CONCERT_CENTER_X + 1.35;
+const SHIELD_CENTER_OFFSET = { x: CONCERT_CENTER_X - RHYTHM_STAGE_CENTER.x, y: 0.06, z: 0.65 } as const;
 
 export type ShieldImpactSeverity = 'graze' | 'impact' | 'break' | 'fatal';
 
@@ -245,11 +257,11 @@ export class MusicWorld3D {
     this.duet.equip(id, anchor, instrument, arms);
   }
 
-  setRhythmConcert(enabled: boolean): void {
+  setRhythmConcert(enabled: boolean, preview = false): void {
     this.crowd.reset();
     this.crowd.group.visible = enabled;
     this.cannonGroup.visible = enabled;
-    this.shieldDomeGroup.visible = enabled;
+    this.shieldDomeGroup.visible = enabled && !preview;
     this.shieldCollapsed = false;
     this.shieldHealthRatio = 1;
     this.shieldBaseColor = 0x38bdf8;
@@ -339,7 +351,7 @@ export class MusicWorld3D {
   }
 
   getCompanionPosition(): { x: number; z: number } {
-    return { x: MUSIC_WORLD_CENTER.x + 5.2, z: -4.8 };
+    return PODIUM;
   }
 
   private buildStage(physics: StagePhysics): void {
@@ -375,7 +387,7 @@ export class MusicWorld3D {
 
     // 2. Companion Dino Dance Podium (elevated turntable disc at cx + 5.2, -4.8)
     const comp = this.getCompanionPosition();
-    const podGeo = new THREE.CylinderGeometry(2.5, 2.8, 0.35, 24);
+    const podGeo = new THREE.CylinderGeometry(PODIUM.radius, PODIUM.radius + 0.3, PODIUM.height, 24);
     const podMat = new THREE.MeshStandardMaterial({
       color: 0x312e81,
       emissive: 0x4f46e5,
@@ -387,7 +399,7 @@ export class MusicWorld3D {
     this.ownedMats.push(podMat);
     const podium = new THREE.Mesh(podGeo, podMat);
     this.podium = podium;
-    podium.position.set(comp.x, 0.17, comp.z);
+    podium.position.set(comp.x, PODIUM.height / 2, comp.z);
     podium.receiveShadow = true;
     this.group.add(podium);
 
@@ -1769,20 +1781,20 @@ export class MusicWorld3D {
     playerX: number,
     playerZ: number,
     onStepMidi: (midi: number) => void,
-    songTime?: number,
+    songBeat?: number,
   ): void {
     this.energyTarget = Math.max(0.2, this.energyTarget - dt * 0.55);
     this.danceEnergy += (this.energyTarget - this.danceEnergy) * (1 - Math.exp(-dt * 24));
     const radiansPerSecond = (this.bpm / 60) * Math.PI * 2;
-    this.dancePhase = songTime === undefined
+    this.dancePhase = songBeat === undefined
       ? this.dancePhase + dt * radiansPerSecond
-      : songTime * radiansPerSecond;
+      : songBeat * Math.PI * 2;
 
     const accent = this.stagePulse.advance(dt, 0.065, 0.32);
     const sway = Math.sin(this.dancePhase) * this.danceEnergy;
     const lift = 0.035 * accent + 0.012 * sway;
     this.duet.update(dt);
-    if (this.crowd.group.visible) this.crowd.update(dt, timeSec);
+    if (this.crowd.group.visible) this.crowd.update(dt, timeSec, this.dancePhase);
     this.updateDualCannon(dt, timeSec);
     this.podium.material.emissiveIntensity = 0.4 + 0.65 * accent + 0.1 * sway;
     this.podium.scale.set(1 + lift, 1, 1 + lift);
@@ -1829,7 +1841,7 @@ export class MusicWorld3D {
     // Equalizer bar bounce
     for (let i = 0; i < this.eqBars.length; i++) {
       const b = this.eqBars[i];
-      const idle = 0.18 + Math.sin(timeSec * 2.5 + i) * 0.08;
+      const idle = 0.18 + Math.sin(this.dancePhase * 0.5 + i) * 0.08;
       const level = idle + (1 - idle) * b.pulse.advance(dt, 0.06, 0.42);
       const h = 1.6 + level * 5.8;
       b.mesh.scale.y = h;

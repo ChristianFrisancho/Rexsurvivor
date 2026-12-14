@@ -149,7 +149,7 @@ export class HazardsManager3D {
           wx: p.target.wx,
           wy: 2.55,
           wz: p.target.wz,
-          text: '⚠️ ¡OBJETIVO!',
+          text: '¡OBJETIVO!',
           color: '#fecaca',
           isThreatened: true,
         });
@@ -178,7 +178,7 @@ export class HazardsManager3D {
         kind: 'FIRE',
         worldX: f.wx,
         worldY: f.wz,
-        label: '🔥 FUEGO',
+        label: 'FUEGO',
       });
     }
     for (const p of this.pterodactyls) {
@@ -187,7 +187,7 @@ export class HazardsManager3D {
         kind: 'PTERODACTYL',
         worldX: p.wx,
         worldY: p.wz,
-        label: '🦅 PTERODÁCTILO',
+        label: 'PTERODÁCTILO',
       });
     }
     return out;

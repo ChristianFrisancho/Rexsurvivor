@@ -25,6 +25,7 @@ export interface DinoAnimStateInput {
   danceEnergy?: number;
   dancePhase?: number;
   danceInstrument?: InstrumentId;
+  heldLane?: number;
   onFootstep?: (x: number, z: number, heavy: boolean) => void;
 }
 
@@ -340,6 +341,21 @@ export class DinoAnimator3D {
       legLX -= action.crouch;
       legRX -= action.crouch;
       tail1X -= action.lean * 0.6;
+    }
+    // Keep one hand on the instrument for the whole bar. The regular pose
+    // interpolation releases it smoothly on key-up or a completed hold.
+    if (input.heldLane !== undefined) {
+      const pulse = Math.cos(input.dancePhase ?? 0);
+      torsoPitch += 0.12;
+      chestPitch += 0.07 * pulse;
+      headPitch += 0.08 * pulse;
+      if (input.heldLane % 2 === 0 && input.danceInstrument !== 'GUITAR') {
+        armLX = -1.22;
+        elbowLX = -0.68;
+      } else {
+        armRX = -1.22;
+        elbowRX = -0.68;
+      }
     }
     if (this.rhythmReaction > 0) {
       this.rhythmReaction = Math.max(0, this.rhythmReaction - dt);

@@ -283,6 +283,7 @@ export class DinoController3D {
     danceEnergy = 0,
     dancePhase = 0,
     danceInstrument?: InstrumentId,
+    heldLane?: number,
   ): void {
     const ringMat = this.rig.ringMesh.material as THREE.MeshBasicMaterial;
     ringMat.color.setHex(
@@ -322,6 +323,7 @@ export class DinoController3D {
       danceEnergy,
       dancePhase,
       danceInstrument,
+      heldLane,
       onFootstep: (fx, fz, heavy) => {
         if (!this.particles) return;
         this.particles.emitBurst(

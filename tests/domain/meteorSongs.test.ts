@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { buildMeteorChart, RHYTHM_KEYS } from '../../src/domain/meteorRhythm';
+import { buildMeteorChart, MeteorRhythm, RHYTHM_KEYS } from '../../src/domain/meteorRhythm';
 import {
   GAME_OST_SONGS,
   getMeteorSongById,
   METEOR_SONGS,
   ORIGINAL_METEOR_SONGS,
 } from '../../src/domain/meteorSongs';
-import { getSongAudioSegments, GUIDED_SONGS } from '../../src/domain/musicSongs';
+import { getSongAudioSegments, GUIDED_SONGS, songPulse } from '../../src/domain/musicSongs';
 import { DUET_PARTNER } from '../../src/domain/musicStudioLogic';
 
 describe('Meteoritos & Full OST song catalog', () => {
@@ -70,6 +70,61 @@ describe('Meteoritos & Full OST song catalog', () => {
         expect(share).toBeLessThanOrEqual(0.32);
       }
       expect(lanes.join('')).not.toMatch(/(.)\1{3}/);
+    }
+  });
+
+  it('keeps the same attacks, lanes and hold lengths at every playlist boundary', () => {
+    const [mix, base, alert] = GAME_OST_SONGS;
+    const first = buildMeteorChart(base);
+    const second = buildMeteorChart(alert);
+    const all = buildMeteorChart(mix);
+    expect(all.slice(0, first.length)).toEqual(first);
+    expect(all).toHaveLength(first.length + second.length);
+    for (const [i, note] of second.entries()) {
+      const combined = all[i + first.length];
+      expect(combined.time - base.audioDurationSec!).toBeCloseTo(note.time, 6);
+      expect(combined.lane).toBe(note.lane);
+      expect(combined.holdDuration).toBe(note.holdDuration);
+    }
+    for (const [i, song] of [base, alert].entries()) {
+      const halfBeat = 30 / song.bpm;
+      const part = song.audioSegments![0];
+      for (const note of buildMeteorChart(song)) {
+        const t = note.time % part.durationSec - part.beatOffsetSec!;
+        expect(Math.abs(t - Math.round(t / halfBeat) * halfBeat)).toBeLessThan(0.046);
+        expect(note.endTime).toBeLessThanOrEqual(song.audioDurationSec!);
+      }
+      expect(song.bpm).toBe([105, 136][i]);
+    }
+  });
+
+  it('restarts the dance and lighting pulse on the recorded downbeat of each act', () => {
+    const mix = GAME_OST_SONGS[0];
+    let start = 0;
+    for (const [index, segment] of mix.audioSegments!.entries()) {
+      const downbeat = start + segment.beatOffsetSec!;
+      const pulse = songPulse(mix, downbeat);
+      expect(pulse.index).toBe(index);
+      expect(pulse.beat).toBeCloseTo(0, 8);
+      expect(songPulse(mix, downbeat + 60 / segment.bpm!).beat).toBeCloseTo(1, 8);
+      start += segment.durationSec;
+    }
+  });
+
+  it('can finish all songs at their intended times, including repeated notes and releases', () => {
+    for (const song of METEOR_SONGS) {
+      const run = new MeteorRhythm(song);
+      for (const note of run.chart) {
+        run.advance(note.time);
+        const hit = run.strike(note.lane);
+        expect(hit, `${song.id} note ${note.id}`).toMatchObject({
+          perfect: true, midi: note.midi, time: note.time,
+        });
+        run.advance(note.endTime);
+        run.release(note.lane);
+      }
+      run.advance(Math.max(song.audioDurationSec ?? 0, run.chart.at(-1)!.endTime) + 1);
+      expect(run.frame()).toMatchObject({ hits: song.notes.length, health: 9, finished: true });
     }
   });
 

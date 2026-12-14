@@ -1256,7 +1256,7 @@ export class RealmManager3D {
   getRealmObjectives(): { title: string; steps: { label: string; done: boolean }[] } | null {
     if (this.activeRealm === 'MAGMA_SANCTUARY') {
       return {
-        title: '🔥 Santuario de Magma',
+        title: 'Santuario de Magma',
         steps: [
           {
             label: `Enciende 3 braseros (${this.magmaState.braziersLit.filter(Boolean).length}/3)`,
@@ -1272,7 +1272,7 @@ export class RealmManager3D {
         (a, i) => a === this.sunState.targetAngles[i],
       ).length;
       return {
-        title: '☀️ Templo del Sol',
+        title: 'Templo del Sol',
         steps: [
           { label: `Iguala las flechas del suelo (${aligned}/3)`, done: this.sunBridgeReady },
           {
@@ -1288,7 +1288,7 @@ export class RealmManager3D {
     }
     if (this.activeRealm === 'CRYSTAL_CAVERN') {
       return {
-        title: '❄️ Caverna de Cristales',
+        title: 'Caverna de Cristales',
         steps: [
           { label: `Cian → Oro → Verde (${this.crystalState.enteredSequence.length}/3)`, done: this.crystalState.iceWallShattered },
           { label: `Cubos en aros (${this.frostCubeMeshes.filter(m => this.onFrostGoal(m)).length}/2)`, done: this.crystalState.vaultOpen },
@@ -1338,7 +1338,7 @@ export class RealmManager3D {
           wx: b.wx,
           wy: 2.3,
           wz: b.wz,
-          text: this.magmaState.braziersLit[i] ? '🔥 ENCENDIDO' : 'BRASERO (E/F)',
+          text: this.magmaState.braziersLit[i] ? 'ENCENDIDO' : 'BRASERO (E/F)',
           color: this.magmaState.braziersLit[i] ? '#4ade80' : '#fef08a',
         });
       });

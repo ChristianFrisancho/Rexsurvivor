@@ -700,7 +700,7 @@ export class KitchenManager3D {
         decoy.wx,
         2.4,
         decoy.wz,
-        '❄️ ¡SEÑUELO FALSO! BUSCA OTRO BUCKET S3',
+        '¡SEÑUELO FALSO! BUSCA OTRO BUCKET S3',
         '#fca5a5',
       );
       return true;
@@ -727,7 +727,7 @@ export class KitchenManager3D {
             picked.wx,
             2.6,
             picked.wz,
-            '❄️ ¡BUCKET S3 REAL! ¡CORRE AL LÁSER!',
+            '¡BUCKET S3 REAL! ¡CORRE AL LÁSER!',
             '#67e8f9',
           );
         }
@@ -945,7 +945,7 @@ export class KitchenManager3D {
             s.wx,
             3.0,
             s.wz,
-            '❄️ ¡LÁSER ENFRIADO! (AWS S3)',
+            '¡LÁSER ENFRIADO! (AWS S3)',
             '#67e8f9',
           );
           this.callbacks.onLaserCooled?.();
@@ -1020,7 +1020,7 @@ export class KitchenManager3D {
           wx: g.wx,
           wy: 2.35,
           wz: g.wz,
-          text: '❄️ BUCKET S3? (E)',
+          text: 'BUCKET S3? (E)',
           color: '#67e8f9',
           isCryoMarker: true,
         });
@@ -1085,8 +1085,8 @@ export class KitchenManager3D {
           ? 'QUEMADO'
           : res
             ? res === 'TACO_SPICY'
-              ? '🔥 +25% ¡LISTO!'
-              : '🌮 +15% ¡LISTO!'
+              ? '+25% ¡LISTO!'
+              : '+15% ¡LISTO!'
             : 'ENSAMBLE';
         out.push({
           id: s.id,

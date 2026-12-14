@@ -60,6 +60,14 @@ it('gives each instrument a signature pose and yields to locomotion', () => {
   expect(rig.armL.rotation.x).toBeLessThan(restingArm - 0.25);
   expect(rig.armR.rotation.x).toBeCloseTo(restingArm);
 
+  input.heldLane = 0;
+  settle('PIANO', 0);
+  expect(rig.armL.rotation.x).toBeLessThan(restingArm - 0.4);
+  expect(rig.armR.rotation.x).toBeCloseTo(restingArm);
+  delete input.heldLane;
+  settle('PIANO', 0);
+  expect(rig.armL.rotation.x).toBeCloseTo(restingArm);
+
   animator.cueRhythm(false, 3);
   for (let i = 0; i < 12; i++) animator.update({ ...input, danceInstrument: 'PIANO' });
   expect(rig.pelvisGroup.position.y).toBeLessThan(pianoHeight - 0.13);

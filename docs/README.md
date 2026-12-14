@@ -15,6 +15,7 @@ Entry point to current project documentation.
 ## Sections
 
 - [Architectural Decisions](./decisions/README.md)
+  - [ADR 005 — Concert timing and stage alignment](./decisions/2026-12-14-concert-timing.md)
   - [ADR 004 — Dino contact and companion routing](./decisions/2026-12-14-dino-contact-and-helper-routing.md)
   - [ADR 003: Amazon Bedrock Converse API Integration, AI Team Coach & Serverless Architecture](./decisions/2026-12-14-amazon-bedrock-converse-and-architecture.md) *(Current generative AI & serverless backend specification)*
   - [ADR 002: Three.js r187 3D Engine, Rapier3D Physics, Zod Schemas & NumPy/Pillow Asset Pipeline](./decisions/2026-12-12-3d-engine-physics-and-asset-pipeline.md) *(Current 3D engine & procedural asset pipeline)*

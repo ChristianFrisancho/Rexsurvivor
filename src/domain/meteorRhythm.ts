@@ -68,6 +68,7 @@ export interface StrikeOutcome {
   isHold: boolean;
   perfect: boolean;
   meteorId: number;
+  time: number;
 }
 
 export interface RhythmFrame {
@@ -100,7 +101,7 @@ export interface RhythmFrame {
   phaseIndex: number;
   activeBpm: number;
   musicGainScale: number;
-  musicMutedByMisses: boolean;
+  recoveryNeeded: boolean;
 }
 
 export function buildMeteorChart(song: GuidedSong): readonly Meteor[] {
@@ -108,7 +109,7 @@ export function buildMeteorChart(song: GuidedSong): readonly Meteor[] {
   let time = 60 / currentBpm;
   const pitches = [...new Set(song.notes.map(({ midi }) => midi))].sort((a, b) => a - b);
 
-  const rawChart = song.notes.map(({ midi, beats, holdBeats, bpm, atSec }, id) => {
+  const rawChart = song.notes.map(({ midi, beats, holdBeats, bpm, atSec, lane: chartLane }, id) => {
     if (bpm !== undefined && bpm > 0) {
       currentBpm = bpm;
     }
@@ -117,7 +118,7 @@ export function buildMeteorChart(song: GuidedSong): readonly Meteor[] {
       time = atSec;
     }
     const pitchIdx = Math.max(0, pitches.indexOf(midi));
-    const lane = Math.min(
+    const lane = chartLane ?? Math.min(
       RHYTHM_KEYS.length - 1,
       Math.floor((RHYTHM_KEYS.length * pitchIdx) / Math.max(1, pitches.length)),
     );
@@ -165,7 +166,7 @@ interface TrackedHold {
 }
 
 export class MeteorRhythm {
-  private readonly chart: readonly Meteor[];
+  readonly chart: readonly Meteor[];
   private readonly segments: ReturnType<typeof getSongAudioSegments>;
   private readonly statuses: NoteStatus[];
   private readonly activeHolds = new Map<number, TrackedHold>();
@@ -295,7 +296,7 @@ export class MeteorRhythm {
     }
 
     this.scheduleCompletionIfAllResolved(this.time);
-    return { midi: note.midi, isHold: note.holdDuration > 0, perfect, meteorId: note.id };
+    return { time: note.time, midi: note.midi, isHold: note.holdDuration > 0, perfect, meteorId: note.id };
   }
 
   release(lane: number): void {
@@ -380,17 +381,18 @@ export class MeteorRhythm {
       countdown: Math.max(0, Math.ceil(-this.time)),
       phaseLabel: segmentInfo.label,
       phaseIndex: segmentInfo.index,
-      activeBpm: this.resolveActiveBpm(),
+      activeBpm: this.segments[segmentInfo.index]?.bpm ?? this.resolveActiveBpm(),
       musicGainScale,
-      musicMutedByMisses: this.missStreak >= 3,
+      recoveryNeeded: this.missStreak >= 3,
     };
   }
 
   private computeMusicGainScale(): number {
     if (this.missStreak <= 0) return 1.0;
-    if (this.missStreak === 1) return 0.55;
-    if (this.missStreak === 2) return 0.18;
-    return 0.0;
+    if (this.missStreak === 1) return 0.85;
+    if (this.missStreak === 2) return 0.7;
+    // Keep the pulse audible so players can find their way back in.
+    return 0.55;
   }
 
   private activeSegmentInfo(): { index: number; label: string | null } {

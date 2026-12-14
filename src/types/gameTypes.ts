@@ -41,7 +41,7 @@ export type DinobotState =
   | 'HOLDING_PLATE';
 
 export type GameMode = '1P' | '2P';
-export type PlayStyle = 'MISSION' | 'FREE_ROAM' | 'MUSIC_CHILL';
+export type PlayStyle = 'MISSION' | 'FREE_ROAM' | 'MUSIC_WORLD';
 export type CameraPreset = 'ADVENTURE' | 'CLOSE' | 'TACTICAL';
 export type DifficultyLevel = 'NORMAL' | 'VOLCANIC' | 'EXTINCTION';
 export type MasteryRank = 'S' | 'A' | 'B' | 'C';

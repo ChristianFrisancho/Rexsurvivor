@@ -487,7 +487,7 @@
   background: #0c0918;
 }
 
-/* 5 Distinct Neon Piano Tiles Colors */
+/* 5 Distinct Neon Lane Colors */
 .rex-rhythm [data-lane="0"] { --rhythm-lane-color: #38bdf8; }
 .rex-rhythm [data-lane="1"] { --rhythm-lane-color: #c084fc; }
 .rex-rhythm [data-lane="2"] { --rhythm-lane-color: #ff70a6; }

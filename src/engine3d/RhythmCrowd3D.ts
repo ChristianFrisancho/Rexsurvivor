@@ -150,7 +150,7 @@ export class RhythmCrowd3D {
     this.cueAge = 0;
   }
 
-  update(dt: number, time: number): void {
+  update(dt: number, time: number, beatPhase?: number): void {
     if (this.disposed) return;
 
     this.cueAge += dt;
@@ -159,7 +159,7 @@ export class RhythmCrowd3D {
     const gaspTarget = this.cue === CUE.GASP ? (1 - this.cueAge / CUE_DURATION.gasp) ** 0.65 : 0;
     this.cheer += (cheerTarget - this.cheer) * response(15, dt);
     this.gasp += (gaspTarget - this.gasp) * response(24, dt);
-    this.pose(time);
+    this.pose(time, beatPhase);
   }
 
   reset(): void {
@@ -190,12 +190,14 @@ export class RhythmCrowd3D {
     this.trimMaterial.dispose();
   }
 
-  private pose(time: number): void {
+  private pose(time: number, beatPhase?: number): void {
     const root = this.rootPose;
     for (let i = 0; i < this.spectators.length; i++) {
       const { x, y, z, yaw, size, phase } = this.spectators[i];
-      const sway = Math.sin(time * 3.4 + phase);
-      const wave = Math.sin(time * 13 + phase);
+      const sway = Math.sin((beatPhase === undefined ? time * 3.4 : beatPhase / 2) + phase);
+      const wave = beatPhase === undefined
+        ? Math.sin(time * 13 + phase)
+        : Math.cos(beatPhase + phase * 0.18);
       const hop = Math.max(0, wave) * this.cheer * 0.59;
       root.position.set(x, y + 0.03 + sway * 0.03 + hop - this.gasp * 0.14, z - this.gasp * 0.24);
       root.rotation.set(-this.gasp * 0.21, yaw + sway * 0.08, sway * (0.04 + this.cheer * 0.12), 'YXZ');

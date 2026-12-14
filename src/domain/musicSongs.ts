@@ -1,9 +1,33 @@
 import type { InstrumentId } from './musicStudioLogic';
 
+export function songLengthLabel(song: GuidedSong): string {
+  const duration = song.audioDurationSec ??
+    song.notes.reduce((seconds, note) => seconds + note.beats * 60 / song.bpm, 0);
+  const rounded = Math.round(duration);
+  return `${Math.floor(rounded / 60)}:${String(rounded % 60).padStart(2, '0')}`;
+}
+
+// The recording's first beat may follow a short lead-in. Restart phase
+// at the first downbeat of each new section, including repeated audio.
+export function songPulse(song: GuidedSong, seconds: number) {
+  let local = seconds;
+  let index = 0;
+  const parts = song.audioSegments ?? [];
+  while (index + 1 < parts.length && local >= parts[index].durationSec) {
+    local -= parts[index++].durationSec;
+  }
+  const part = parts[index];
+  const bpm = part?.bpm ?? song.bpm;
+  const beat = (local - (part?.beatOffsetSec ?? 0)) * bpm / 60;
+  return { beat, bpm, index };
+}
+
 export interface ConcertAudioSegment {
   url: string;
   durationSec: number;
   label?: string;
+  bpm?: number;
+  beatOffsetSec?: number;
 }
 
 export interface GuidedSongNote {
@@ -12,6 +36,7 @@ export interface GuidedSongNote {
   holdBeats?: number;
   bpm?: number;
   atSec?: number;
+  lane?: number;
 }
 
 export interface GuidedSong {
@@ -44,7 +69,7 @@ export const GUIDED_SONGS: readonly GuidedSong[] = [
     id: 'lluvia_ambar',
     title: 'Lluvia de ámbar',
     originNote: 'Composición original · Marimba · 112 BPM',
-    difficultyLabel: 'Fácil · 0:18',
+    difficultyLabel: 'Fácil',
     bpm: 112,
     instrument: 'MARIMBA',
     notes: [
@@ -60,9 +85,9 @@ export const GUIDED_SONGS: readonly GuidedSong[] = [
   },
   {
     id: 'himno_meteorito',
-    title: '🌋 Himno del Meteorito',
-    originNote: 'Original 100% libre de copyright',
-    difficultyLabel: 'Fácil · 0:20',
+    title: 'Himno del cráter',
+    originNote: 'Sintetizador · 108 BPM',
+    difficultyLabel: 'Fácil',
     bpm: 108,
     instrument: 'SYNTH',
     notes: [
@@ -86,9 +111,9 @@ export const GUIDED_SONGS: readonly GuidedSong[] = [
   },
   {
     id: 'super_jefe_colosal',
-    title: 'Música Épica',
-    originNote: 'Original 100% libre de copyright · Batalla Épica 168 BPM',
-    difficultyLabel: 'Desafío · 0:20',
+    title: 'Furia del coloso',
+    originNote: 'Sintetizador · 168 BPM',
+    difficultyLabel: 'Desafío',
     bpm: 168,
     instrument: 'SYNTH',
     notes: [

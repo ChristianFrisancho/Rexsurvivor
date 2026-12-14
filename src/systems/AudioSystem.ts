@@ -313,11 +313,6 @@ class HybridAudioSystem {
       }
     };
     this.syncBusGains();
-    if (!this.muted && !this.concertPaused) {
-      void audio.play().catch((error: unknown) => {
-        console.error('Unable to play concert track:', error);
-      });
-    }
   }
 
   pauseConcertTrack(): void {
@@ -334,11 +329,20 @@ class HybridAudioSystem {
       !this.concertEnded &&
       this.concertAudio &&
       this.concertAudio.paused &&
-      !this.concertAudio.ended &&
-      !this.muted
+      !this.concertAudio.ended
     ) {
-      void this.concertAudio.play().catch(() => {});
+      this.playConcertAudio(this.concertAudio);
     }
+  }
+
+  private playConcertAudio(audio: HTMLAudioElement): void {
+    const run = this.concertRunId;
+    void audio.play().catch(() => {
+      if (this.concertRunId === run && this.concertAudio === audio && !this.concertPaused) {
+        // An unavailable recording must not freeze the chart at time zero.
+        this.concertEnded = true;
+      }
+    });
   }
 
   stopConcertTrack(): void {
@@ -422,14 +426,14 @@ class HybridAudioSystem {
       this.concertAudio.volume = this.muted
         ? 0
         : Math.min(1, Math.max(0, this.musicVolume * 1.65 * this.concertPerformanceGain));
-      if (!useConcert || this.muted || this.concertPaused) {
+      if (!useConcert || this.concertPaused) {
         this.concertAudio.pause();
       } else if (
         this.concertAudio.paused &&
         !this.concertAudio.ended &&
         !this.concertEnded
       ) {
-        void this.concertAudio.play().catch(() => {});
+        this.playConcertAudio(this.concertAudio);
       }
     }
   }
@@ -799,23 +803,22 @@ class HybridAudioSystem {
     this.playBufferOrFallback('laser_blast', (c) => this.synthSweep(c, 180, 1400, 0.65, 0.22));
   }
 
-  playMeteorLaser(lane: number, sustained = false): void {
+  playConcertAccent(delay: number): void {
     if (this.muted || this.sfxVolume <= 0.005) return;
     this.unlock();
     const ctx = this.ctx;
     if (!ctx) return;
-    const pitch = 1240 + lane * 125;
-    this.synthSweep(ctx, 185, 68, sustained ? 0.095 : 0.065, 0.055);
-    this.synthSweep(ctx, pitch, pitch * 0.4, sustained ? 0.145 : 0.09, 0.052);
-    this.synthSweep(ctx, pitch * 1.5, pitch * 0.65, sustained ? 0.165 : 0.08, 0.036);
-  }
-
-  playHoldTick(lane: number): void {
-    if (this.muted || this.sfxVolume <= 0.005) return;
-    const ctx = this.ctx;
-    if (!ctx) return;
-    const pitch = 880 + lane * 95;
-    this.synthSweep(ctx, pitch, pitch * 1.08, 0.09, 0.025);
+    // A short, unpitched attack leaves the actual vocal/instrument line audible.
+    const start = ctx.currentTime + delay;
+    const noise = ctx.createBufferSource();
+    noise.buffer = this.getOrCreateNoiseBuffer(ctx);
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.035, start);
+    gain.gain.exponentialRampToValueAtTime(0.001, start + 0.035);
+    noise.connect(gain);
+    gain.connect(this.sfxGain ?? ctx.destination);
+    noise.start(start);
+    noise.stop(start + 0.04);
   }
 
   playWrongNoteClunk(): void {
@@ -1065,6 +1068,7 @@ class HybridAudioSystem {
     midi: number,
     instrument: InstrumentId = 'PIANO',
     velocity = 0.85,
+    delay = 0,
   ): void {
     if (this.muted) return;
     this.unlock();
@@ -1075,13 +1079,13 @@ class HybridAudioSystem {
       void ctx
         .resume()
         .then(() => {
-          this.synthMusicalNoteNow(ctx, midi, instrument, velocity);
+          this.synthMusicalNoteNow(ctx, midi, instrument, velocity, delay);
         })
         .catch(() => {});
       return;
     }
 
-    this.synthMusicalNoteNow(ctx, midi, instrument, velocity);
+    this.synthMusicalNoteNow(ctx, midi, instrument, velocity, delay);
   }
 
   private synthMusicalNoteNow(
@@ -1089,9 +1093,10 @@ class HybridAudioSystem {
     midi: number,
     instrument: InstrumentId,
     velocity: number,
+    delay: number,
   ): void {
     const freq = midiToFrequency(midi);
-    const now = ctx.currentTime;
+    const now = ctx.currentTime + delay;
     const bus = this.sfxGain ?? ctx.destination;
     const vel = Math.max(0.2, Math.min(1, velocity));
 
@@ -1236,14 +1241,26 @@ class HybridAudioSystem {
     osc3.stop(now + 1.38);
   }
 
-  playChillBeatStep(step: number, groove: MusicGroove = MUSIC_GROOVES[0]): void {
+  playGrooveStep(step: number, groove: MusicGroove = MUSIC_GROOVES[0], delay = 0, bassMidi?: number): void {
     if (this.muted) return;
     this.unlock();
     const ctx = this.ctx;
     if (!ctx) return;
 
-    const now = ctx.currentTime;
+    const now = ctx.currentTime + delay;
     const bus = this.sfxGain ?? ctx.destination;
+    if (bassMidi !== undefined) {
+      const bass = ctx.createOscillator();
+      const envelope = ctx.createGain();
+      bass.frequency.setValueAtTime(midiToFrequency(bassMidi - 24), now);
+      envelope.gain.setValueAtTime(0.001, now);
+      envelope.gain.linearRampToValueAtTime(0.12, now + 0.012);
+      envelope.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
+      bass.connect(envelope);
+      envelope.connect(bus);
+      bass.start(now);
+      bass.stop(now + 0.39);
+    }
     const s = ((step % 8) + 8) % 8;
 
     const accent = groove.accents.includes(s);

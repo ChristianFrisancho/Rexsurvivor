@@ -72,11 +72,11 @@ export const CONTROL_ACTION_META: readonly ControlActionMeta[] = [
   { action: 'p2Interact', group: 'P2', label: 'J2 Interactuar' },
   { action: 'p2Ability', group: 'P2', label: 'J2 Habilidad' },
 
-  { action: 'rhythmLane0', group: 'RHYTHM', label: 'Carril 1 (Piano Tiles)' },
-  { action: 'rhythmLane1', group: 'RHYTHM', label: 'Carril 2 (Piano Tiles)' },
-  { action: 'rhythmLane2', group: 'RHYTHM', label: 'Carril 3 (Piano Tiles)' },
-  { action: 'rhythmLane3', group: 'RHYTHM', label: 'Carril 4 (Piano Tiles)' },
-  { action: 'rhythmLane4', group: 'RHYTHM', label: 'Carril 5 (Piano Tiles)' },
+  { action: 'rhythmLane0', group: 'RHYTHM', label: 'Carril 1' },
+  { action: 'rhythmLane1', group: 'RHYTHM', label: 'Carril 2' },
+  { action: 'rhythmLane2', group: 'RHYTHM', label: 'Carril 3' },
+  { action: 'rhythmLane3', group: 'RHYTHM', label: 'Carril 4' },
+  { action: 'rhythmLane4', group: 'RHYTHM', label: 'Carril 5' },
 
   { action: 'camera', group: 'UTIL', label: 'Cambiar Cámara' },
   { action: 'warpHome', group: 'UTIL', label: 'Volver a La Taquería' },

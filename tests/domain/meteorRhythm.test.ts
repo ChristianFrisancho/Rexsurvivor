@@ -23,8 +23,8 @@ const song: GuidedSong = {
   ],
 };
 
-describe('MeteorRhythm (5-lane Piano Tiles + Hold + 9-HP)', () => {
-  it('maps notes across all five Piano Tiles lanes and supports all guided songs', () => {
+describe('MeteorRhythm (5-lane concert + Hold + 9-HP)', () => {
+  it('maps notes across all five concert lanes and supports all guided songs', () => {
     expect(RHYTHM_KEYS).toEqual(['KeyS', 'KeyD', 'KeyF', 'KeyJ', 'KeyK']);
     const chart = buildMeteorChart(song);
     expect(chart.map(({ midi }) => midi)).toEqual(song.notes.map(({ midi }) => midi));
@@ -63,7 +63,7 @@ describe('MeteorRhythm (5-lane Piano Tiles + Hold + 9-HP)', () => {
     const run = new MeteorRhythm(holdSong);
     run.advance(0.5);
     const hit = run.strike(0);
-    expect(hit).toEqual({ midi: 60, isHold: true, perfect: true, meteorId: 0 });
+    expect(hit).toEqual({ time: 0.5, midi: 60, isHold: true, perfect: true, meteorId: 0 });
     expect(run.frame().activeHoldLanes).toEqual([0]);
     expect(run.frame().feedback).toBe('hold');
     expect(run.frame().tiles[0]).toMatchObject({ id: 0, isHold: true, holding: true });
@@ -264,27 +264,27 @@ describe('MeteorRhythm (5-lane Piano Tiles + Hold + 9-HP)', () => {
     };
     const run = new MeteorRhythm(streakSong);
     run.advance(0.45);
-    expect(run.frame()).toMatchObject({ musicGainScale: 1, musicMutedByMisses: false });
+    expect(run.frame()).toMatchObject({ musicGainScale: 1, recoveryNeeded: false });
 
     // Miss 1 -> 0.55
     run.advance(0.85);
     expect(run.frame()).toMatchObject({
-      musicGainScale: 0.55,
-      musicMutedByMisses: false,
+      musicGainScale: 0.85,
+      recoveryNeeded: false,
     });
 
     // Miss 2 -> 0.18
     run.advance(1.35);
     expect(run.frame()).toMatchObject({
-      musicGainScale: 0.18,
-      musicMutedByMisses: false,
+      musicGainScale: 0.7,
+      recoveryNeeded: false,
     });
 
     // Miss 3 -> muted
     run.advance(1.85);
     expect(run.frame()).toMatchObject({
-      musicGainScale: 0,
-      musicMutedByMisses: true,
+      musicGainScale: 0.55,
+      recoveryNeeded: true,
     });
 
     // Hit 4th note -> restores full volume
@@ -292,7 +292,7 @@ describe('MeteorRhythm (5-lane Piano Tiles + Hold + 9-HP)', () => {
     expect(run.strike(3)).not.toBeNull();
     expect(run.frame()).toMatchObject({
       musicGainScale: 1,
-      musicMutedByMisses: false,
+      recoveryNeeded: false,
     });
   });
 
