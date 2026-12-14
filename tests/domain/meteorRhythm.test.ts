@@ -51,7 +51,7 @@ describe('MeteorRhythm (5-lane Piano Tiles + Hold + 9-HP)', () => {
     expect(run.frame().tiles.some(({ id }) => id === 0)).toBe(false);
   });
 
-  it('tracks sustained hold notes, accepts >=65% release, and penalizes very short release', () => {
+  it('requires >=94% hold completion and deducts -0.1 shield on premature release', () => {
     const holdSong: GuidedSong = {
       ...song,
       bpm: 120,
@@ -68,35 +68,51 @@ describe('MeteorRhythm (5-lane Piano Tiles + Hold + 9-HP)', () => {
     expect(run.frame().feedback).toBe('hold');
     expect(run.frame().tiles[0]).toMatchObject({ id: 0, isHold: true, holding: true });
 
-    // Hold halfway and gain hold tick points
+    // Hold halfway: earns hold tick points without counting as a completed hit yet
     run.advance(0.9);
-    expect(run.frame().score).toBeGreaterThan(100);
+    expect(run.frame().score).toBeGreaterThan(50);
+    expect(run.frame().hits).toBe(0);
     expect(run.frame().tiles[0].holdRatio).toBeGreaterThan(0.4);
 
-    // Complete hold past tail end
+    // Complete hold past tail end (>= 94% / within end tolerance)
     run.advance(1.22);
     expect(run.frame().activeHoldLanes).toEqual([]);
-    expect(run.frame().score).toBeGreaterThanOrEqual(210);
+    expect(run.frame().score).toBeGreaterThanOrEqual(200);
+    expect(run.frame().hits).toBe(1);
+    expect(run.frame().health).toBe(9);
     expect(run.frame().feedback).toBe('hit');
 
-    // Holding >= 65% completes gracefully on release
-    const runGenerous = new MeteorRhythm(holdSong);
-    runGenerous.advance(0.5);
-    runGenerous.strike(0);
-    runGenerous.advance(1.0); // 0.5 / 0.75 = 66.7%
-    runGenerous.release(0);
-    expect(runGenerous.frame().streak).toBe(1);
-    expect(runGenerous.frame().feedback).toBe('hit');
+    // Releasing at 66.7% does NOT count as hit and grazes -0.1 shield
+    const runMidRelease = new MeteorRhythm(holdSong);
+    runMidRelease.advance(0.5);
+    runMidRelease.strike(0);
+    runMidRelease.advance(1.0); // 0.5 / 0.75 = 66.7%
+    runMidRelease.release(0);
+    expect(runMidRelease.frame()).toMatchObject({
+      activeHoldLanes: [],
+      hits: 0,
+      streak: 0,
+      health: 8.9,
+      feedback: 'partial',
+      lastCrashSeverity: 'graze',
+      lastCrashDamage: 0.1,
+    });
 
-    // Very early release (<25%) resets streak without losing HP
+    // Very early release (<25%) resets streak and applies -0.1 shield graze
     const runEarly = new MeteorRhythm(holdSong);
     runEarly.advance(0.5);
     runEarly.strike(0);
     runEarly.advance(0.65);
     runEarly.release(0);
-    expect(runEarly.frame().activeHoldLanes).toEqual([]);
-    expect(runEarly.frame().streak).toBe(0);
-    expect(runEarly.frame().health).toBe(9);
+    expect(runEarly.frame()).toMatchObject({
+      activeHoldLanes: [],
+      hits: 0,
+      streak: 0,
+      health: 8.9,
+      feedback: 'partial',
+      lastCrashSeverity: 'graze',
+      lastCrashDamage: 0.1,
+    });
   });
 
   it('loses 1 HP per meteorite crash and defeats at 9 meteorite impacts while wrong taps spare HP', () => {
@@ -138,6 +154,51 @@ describe('MeteorRhythm (5-lane Piano Tiles + Hold + 9-HP)', () => {
       feedback: 'defeat',
     });
     expect(run.strike(4)).toBeNull();
+  });
+
+  it('modulates musicGainScale downward on miss streak and restores on next hit', () => {
+    const streakSong: GuidedSong = {
+      ...song,
+      bpm: 120,
+      notes: [
+        { midi: 60, beats: 1 }, // t=0.5s lane 0
+        { midi: 64, beats: 1 }, // t=1.0s lane 1
+        { midi: 67, beats: 1 }, // t=1.5s lane 2
+        { midi: 71, beats: 1 }, // t=2.0s lane 3
+      ],
+    };
+    const run = new MeteorRhythm(streakSong);
+    run.advance(0.45);
+    expect(run.frame()).toMatchObject({ musicGainScale: 1, musicMutedByMisses: false });
+
+    // Miss 1 -> 0.55
+    run.advance(0.85);
+    expect(run.frame()).toMatchObject({
+      musicGainScale: 0.55,
+      musicMutedByMisses: false,
+    });
+
+    // Miss 2 -> 0.18
+    run.advance(1.35);
+    expect(run.frame()).toMatchObject({
+      musicGainScale: 0.18,
+      musicMutedByMisses: false,
+    });
+
+    // Miss 3 -> muted
+    run.advance(1.85);
+    expect(run.frame()).toMatchObject({
+      musicGainScale: 0,
+      musicMutedByMisses: true,
+    });
+
+    // Hit 4th note -> restores full volume
+    run.advance(2.0);
+    expect(run.strike(3)).not.toBeNull();
+    expect(run.frame()).toMatchObject({
+      musicGainScale: 1,
+      musicMutedByMisses: false,
+    });
   });
 
   it('tracks multi-segment phase labels and mid-song BPM switches accurately', () => {

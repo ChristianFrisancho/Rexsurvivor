@@ -98,6 +98,18 @@ const KEY_COLORS = [
 ];
 
 const LANE_CANNON_COLORS = [0x38bdf8, 0xa855f7, 0xf43f5e, 0xfacc15, 0x22c55e] as const;
+const SHIELD_RADIUS = 3.85;
+const SHIELD_CENTER_OFFSET = { x: -0.25, y: 0.06, z: 0.65 } as const;
+
+export type ShieldImpactSeverity = 'graze' | 'impact' | 'fatal';
+
+interface ShieldShatterShard {
+  mesh: THREE.Mesh<THREE.OctahedronGeometry, THREE.MeshBasicMaterial>;
+  velocity: THREE.Vector3;
+  spin: THREE.Vector3;
+  life: number;
+  maxLife: number;
+}
 
 export class MusicWorld3D {
   readonly group = new THREE.Group();
@@ -141,7 +153,28 @@ export class MusicWorld3D {
   private cannonShockRing2!: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>;
   private crashShockRing!: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>;
   private impactFireball!: THREE.Mesh<THREE.SphereGeometry, THREE.MeshBasicMaterial>;
-  private shieldArcMesh!: THREE.Mesh<THREE.CylinderGeometry, THREE.MeshBasicMaterial>;
+  private readonly shieldDomeGroup = new THREE.Group();
+  private shieldArcMesh!: THREE.Mesh<THREE.SphereGeometry, THREE.MeshBasicMaterial>;
+  private shieldGridLines!: THREE.LineSegments<THREE.WireframeGeometry, THREE.LineBasicMaterial>;
+  private shieldRimRing!: THREE.Mesh<THREE.TorusGeometry, THREE.MeshBasicMaterial>;
+  private shieldImpactRipple!: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>;
+  private readonly shieldShatterShards: ShieldShatterShard[] = [];
+  private fatalCrashMeteor!: THREE.Mesh<THREE.DodecahedronGeometry, THREE.MeshStandardMaterial>;
+  private fatalCrashActive = false;
+  private fatalCrashElapsed = 0;
+  private fatalCrashDuration = 0.28;
+  private readonly fatalCrashStart = new THREE.Vector3();
+  private readonly fatalCrashEnd = new THREE.Vector3();
+  private readonly shieldCenterWorld = new THREE.Vector3(
+    RHYTHM_STAGE_CENTER.x + SHIELD_CENTER_OFFSET.x,
+    SHIELD_CENTER_OFFSET.y,
+    RHYTHM_STAGE_CENTER.z + SHIELD_CENTER_OFFSET.z,
+  );
+  private shieldHealthRatio = 1;
+  private shieldCollapsed = false;
+  private shieldBaseColor = 0x38bdf8;
+  private shieldWireBaseColor = 0x7dd3fc;
+  private shieldRippleLife = 0;
   private cannonYaw = 0;
   private cannonTargetYaw = 0;
   private cannonPitchAngle = 0.72;
@@ -168,7 +201,10 @@ export class MusicWorld3D {
   private readonly beamEndVec = new THREE.Vector3();
   private readonly beamMidVec = new THREE.Vector3();
   private readonly beamDirVec = new THREE.Vector3();
+  private readonly shieldHitNormal = new THREE.Vector3();
+  private readonly shieldHitPoint = new THREE.Vector3();
   private readonly upAxis = new THREE.Vector3(0, 1, 0);
+  private readonly forwardAxis = new THREE.Vector3(0, 0, 1);
 
   private lastSteppedMidi: number | null = null;
   danceEnergy = 0.25;
@@ -213,8 +249,25 @@ export class MusicWorld3D {
     this.crowd.reset();
     this.crowd.group.visible = enabled;
     this.cannonGroup.visible = enabled;
+    this.shieldDomeGroup.visible = enabled;
+    this.shieldCollapsed = false;
+    this.shieldHealthRatio = 1;
+    this.shieldBaseColor = 0x38bdf8;
+    this.shieldWireBaseColor = 0x7dd3fc;
     this.shieldArcMesh.visible = enabled;
-    this.shieldArcMesh.material.color.setHex(0x38bdf8);
+    this.shieldGridLines.visible = enabled;
+    this.shieldRimRing.visible = enabled;
+    this.shieldArcMesh.material.color.setHex(this.shieldBaseColor);
+    this.shieldGridLines.material.color.setHex(this.shieldWireBaseColor);
+    this.shieldRimRing.material.color.setHex(this.shieldBaseColor);
+    this.shieldImpactRipple.visible = false;
+    this.shieldRippleLife = 0;
+    this.fatalCrashActive = false;
+    this.fatalCrashMeteor.visible = false;
+    for (const shard of this.shieldShatterShards) {
+      shard.life = 0;
+      shard.mesh.visible = false;
+    }
     this.holdCannonLanes = [];
     this.cannonBeamFlash = 0;
     this.cannonShockLife = 0;
@@ -244,6 +297,37 @@ export class MusicWorld3D {
       shard.mesh.visible = false;
     }
     for (const bar of this.eqBars) bar.mesh.visible = !enabled;
+  }
+
+  setShieldHealth(health: number, maxHealth: number): void {
+    const ratio = THREE.MathUtils.clamp(health / Math.max(0.01, maxHealth), 0, 1);
+    this.shieldHealthRatio = ratio;
+    if (health <= 0.001) {
+      this.shieldCollapsed = true;
+      this.shieldArcMesh.visible = false;
+      this.shieldGridLines.visible = false;
+      this.shieldRimRing.visible = false;
+      return;
+    }
+    this.shieldCollapsed = false;
+    this.shieldArcMesh.visible = true;
+    this.shieldGridLines.visible = true;
+    this.shieldRimRing.visible = true;
+    if (ratio > 0.55) {
+      this.shieldBaseColor = 0x38bdf8;
+      this.shieldWireBaseColor = 0x7dd3fc;
+    } else if (ratio > 0.25) {
+      this.shieldBaseColor = 0xf59e0b;
+      this.shieldWireBaseColor = 0xfde047;
+    } else {
+      this.shieldBaseColor = 0xf43f5e;
+      this.shieldWireBaseColor = 0xfca5a5;
+    }
+    if (this.shieldPulseLife <= 0) {
+      this.shieldArcMesh.material.color.setHex(this.shieldBaseColor);
+      this.shieldGridLines.material.color.setHex(this.shieldWireBaseColor);
+      this.shieldRimRing.material.color.setHex(this.shieldBaseColor);
+    }
   }
 
   reactCrowd(reaction: 'cheer' | 'gasp'): void {
@@ -504,8 +588,8 @@ export class MusicWorld3D {
     const safeLane = Math.max(0, Math.min(4, lane));
     return out.set(
       this.laneWorldX(safeLane),
-      2.45,
-      RHYTHM_STAGE_CENTER.z + 0.05,
+      4.15,
+      RHYTHM_STAGE_CENTER.z - 1.35,
     );
   }
 
@@ -687,26 +771,72 @@ export class MusicWorld3D {
       depthWrite: false,
     });
     const pulseRingGeo = new THREE.TorusGeometry(0.24, 0.045, 8, 18);
-    const shieldGeo = new THREE.CylinderGeometry(
-      4.5,
-      4.8,
-      1.35,
-      32,
-      1,
-      true,
-      -Math.PI * 0.42,
-      Math.PI * 0.84,
+    const shieldSphereGeo = new THREE.SphereGeometry(
+      SHIELD_RADIUS,
+      36,
+      20,
+      0,
+      Math.PI * 2,
+      0,
+      Math.PI * 0.5,
     );
+    const shieldWireSphereGeo = new THREE.SphereGeometry(
+      SHIELD_RADIUS + 0.018,
+      16,
+      9,
+      0,
+      Math.PI * 2,
+      0,
+      Math.PI * 0.5,
+    );
+    const shieldWireGeo = new THREE.WireframeGeometry(shieldWireSphereGeo);
+    const shieldRimGeo = new THREE.TorusGeometry(SHIELD_RADIUS, 0.075, 10, 64);
+    const shieldRippleGeo = new THREE.RingGeometry(0.18, 0.62, 24);
+    const shieldShardGeo = new THREE.OctahedronGeometry(0.24, 0);
     const shieldMat = new THREE.MeshBasicMaterial({
       color: 0x38bdf8,
       transparent: true,
-      opacity: 0.18,
+      opacity: 0.22,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const shieldWireMat = new THREE.LineBasicMaterial({
+      color: 0x7dd3fc,
+      transparent: true,
+      opacity: 0.36,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const shieldRimMat = new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.85,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const shieldRippleMat = new THREE.MeshBasicMaterial({
+      color: 0xfef08a,
+      transparent: true,
+      opacity: 0.9,
       side: THREE.DoubleSide,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
 
-    this.ownedGeos.push(beamGeo, beamAuraGeo, shockGeo, fireballGeo, pulseRingGeo, shieldGeo);
+    this.ownedGeos.push(
+      beamGeo,
+      beamAuraGeo,
+      shockGeo,
+      fireballGeo,
+      pulseRingGeo,
+      shieldSphereGeo,
+      shieldWireSphereGeo,
+      shieldWireGeo,
+      shieldRimGeo,
+      shieldRippleGeo,
+      shieldShardGeo,
+    );
     this.ownedMats.push(
       beamMatL,
       beamMatR,
@@ -717,6 +847,9 @@ export class MusicWorld3D {
       crashShockMat,
       fireballMat,
       shieldMat,
+      shieldWireMat,
+      shieldRimMat,
+      shieldRippleMat,
     );
 
     this.beamL = new THREE.Mesh(beamGeo, beamMatL);
@@ -738,13 +871,46 @@ export class MusicWorld3D {
     this.impactFireball = new THREE.Mesh(fireballGeo, fireballMat);
     this.impactFireball.visible = false;
 
-    this.shieldArcMesh = new THREE.Mesh(shieldGeo, shieldMat);
-    this.shieldArcMesh.position.set(
-      RHYTHM_STAGE_CENTER.x - 0.2,
-      0.72,
-      RHYTHM_STAGE_CENTER.z + 1.15,
+    this.shieldDomeGroup.position.copy(this.shieldCenterWorld);
+    this.shieldDomeGroup.visible = false;
+
+    this.shieldArcMesh = new THREE.Mesh(shieldSphereGeo, shieldMat);
+    this.shieldGridLines = new THREE.LineSegments(shieldWireGeo, shieldWireMat);
+    this.shieldRimRing = new THREE.Mesh(shieldRimGeo, shieldRimMat);
+    this.shieldRimRing.rotation.x = Math.PI / 2;
+    this.shieldRimRing.position.y = 0.02;
+    this.shieldImpactRipple = new THREE.Mesh(shieldRippleGeo, shieldRippleMat);
+    this.shieldImpactRipple.visible = false;
+
+    this.shieldDomeGroup.add(
+      this.shieldArcMesh,
+      this.shieldGridLines,
+      this.shieldRimRing,
+      this.shieldImpactRipple,
     );
-    this.shieldArcMesh.visible = false;
+
+    for (let i = 0; i < 16; i++) {
+      const shardMat = new THREE.MeshBasicMaterial({
+        color: i % 2 === 0 ? 0x38bdf8 : 0xf43f5e,
+        transparent: true,
+        opacity: 0.92,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      this.ownedMats.push(shardMat);
+      const shardMesh = new THREE.Mesh(shieldShardGeo, shardMat);
+      shardMesh.scale.set(1.25, 0.16, 0.9);
+      shardMesh.visible = false;
+      this.shieldDomeGroup.add(shardMesh);
+      this.shieldShatterShards.push({
+        mesh: shardMesh,
+        velocity: new THREE.Vector3(),
+        spin: new THREE.Vector3(),
+        life: 0,
+        maxLife: 0.8,
+      });
+    }
 
     this.group.add(
       this.beamL,
@@ -755,7 +921,7 @@ export class MusicWorld3D {
       this.cannonShockRing2,
       this.crashShockRing,
       this.impactFireball,
-      this.shieldArcMesh,
+      this.shieldDomeGroup,
     );
 
     for (let i = 0; i < 4; i++) {
@@ -777,7 +943,7 @@ export class MusicWorld3D {
 
   private buildRhythmDefensePool(): void {
     // 1. Sculpted craggy asteroid geometry (deterministic organic displacements)
-    const asteroidGeo = new THREE.DodecahedronGeometry(0.46, 1);
+    const asteroidGeo = new THREE.DodecahedronGeometry(0.36, 1);
     const pos = asteroidGeo.attributes.position;
     for (let i = 0; i < pos.count; i++) {
       const vx = pos.getX(i);
@@ -788,14 +954,21 @@ export class MusicWorld3D {
     }
     asteroidGeo.computeVertexNormals();
 
-    const haloGeo = new THREE.IcosahedronGeometry(0.56, 1);
-    const tailOuterGeo = new THREE.ConeGeometry(0.44, 2.35, 10, 1, true);
-    tailOuterGeo.translate(0, 1.175, 0);
-    const tailInnerGeo = new THREE.ConeGeometry(0.22, 1.65, 8, 1, true);
-    tailInnerGeo.translate(0, 0.825, 0);
-    const holdRingGeo = new THREE.TorusGeometry(0.76, 0.08, 8, 24);
-    const targetRingGeo = new THREE.RingGeometry(0.66, 0.8, 24);
+    const haloGeo = new THREE.IcosahedronGeometry(0.45, 1);
+    const tailOuterGeo = new THREE.ConeGeometry(0.34, 1.95, 10, 1, true);
+    tailOuterGeo.translate(0, 0.975, 0);
+    const tailInnerGeo = new THREE.ConeGeometry(0.17, 1.35, 8, 1, true);
+    tailInnerGeo.translate(0, 0.675, 0);
+    const holdRingGeo = new THREE.TorusGeometry(0.62, 0.065, 8, 24);
+    const targetRingGeo = new THREE.RingGeometry(0.54, 0.66, 24);
     const debrisGeo = new THREE.TetrahedronGeometry(0.16, 0);
+    const fatalMeteorMat = new THREE.MeshStandardMaterial({
+      color: 0x7c2d12,
+      emissive: 0xff3b30,
+      emissiveIntensity: 1.4,
+      roughness: 0.62,
+      metalness: 0.2,
+    });
 
     this.ownedGeos.push(
       asteroidGeo,
@@ -806,9 +979,15 @@ export class MusicWorld3D {
       targetRingGeo,
       debrisGeo,
     );
+    this.ownedMats.push(fatalMeteorMat);
+
+    this.fatalCrashMeteor = new THREE.Mesh(asteroidGeo, fatalMeteorMat);
+    this.fatalCrashMeteor.scale.setScalar(1.55);
+    this.fatalCrashMeteor.visible = false;
+    this.group.add(this.fatalCrashMeteor);
 
     // Orient tails backwards along incoming sky descent trajectory (-dx, -dy, -dz)
-    const trailDir = new THREE.Vector3(-0.55, 3.55, -3.75).normalize();
+    const trailDir = new THREE.Vector3(-0.45, 2.65, -2.95).normalize();
 
     for (let i = 0; i < 22; i++) {
       const group = new THREE.Group();
@@ -968,15 +1147,15 @@ export class MusicWorld3D {
       const jx = jitter ? Math.sin(timeSec * 52 + tile.id) * jitter : 0;
       const jy = jitter ? Math.cos(timeSec * 47 + tile.id * 2) * jitter * 0.7 : 0;
 
-      const x = this.laneWorldX(safeLane) + (1 - p) * -0.55 + jx;
-      const y = THREE.MathUtils.lerp(5.6, 2.05, p) + jy;
-      const z = THREE.MathUtils.lerp(RHYTHM_STAGE_CENTER.z - 3.6, RHYTHM_STAGE_CENTER.z + 0.15, p);
+      const x = this.laneWorldX(safeLane) + (1 - p) * -0.45 + jx;
+      const y = THREE.MathUtils.lerp(6.8, 4.15, p) + jy;
+      const z = THREE.MathUtils.lerp(RHYTHM_STAGE_CENTER.z - 4.3, RHYTHM_STAGE_CENTER.z - 1.35, p);
 
       slot.group.visible = true;
       slot.group.position.set(x, y, z);
 
-      const megaPulse = tile.holding ? 1 + 0.18 * Math.sin(timeSec * 28) : 1;
-      const scale = (tile.isHold ? 1.36 : 0.96) * megaPulse;
+      const megaPulse = tile.holding ? 1 + 0.16 * Math.sin(timeSec * 28) : 1;
+      const scale = (tile.isHold ? 1.24 : 0.92) * megaPulse;
       slot.group.scale.setScalar(scale);
 
       slot.rock.rotation.x += dt * slot.rotSpeed;
@@ -985,7 +1164,7 @@ export class MusicWorld3D {
         ? 1.1 + tile.holdRatio * 1.3
         : 0.75 + p * 0.45;
       slot.halo.material.color.setHex(tile.holding ? colHex : 0xf97316);
-      slot.halo.material.opacity = tile.holding ? 0.56 : 0.34;
+      slot.halo.material.opacity = tile.holding ? 0.54 : 0.32;
 
       const flameFlicker = 0.86 + 0.24 * Math.sin(timeSec * 26 + slot.tileId * 1.7);
       slot.tailOuter.scale.set(flameFlicker, 0.9 + 0.25 * flameFlicker, flameFlicker);
@@ -995,7 +1174,7 @@ export class MusicWorld3D {
       if (tile.isHold) {
         slot.holdRing.material.color.setHex(colHex);
         slot.holdRing.rotation.z += dt * (tile.holding ? 7.5 : 2.6);
-        slot.holdRing.scale.setScalar(tile.holding ? 1.12 + 0.15 * Math.sin(timeSec * 30) : 1);
+        slot.holdRing.scale.setScalar(tile.holding ? 1.1 + 0.14 * Math.sin(timeSec * 30) : 1);
       }
 
       const showLock = p >= 0.65 && !tile.holding;
@@ -1012,13 +1191,37 @@ export class MusicWorld3D {
       this.lastLaneMeteorValid[safeLane] = true;
 
       if (emitEmbers) {
-        this.particles.emitBurst(x, y, z, 0xf97316, 2, 1.8, 1.4, 0.45, 0.75);
+        this.particles.emitBurst(x, y, z, 0xf97316, 2, 1.4, 1.0, 0.3, 0.55);
       }
     }
   }
 
-  private spawnShatterDebris(
+  private computeDomeSurfaceImpact(lane: number): {
+    point: THREE.Vector3;
+    normal: THREE.Vector3;
+  } {
+    const safeLane = Math.max(0, Math.min(4, lane));
+    this.laneSkyTarget(safeLane, this.beamEndVec);
+    this.shieldHitNormal.subVectors(this.beamEndVec, this.shieldCenterWorld);
+    if (this.shieldHitNormal.lengthSq() < 0.01) {
+      this.shieldHitNormal.set(0, 1, -0.2);
+    } else {
+      this.shieldHitNormal.normalize();
+    }
+    this.shieldHitNormal.y = Math.max(0.38, this.shieldHitNormal.y);
+    this.shieldHitNormal.normalize();
+    this.shieldHitPoint
+      .copy(this.shieldCenterWorld)
+      .addScaledVector(this.shieldHitNormal, SHIELD_RADIUS + 0.08);
+    return {
+      point: this.shieldHitPoint,
+      normal: this.shieldHitNormal,
+    };
+  }
+
+  private spawnOutwardDebris(
     origin: THREE.Vector3,
+    normal: THREE.Vector3,
     colHex: number,
     count: number,
     speed: number,
@@ -1034,15 +1237,25 @@ export class MusicWorld3D {
       shard.mesh.material.emissive.setHex(colHex);
       const theta = (spawned / Math.max(1, count)) * Math.PI * 2 + Math.sin(spawned * 2.1) * 0.4;
       const horiz = speed * (0.55 + (spawned % 5) * 0.14);
+      const outward = speed * (0.45 + (spawned % 3) * 0.2);
       shard.velocity.set(
-        Math.cos(theta) * horiz,
-        speed * (0.45 + (spawned % 3) * 0.25),
-        Math.sin(theta) * horiz,
+        normal.x * outward + Math.cos(theta) * horiz,
+        Math.max(speed * 0.35, normal.y * outward + speed * 0.3),
+        normal.z * outward + Math.sin(theta) * horiz,
       );
       shard.spin.set(5 + spawned * 0.9, 7 + spawned * 0.7, 4 + spawned * 1.1);
       spawned++;
       if (spawned >= count) break;
     }
+  }
+
+  private spawnShatterDebris(
+    origin: THREE.Vector3,
+    colHex: number,
+    count: number,
+    speed: number,
+  ): void {
+    this.spawnOutwardDebris(origin, this.upAxis, colHex, count, speed);
   }
 
   private aimTwinBeamsAtTarget(target: THREE.Vector3): void {
@@ -1144,6 +1357,8 @@ export class MusicWorld3D {
     this.cannonShockLife = 0.36;
 
     this.shieldArcMesh.material.color.setHex(colHex);
+    this.shieldGridLines.material.color.setHex(0xffffff);
+    this.shieldRimRing.material.color.setHex(colHex);
     this.shieldPulseLife = 0.25;
 
     this.spawnShatterDebris(target, colHex, perfect ? 12 : 9, perfect ? 6.8 : 5.4);
@@ -1168,43 +1383,128 @@ export class MusicWorld3D {
     }
   }
 
-  triggerMeteorCrash(lane: number, fatal: boolean): void {
+  triggerShieldImpact(lane: number, severity: ShieldImpactSeverity): void {
     const safeLane = Math.max(0, Math.min(4, lane));
+    const { point, normal } = this.computeDomeSurfaceImpact(safeLane);
     const impactX = this.laneWorldX(safeLane);
     const impactZ = RHYTHM_STAGE_CENTER.z + 1.15;
+
+    if (severity === 'graze') {
+      this.shieldImpactRipple.position.copy(normal).multiplyScalar(SHIELD_RADIUS + 0.06);
+      this.shieldImpactRipple.quaternion.setFromUnitVectors(this.forwardAxis, normal);
+      this.shieldImpactRipple.scale.setScalar(0.55);
+      this.shieldImpactRipple.material.color.setHex(0xfbbf24);
+      this.shieldImpactRipple.material.opacity = 0.88;
+      this.shieldImpactRipple.visible = true;
+      this.shieldRippleLife = 0.32;
+
+      this.shieldArcMesh.material.color.setHex(0xfbbf24);
+      this.shieldGridLines.material.color.setHex(0xfef08a);
+      this.shieldRimRing.material.color.setHex(0xfbbf24);
+      this.shieldPulseLife = 0.28;
+      this.cannonFlashLight.color.setHex(0xfbbf24);
+      this.cannonFlashLight.intensity = 3.2;
+
+      this.spawnOutwardDebris(point, normal, 0xfbbf24, 7, 5.2);
+      this.particles.emitBurst(point.x, point.y, point.z, 0xfbbf24, 12, 4.8, 2.6, 0.55, 0.9);
+      return;
+    }
+
+    if (severity === 'impact') {
+      this.shieldImpactRipple.position.copy(normal).multiplyScalar(SHIELD_RADIUS + 0.08);
+      this.shieldImpactRipple.quaternion.setFromUnitVectors(this.forwardAxis, normal);
+      this.shieldImpactRipple.scale.setScalar(0.85);
+      this.shieldImpactRipple.material.color.setHex(0xf97316);
+      this.shieldImpactRipple.material.opacity = 0.96;
+      this.shieldImpactRipple.visible = true;
+      this.shieldRippleLife = 0.46;
+
+      this.impactFireball.position.copy(point);
+      this.impactFireball.scale.setScalar(0.85);
+      this.impactFireball.material.color.setHex(0xf97316);
+      this.impactFireball.material.opacity = 0.94;
+      this.impactFireball.visible = true;
+      this.fireballLife = 0.28;
+
+      this.shieldArcMesh.material.color.setHex(0xef4444);
+      this.shieldGridLines.material.color.setHex(0xfef08a);
+      this.shieldRimRing.material.color.setHex(0xef4444);
+      this.shieldPulseLife = 0.45;
+      this.cannonFlashLight.color.setHex(0xff6b35);
+      this.cannonFlashLight.intensity = 5.6;
+
+      this.spawnOutwardDebris(point, normal, 0xf97316, 16, 7.4);
+      this.particles.emitBurst(point.x, point.y, point.z, 0xf97316, 22, 6.4, 4.2, 0.85, 1.25);
+      this.particles.emitBurst(point.x, point.y, point.z, 0xfacc15, 10, 4.8, 3.2, 0.65, 1.0);
+      return;
+    }
+
+    // Fatal shield shatter + plunging meteor crash onto the stage floor
+    this.shieldCollapsed = true;
+    this.shieldArcMesh.visible = false;
+    this.shieldGridLines.visible = false;
+    this.shieldRimRing.visible = false;
+    this.shieldImpactRipple.visible = false;
+    this.shieldRippleLife = 0;
+
+    for (let i = 0; i < this.shieldShatterShards.length; i++) {
+      const shard = this.shieldShatterShards[i];
+      const phi = 0.2 + ((i % 4) / 4) * 1.1;
+      const theta = (i / this.shieldShatterShards.length) * Math.PI * 2;
+      const nx = Math.cos(phi) * Math.cos(theta);
+      const ny = Math.sin(phi);
+      const nz = Math.cos(phi) * Math.sin(theta);
+      shard.life = 0.72 + (i % 3) * 0.14;
+      shard.maxLife = shard.life;
+      shard.mesh.visible = true;
+      shard.mesh.position.set(nx * SHIELD_RADIUS, ny * SHIELD_RADIUS, nz * SHIELD_RADIUS);
+      shard.mesh.scale.set(1.3, 0.18, 0.95);
+      shard.velocity.set(nx * 6.8, ny * 5.2 + 2.0, nz * 6.8);
+      shard.spin.set(4 + i * 0.6, 5 + i * 0.4, 3 + i * 0.7);
+    }
+
+    this.fatalCrashStart.copy(point);
+    this.fatalCrashEnd.set(impactX, 0.4, impactZ);
+    this.fatalCrashElapsed = 0;
+    this.fatalCrashDuration = 0.26;
+    this.fatalCrashActive = true;
+    this.fatalCrashMeteor.position.copy(this.fatalCrashStart);
+    this.fatalCrashMeteor.visible = true;
+
     this.crashShockRing.position.set(impactX, 0.28, impactZ);
-    this.crashShockRing.scale.setScalar(fatal ? 1.9 : 0.85);
+    this.crashShockRing.scale.setScalar(1.9);
     this.crashShockRing.material.opacity = 0.96;
     this.crashShockRing.visible = true;
-    this.crashShockLife = fatal ? 0.68 : 0.42;
+    this.crashShockLife = 0.68;
 
-    this.shieldArcMesh.material.color.setHex(0xef4444);
-    this.shieldPulseLife = fatal ? 0.7 : 0.4;
     this.cannonFlashLight.color.setHex(0xff3b30);
-    this.cannonFlashLight.intensity = fatal ? 8.0 : 5.5;
+    this.cannonFlashLight.intensity = 8.0;
 
-    this.spawnShatterDebris(
+    this.spawnOutwardDebris(
       new THREE.Vector3(impactX, 0.75, impactZ),
+      this.upAxis,
       0xf97316,
-      fatal ? 22 : 14,
-      fatal ? 8.5 : 6.2,
+      22,
+      8.5,
     );
 
-    this.particles.emitBurst(impactX, 0.75, impactZ, 0xff3b30, fatal ? 36 : 16, 7.5, 6.0, 1.15, 1.65);
-    this.particles.emitBurst(impactX, 0.95, impactZ, 0xfacc15, fatal ? 20 : 8, 5.2, 4.5, 0.9, 1.35);
-    if (fatal) {
-      this.particles.emitBurst(
-        RHYTHM_STAGE_CENTER.x,
-        1.2,
-        RHYTHM_STAGE_CENTER.z + 1.4,
-        0xff4500,
-        32,
-        9.0,
-        7.5,
-        1.4,
-        1.9,
-      );
-    }
+    this.particles.emitBurst(impactX, 0.75, impactZ, 0xff3b30, 36, 7.5, 6.0, 1.15, 1.65);
+    this.particles.emitBurst(impactX, 0.95, impactZ, 0xfacc15, 20, 5.2, 4.5, 0.9, 1.35);
+    this.particles.emitBurst(
+      RHYTHM_STAGE_CENTER.x,
+      1.2,
+      RHYTHM_STAGE_CENTER.z + 1.4,
+      0xff4500,
+      32,
+      9.0,
+      7.5,
+      1.4,
+      1.9,
+    );
+  }
+
+  triggerMeteorCrash(lane: number, fatal: boolean): void {
+    this.triggerShieldImpact(lane, fatal ? 'fatal' : 'impact');
   }
 
   private updateDualCannon(dt: number, timeSec: number): void {
@@ -1353,15 +1653,63 @@ export class MusicWorld3D {
       this.crashShockRing.visible = this.crashShockLife > 0;
     }
 
-    if (this.shieldPulseLife > 0) {
-      this.shieldPulseLife = Math.max(0, this.shieldPulseLife - dt);
-      const ratio = this.shieldPulseLife / 0.4;
-      this.shieldArcMesh.material.opacity = 0.18 + Math.min(0.65, ratio * 0.55);
-      if (this.shieldPulseLife === 0) {
-        this.shieldArcMesh.material.color.setHex(0x38bdf8);
+    if (!this.shieldCollapsed) {
+      const lowShieldFlicker =
+        this.shieldHealthRatio <= 0.35
+          ? 0.05 * Math.sin(timeSec * 22)
+          : 0.035 * Math.sin(timeSec * 3.2);
+      if (this.shieldPulseLife > 0) {
+        this.shieldPulseLife = Math.max(0, this.shieldPulseLife - dt);
+        const ratio = this.shieldPulseLife / 0.45;
+        this.shieldArcMesh.material.opacity = 0.22 + Math.min(0.62, ratio * 0.55);
+        this.shieldGridLines.material.opacity = 0.4 + Math.min(0.55, ratio * 0.52);
+        this.shieldRimRing.material.opacity = 0.92;
+        if (this.shieldPulseLife === 0) {
+          this.shieldArcMesh.material.color.setHex(this.shieldBaseColor);
+          this.shieldGridLines.material.color.setHex(this.shieldWireBaseColor);
+          this.shieldRimRing.material.color.setHex(this.shieldBaseColor);
+        }
+      } else {
+        this.shieldArcMesh.material.opacity = Math.max(0.12, 0.22 + lowShieldFlicker);
+        this.shieldGridLines.material.opacity = Math.max(0.24, 0.36 + lowShieldFlicker * 1.4);
+        this.shieldRimRing.material.opacity = Math.max(0.55, 0.85 + lowShieldFlicker);
       }
-    } else {
-      this.shieldArcMesh.material.opacity = 0.16 + 0.04 * Math.sin(timeSec * 3.2);
+    }
+
+    if (this.shieldRippleLife > 0) {
+      this.shieldRippleLife = Math.max(0, this.shieldRippleLife - dt);
+      const ratio = 1 - this.shieldRippleLife / 0.46;
+      this.shieldImpactRipple.scale.setScalar(0.58 + ratio * 2.55);
+      this.shieldImpactRipple.material.opacity = Math.max(0, (1 - ratio) * 0.92);
+      this.shieldImpactRipple.visible = this.shieldRippleLife > 0;
+    }
+
+    for (const shard of this.shieldShatterShards) {
+      if (shard.life <= 0) continue;
+      shard.life = Math.max(0, shard.life - dt);
+      if (shard.life === 0) {
+        shard.mesh.visible = false;
+        continue;
+      }
+      shard.velocity.y -= 12 * dt;
+      shard.mesh.position.addScaledVector(shard.velocity, dt);
+      shard.mesh.rotation.x += shard.spin.x * dt;
+      shard.mesh.rotation.y += shard.spin.y * dt;
+      shard.mesh.rotation.z += shard.spin.z * dt;
+      const ratio = shard.life / shard.maxLife;
+      shard.mesh.material.opacity = Math.max(0, ratio * 0.92);
+    }
+
+    if (this.fatalCrashActive) {
+      this.fatalCrashElapsed += dt;
+      const t = Math.min(1, this.fatalCrashElapsed / Math.max(0.01, this.fatalCrashDuration));
+      const eased = t * t;
+      this.fatalCrashMeteor.position.lerpVectors(this.fatalCrashStart, this.fatalCrashEnd, eased);
+      this.fatalCrashMeteor.rotation.x += dt * 11;
+      this.fatalCrashMeteor.rotation.y += dt * 14;
+      if (t >= 1) {
+        this.fatalCrashActive = false;
+      }
     }
 
     // Update flying rock shatter debris

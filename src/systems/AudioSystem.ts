@@ -138,6 +138,7 @@ class HybridAudioSystem {
   private concertSegmentIndex = 0;
   private concertRunId = 0;
   private concertEnded = false;
+  private concertPerformanceGain = 1.0;
   private concertPlaying = false;
   private concertPaused = false;
   private readonly buffers = new Map<SoundKey, AudioBuffer>();
@@ -276,6 +277,7 @@ class HybridAudioSystem {
       offset += seg.durationSec;
     }
     this.concertSegmentIndex = 0;
+    this.concertPerformanceGain = 1.0;
     this.concertPlaying = true;
     this.concertPaused = false;
     this.concertEnded = false;
@@ -342,6 +344,7 @@ class HybridAudioSystem {
     this.concertPlaying = false;
     this.concertPaused = false;
     this.concertEnded = false;
+    this.concertPerformanceGain = 1.0;
     this.concertAudio = null;
     this.concertSegments = [];
     this.concertSegmentOffsets = [];
@@ -352,6 +355,24 @@ class HybridAudioSystem {
       audio.currentTime = 0;
     }
     this.syncBusGains();
+  }
+
+  setConcertPerformanceGain(scale: number): void {
+    const clamped = Math.max(0, Math.min(1, Number.isFinite(scale) ? scale : 1));
+    this.concertPerformanceGain = clamped;
+    if (this.concertAudio) {
+      this.concertAudio.volume = this.muted
+        ? 0
+        : Math.min(1, Math.max(0, this.musicVolume * 1.65 * this.concertPerformanceGain));
+    }
+  }
+
+  isConcertPlaying(): boolean {
+    return this.concertPlaying && !this.concertEnded;
+  }
+
+  isConcertPaused(): boolean {
+    return this.concertPaused;
   }
 
   getConcertTrackTime(): number | null {
@@ -397,7 +418,7 @@ class HybridAudioSystem {
     if (this.concertAudio) {
       this.concertAudio.volume = this.muted
         ? 0
-        : Math.min(1, Math.max(0.18, this.musicVolume * 1.65));
+        : Math.min(1, Math.max(0, this.musicVolume * 1.65 * this.concertPerformanceGain));
       if (!useConcert || this.muted || this.concertPaused) {
         this.concertAudio.pause();
       } else if (
@@ -785,6 +806,83 @@ class HybridAudioSystem {
     if (!ctx) return;
     const pitch = 880 + lane * 95;
     this.synthSweep(ctx, pitch, pitch * 1.08, 0.09, 0.025);
+  }
+
+  playWrongNoteClunk(): void {
+    if (this.muted || this.sfxVolume <= 0.005) return;
+    this.unlock();
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const bus = this.sfxGain ?? ctx.destination;
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(420, now);
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.09, now + 0.008);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+
+    const oscA = ctx.createOscillator();
+    const oscB = ctx.createOscillator();
+    oscA.type = 'triangle';
+    oscB.type = 'triangle';
+    oscA.frequency.setValueAtTime(195, now);
+    oscB.frequency.setValueAtTime(207, now);
+
+    oscA.connect(filter);
+    oscB.connect(filter);
+    filter.connect(gain);
+    gain.connect(bus);
+    oscA.start(now);
+    oscB.start(now);
+    oscA.stop(now + 0.12);
+    oscB.stop(now + 0.12);
+  }
+
+  playShieldDeflect(graze: boolean): void {
+    if (this.muted || this.sfxVolume <= 0.005) return;
+    this.unlock();
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const bus = this.sfxGain ?? ctx.destination;
+
+    // Crystalline shield ripple
+    const shimmer = ctx.createOscillator();
+    const sg = ctx.createGain();
+    shimmer.type = 'sine';
+    shimmer.frequency.setValueAtTime(graze ? 680 : 540, now);
+    shimmer.frequency.exponentialRampToValueAtTime(graze ? 1140 : 960, now + 0.11);
+    shimmer.frequency.exponentialRampToValueAtTime(graze ? 520 : 320, now + 0.24);
+    sg.gain.setValueAtTime(0.001, now);
+    sg.gain.linearRampToValueAtTime(graze ? 0.11 : 0.16, now + 0.014);
+    sg.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
+    shimmer.connect(sg);
+    sg.connect(bus);
+    shimmer.start(now);
+    shimmer.stop(now + 0.28);
+
+    // Rock fracture crack on full meteor impact against shield
+    if (!graze) {
+      const noise = ctx.createBufferSource();
+      noise.buffer = this.getOrCreateNoiseBuffer(ctx);
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(1450, now);
+      bp.Q.setValueAtTime(1.8, now);
+      const ng = ctx.createGain();
+      ng.gain.setValueAtTime(0.001, now);
+      ng.gain.linearRampToValueAtTime(0.18, now + 0.008);
+      ng.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+      noise.connect(bp);
+      bp.connect(ng);
+      ng.connect(bus);
+      noise.start(now);
+      noise.stop(now + 0.2);
+    }
   }
 
   playMeteorCrash(hpRemaining: number): void {

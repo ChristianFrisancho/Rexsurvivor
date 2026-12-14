@@ -34,7 +34,7 @@ import {
   getSongAudioSegments,
   type GuidedSong,
 } from '../domain/musicSongs';
-import { MeteorRhythm, RHYTHM_INTRO, RHYTHM_KEYS } from '../domain/meteorRhythm';
+import { MeteorRhythm, RHYTHM_INTRO } from '../domain/meteorRhythm';
 import { getMeteorSongById, METEOR_SONGS } from '../domain/meteorSongs';
 import { MUSIC_GROOVES, type MusicGroove } from '../domain/musicGrooves';
 import { selectCryoHuntSpots } from '../domain/laserOverheatLogic';
@@ -64,6 +64,12 @@ import {
   loadOpenWorldSave,
   saveOpenWorldSave,
 } from '../services/openWorldSave';
+import {
+  getRhythmLaneKeys,
+  getRhythmLaneLabels,
+  loadKeyBindings,
+  type KeyBindings,
+} from '../services/controlsConfig';
 import { audioSystem } from '../systems/AudioSystem';
 import { HudOverlay } from '../ui/HudOverlay';
 import { RhythmStage } from '../ui/RhythmStage';
@@ -191,6 +197,9 @@ export class GameApp3D {
   private songDemoPlaying = false;
   private songDemoIdx = 0;
   private songDemoTimer = 0;
+  private chillOstStarted = false;
+  private chillOstIdleTimer = 0;
+  private keyBindings: KeyBindings = loadKeyBindings();
   private endDefeatReason: string | null = null;
 
   private appState: AppState = 'MENU';
@@ -331,6 +340,9 @@ export class GameApp3D {
       },
       onSelectGuidedSong: (songId) => {
         audioSystem.stopConcertTrack();
+        audioSystem.setConcertPerformanceGain(1);
+        this.chillOstStarted = false;
+        this.chillOstIdleTimer = 0;
         this.songDemoPlaying = false;
         this.songDemoIdx = 0;
         this.songDemoTimer = 0;
@@ -347,6 +359,9 @@ export class GameApp3D {
       },
       onToggleSongDemo: (playing) => {
         audioSystem.stopConcertTrack();
+        audioSystem.setConcertPerformanceGain(1);
+        this.chillOstStarted = false;
+        this.chillOstIdleTimer = 0;
         this.songDemoPlaying = playing && this.activeGuidedSong !== null;
         this.songDemoIdx = 0;
         this.songDemoTimer = 0;
@@ -370,6 +385,19 @@ export class GameApp3D {
       },
       onStartMeteorRhythm: () => {
         if (this.musicWorld) this.openMeteorRhythmPicker();
+      },
+      onSwitchPlayStyle: (style) => {
+        this.userPaused = false;
+        this.hud.hidePause();
+        this.startMatch(
+          style === 'MUSIC_CHILL' ? '1P' : this.mode,
+          style,
+          this.difficulty,
+        );
+      },
+      onKeyBindingsChanged: (bindings) => {
+        this.keyBindings = bindings;
+        this.rhythmStage?.setLaneLabels(getRhythmLaneLabels(bindings));
       },
     });
 
@@ -744,6 +772,8 @@ export class GameApp3D {
     playStyle: PlayStyle = 'MISSION',
     difficulty: DifficultyLevel = 'NORMAL',
   ): void {
+    this.stopMeteorRhythm(false);
+    this.hud.closeControlsModal();
     this.difficulty = difficulty;
     const diffCfg = getDifficultyConfig(difficulty);
     this.initialTimerSeconds = diffCfg.timerSeconds;
@@ -756,6 +786,8 @@ export class GameApp3D {
     this.ashEmberTimer = 0;
     this.extinctionBannerShown = false;
     this.endDefeatReason = null;
+    audioSystem.stopConcertTrack();
+    audioSystem.setConcertPerformanceGain(1);
     audioSystem.stopExtinctionAlarm();
     audioSystem.resetVocalizationCooldowns();
     this.hud.resetAtmosphereOverlay();
@@ -767,6 +799,8 @@ export class GameApp3D {
     this.chillGroove = MUSIC_GROOVES[0];
     this.chillBeatTimer = 0;
     this.chillBeatStep = 0;
+    this.chillOstStarted = false;
+    this.chillOstIdleTimer = 0;
     this.activeGuidedSong = null;
     this.guidedNoteIdx = 0;
     this.songDemoPlaying = false;
@@ -821,8 +855,13 @@ export class GameApp3D {
   }
 
   private enterMenu(): void {
+    this.stopMeteorRhythm(false);
+    this.hud.closeControlsModal();
     this.userPaused = false;
+    this.chillOstStarted = false;
+    this.chillOstIdleTimer = 0;
     audioSystem.stopConcertTrack();
+    audioSystem.setConcertPerformanceGain(1);
     audioSystem.stopExtinctionAlarm();
     audioSystem.setMusicPaused(false);
     audioSystem.setMusicContext('OVERWORLD');
@@ -1257,13 +1296,14 @@ export class GameApp3D {
   ): void {
     if (this.hud.isTypingInInput()) return;
 
-    if (this.consumeJustPressed('KeyM')) {
+    const kb = this.keyBindings;
+    if (this.consumeJustPressed(kb.mute)) {
       audioSystem.toggleMute();
     }
-    if (this.consumeJustPressed('KeyC') || pads[0].justCamera) {
+    if (this.consumeJustPressed(kb.camera) || pads[0].justCamera) {
       this.cycleCameraPreset();
     }
-    if (this.consumeJustPressed('KeyH')) {
+    if (this.consumeJustPressed(kb.warpHome)) {
       this.warpHomeToKitchen();
     }
 
@@ -1272,32 +1312,32 @@ export class GameApp3D {
 
     if (this.mode === '1P') {
       const kx =
-        (this.keysDown.has('KeyD') || this.keysDown.has('ArrowRight') ? 1 : 0) -
-        (this.keysDown.has('KeyA') || this.keysDown.has('ArrowLeft') ? 1 : 0);
+        (this.keysDown.has(kb.p1Right) || this.keysDown.has('ArrowRight') ? 1 : 0) -
+        (this.keysDown.has(kb.p1Left) || this.keysDown.has('ArrowLeft') ? 1 : 0);
       const kz =
-        (this.keysDown.has('KeyS') || this.keysDown.has('ArrowDown') ? 1 : 0) -
-        (this.keysDown.has('KeyW') || this.keysDown.has('ArrowUp') ? 1 : 0);
+        (this.keysDown.has(kb.p1Down) || this.keysDown.has('ArrowDown') ? 1 : 0) -
+        (this.keysDown.has(kb.p1Up) || this.keysDown.has('ArrowUp') ? 1 : 0);
 
       const vx = THREE.MathUtils.clamp(kx + pads[0].moveX, -1, 1);
       const vz = THREE.MathUtils.clamp(kz + pads[0].moveZ, -1, 1);
       this.activeDino.applyMove(vx, vz, dt);
 
       const justInteract =
-        this.consumeJustPressed('KeyE') ||
+        this.consumeJustPressed(kb.p1Interact) ||
         this.consumeJustPressed('Space') ||
         pads[0].justInteract;
       const holdInteract =
-        this.keysDown.has('KeyE') ||
+        this.keysDown.has(kb.p1Interact) ||
         this.keysDown.has('Space') ||
         pads[0].holdInteract;
       this.handleDinoInteract(this.activeDino, justInteract, holdInteract, dt);
 
-      if (this.consumeJustPressed('KeyF') || pads[0].justAbility) {
+      if (this.consumeJustPressed(kb.p1Ability) || pads[0].justAbility) {
         this.activateAbility(this.activeDino);
       }
 
       if (
-        this.consumeJustPressed('KeyQ') ||
+        this.consumeJustPressed(kb.p1Hat) ||
         this.consumeJustPressed('ShiftLeft') ||
         this.consumeJustPressed('ShiftRight') ||
         pads[0].justHat
@@ -1308,38 +1348,38 @@ export class GameApp3D {
     }
 
     // 2P Local mode (supports mixed keyboard + 2 gamepads)
-    const p1x = THREE.MathUtils.clamp(axis('KeyD', 'KeyA') + pads[0].moveX, -1, 1);
-    const p1z = THREE.MathUtils.clamp(axis('KeyS', 'KeyW') + pads[0].moveZ, -1, 1);
-    const p2x = THREE.MathUtils.clamp(axis('ArrowRight', 'ArrowLeft') + pads[1].moveX, -1, 1);
-    const p2z = THREE.MathUtils.clamp(axis('ArrowDown', 'ArrowUp') + pads[1].moveZ, -1, 1);
+    const p1x = THREE.MathUtils.clamp(axis(kb.p1Right, kb.p1Left) + pads[0].moveX, -1, 1);
+    const p1z = THREE.MathUtils.clamp(axis(kb.p1Down, kb.p1Up) + pads[0].moveZ, -1, 1);
+    const p2x = THREE.MathUtils.clamp(axis(kb.p2Right, kb.p2Left) + pads[1].moveX, -1, 1);
+    const p2z = THREE.MathUtils.clamp(axis(kb.p2Down, kb.p2Up) + pads[1].moveZ, -1, 1);
 
     this.dino1.applyMove(p1x, p1z, dt);
     this.dino2.applyMove(p2x, p2z, dt);
 
     this.handleDinoInteract(
       this.dino1,
-      this.consumeJustPressed('KeyE') || pads[0].justInteract,
-      this.keysDown.has('KeyE') || pads[0].holdInteract,
+      this.consumeJustPressed(kb.p1Interact) || pads[0].justInteract,
+      this.keysDown.has(kb.p1Interact) || pads[0].holdInteract,
       dt,
     );
     this.handleDinoInteract(
       this.dino2,
-      this.consumeJustPressed('Enter') || pads[1].justInteract,
-      this.keysDown.has('Enter') || pads[1].holdInteract,
+      this.consumeJustPressed(kb.p2Interact) || pads[1].justInteract,
+      this.keysDown.has(kb.p2Interact) || pads[1].holdInteract,
       dt,
     );
 
     if (
-      this.consumeJustPressed('KeyQ') ||
-      this.consumeJustPressed('KeyF') ||
+      this.consumeJustPressed(kb.p1Hat) ||
+      this.consumeJustPressed(kb.p1Ability) ||
       pads[0].justAbility ||
       pads[0].justHat
     ) {
       this.activateAbility(this.dino1);
     }
     if (
+      this.consumeJustPressed(kb.p2Ability) ||
       this.consumeJustPressed('ShiftLeft') ||
-      this.consumeJustPressed('ShiftRight') ||
       pads[1].justAbility ||
       pads[1].justHat
     ) {
@@ -1840,20 +1880,21 @@ export class GameApp3D {
     mw.equipInstrument(backing.id, backing.rig.carryAnchor, DUET_PARTNER[instrument],
       [backing.rig.elbowL, backing.rig.elbowR]);
 
-    if (this.consumeJustPressed('KeyM')) {
+    const kb = this.keyBindings;
+    if (this.consumeJustPressed(kb.mute)) {
       audioSystem.toggleMute();
     }
-    if (this.consumeJustPressed('KeyC') || pads[0].justCamera) {
+    if (this.consumeJustPressed(kb.camera) || pads[0].justCamera) {
       this.cycleCameraPreset();
     }
 
-    // Arrow keys + gamepad move the active dino around the Music Stage & Giant 3D Piano Floor
+    // Custom/Arrow keys + gamepad move the active dino around the Music Stage & Giant 3D Piano Floor
     const kx =
-      (this.keysDown.has('ArrowRight') ? 1 : 0) -
-      (this.keysDown.has('ArrowLeft') ? 1 : 0);
+      (this.keysDown.has('ArrowRight') || this.keysDown.has(kb.p1Right) ? 1 : 0) -
+      (this.keysDown.has('ArrowLeft') || this.keysDown.has(kb.p1Left) ? 1 : 0);
     const kz =
-      (this.keysDown.has('ArrowDown') ? 1 : 0) -
-      (this.keysDown.has('ArrowUp') ? 1 : 0);
+      (this.keysDown.has('ArrowDown') || this.keysDown.has(kb.p1Down) ? 1 : 0) -
+      (this.keysDown.has('ArrowUp') || this.keysDown.has(kb.p1Up) ? 1 : 0);
     const vx = THREE.MathUtils.clamp(kx + pads[0].moveX, -1, 1);
     const vz = THREE.MathUtils.clamp(kz + pads[0].moveZ, -1, 1);
     this.activeDino.applyMove(inConcert ? 0 : vx, inConcert ? 0 : vz, dt);
@@ -1868,6 +1909,13 @@ export class GameApp3D {
       companion.triggerRoar();
       mw.danceEnergy = 1.0;
       audioSystem.playDinoVocalization(companion.dinoClass, `dino_${companion.id}`, true);
+    }
+
+    if (!inConcert && !this.songDemoPlaying && this.chillOstStarted) {
+      this.chillOstIdleTimer -= dt;
+      if (this.chillOstIdleTimer <= 0 && !audioSystem.isConcertPaused()) {
+        audioSystem.pauseConcertTrack();
+      }
     }
 
     if (!inConcert && this.chillBeatEnabled) {
@@ -1960,14 +2008,21 @@ export class GameApp3D {
     if (inConcert) {
       const desktop = this.container.clientWidth >= 880 && this.camera.aspect >= 1.25;
       const compactLandscape = !desktop && this.container.clientHeight <= 480 && this.camera.aspect >= 1.25;
-      const distance = desktop ? 10.4 : compactLandscape ? 18 : Math.max(13.2, 8.8 / this.camera.aspect);
-      const horizontalOffset = this.camera.aspect * (desktop ? 1.94 : compactLandscape ? 4.55 : 0);
+      const distance = desktop ? 13.6 : compactLandscape ? 18 : Math.max(13.2, 8.8 / this.camera.aspect);
+      const horizontalOffset = this.camera.aspect * (desktop ? 2.32 : compactLandscape ? 4.55 : 0);
       const x = RHYTHM_STAGE_CENTER.x + horizontalOffset;
       this.applyCameraFov(42);
-      this.camera.position.set(x, 5.35, RHYTHM_STAGE_CENTER.z + distance);
+      this.camera.position.set(
+        x,
+        desktop ? 5.95 : 5.35,
+        RHYTHM_STAGE_CENTER.z + distance,
+      );
       const sideBySide = desktop || compactLandscape;
-      this.camera.lookAt(x, sideBySide ? 1.48 : -0.9 - (distance - 13.2) * 0.24,
-        RHYTHM_STAGE_CENTER.z + (sideBySide ? 0 : 2.6));
+      this.camera.lookAt(
+        x,
+        desktop ? 2.35 : sideBySide ? 1.48 : -0.9 - (distance - 13.2) * 0.24,
+        RHYTHM_STAGE_CENTER.z + (sideBySide ? 0 : 2.6),
+      );
     } else {
       this.camera.lookAt(this.camTarget.x, this.camTarget.y, this.camTarget.z);
     }
@@ -2006,6 +2061,9 @@ export class GameApp3D {
       METEOR_SONGS,
       (track) => this.startMeteorRhythm(track),
       () => this.returnToMeteorPicker(),
+      () => this.hud.openControlsModal(),
+      () => this.enterMenu(),
+      getRhythmLaneLabels(this.keyBindings),
     );
   }
 
@@ -2049,6 +2107,9 @@ export class GameApp3D {
     }
     audioSystem.unlock();
     audioSystem.stopConcertTrack();
+    audioSystem.setConcertPerformanceGain(1);
+    this.chillOstStarted = false;
+    this.chillOstIdleTimer = 0;
     this.songDemoPlaying = false;
     this.hud.setSongDemoPlaying(false);
     this.keysDown.clear();
@@ -2069,6 +2130,7 @@ export class GameApp3D {
     }
     this.meteorRhythm = new MeteorRhythm(song);
     this.musicWorld?.setRhythmConcert(true);
+    this.musicWorld?.setShieldHealth(9, 9);
     this.ensureRhythmStageCreated();
     this.rhythmStage!.showGameplay(song);
     const initialFrame = this.meteorRhythm.frame();
@@ -2078,6 +2140,7 @@ export class GameApp3D {
 
   private stopMeteorRhythm(restoreFocus: boolean): void {
     audioSystem.stopConcertTrack();
+    audioSystem.setConcertPerformanceGain(1);
     this.rhythmHeldLanes.clear();
     this.musicWorld?.setHoldCannonLanes([]);
     this.musicWorld?.syncRhythmMeteors([], 0, this.totalTimeSec);
@@ -2131,6 +2194,8 @@ export class GameApp3D {
     rhythm.advance(time);
     const frame = rhythm.frame();
     this.musicWorld?.syncRhythmMeteors(frame.tiles, dt, this.totalTimeSec);
+    this.musicWorld?.setShieldHealth(frame.health, frame.maxHealth);
+    audioSystem.setConcertPerformanceGain(frame.musicGainScale);
 
     // Sync beat lights & procedural groove (skip synthetic drum loop when full OST WAV plays).
     const step = Math.floor(time / (30 / frame.activeBpm));
@@ -2157,11 +2222,16 @@ export class GameApp3D {
     // Explosive 3D crash shockwave + SFX + screen shake whenever a meteorite strikes Earth
     if (frame.crashEventId !== this.rhythmCrashEventId) {
       this.rhythmCrashEventId = frame.crashEventId;
-      this.musicWorld?.triggerMeteorCrash(frame.lastCrashLane ?? 2, frame.defeated);
-      audioSystem.playMeteorCrash(frame.health);
+      const severity = frame.defeated ? 'fatal' : (frame.lastCrashSeverity ?? 'impact');
+      this.musicWorld?.triggerShieldImpact(frame.lastCrashLane ?? 2, severity);
+      if (severity === 'fatal') {
+        audioSystem.playMeteorCrash(frame.health);
+      } else {
+        audioSystem.playShieldDeflect(severity === 'graze');
+      }
       this.shakeIntensity = Math.max(
         this.shakeIntensity,
-        frame.defeated ? 0.68 : 0.34,
+        severity === 'fatal' ? 0.68 : severity === 'graze' ? 0.12 : 0.3,
       );
       this.dino1.cueRhythm(false, 0);
       this.dino2.cueRhythm(false, 4);
@@ -2184,7 +2254,7 @@ export class GameApp3D {
     if (frame.finished && !this.rhythmOutcomeSfxPlayed) {
       this.rhythmOutcomeSfxPlayed = true;
       this.rhythmHeldLanes.clear();
-      for (let i = 0; i < RHYTHM_KEYS.length; i++) {
+      for (let i = 0; i < 5; i++) {
         this.rhythmStage?.setLanePressed(i, false);
       }
       this.musicWorld?.setHoldCannonLanes([]);
@@ -2192,6 +2262,7 @@ export class GameApp3D {
         audioSystem.stopConcertTrack();
         audioSystem.playDefeatExplosion();
       } else {
+        audioSystem.setConcertPerformanceGain(1);
         audioSystem.playVictoryFanfare();
       }
     }
@@ -2214,10 +2285,16 @@ export class GameApp3D {
       this.musicWorld?.fireDualCannon(lane, hit.perfect, hit.isHold, hit.meteorId);
       audioSystem.playMeteorLaser(lane, hit.isHold);
       if (getSongAudioSegments(rhythm.song).length > 0) {
+        audioSystem.playMusicalNote(hit.midi, voice, 0.34);
         performer.cueRhythm(true, lane);
         this.musicWorld?.triggerNoteVisual(hit.midi, performer);
       } else {
         this.triggerMusicNote(hit.midi, undefined, voice, true, performer, lane);
+      }
+    } else {
+      const pre = rhythm.frame();
+      if (!pre.finished && pre.countdown <= 0) {
+        audioSystem.playWrongNoteClunk();
       }
     }
     this.updateMeteorRhythm(time);
@@ -2256,9 +2333,24 @@ export class GameApp3D {
       );
       if (outcome.matched) {
         this.guidedNoteIdx = outcome.nextIndex;
+        audioSystem.playMusicalNote(midi - 12, DUET_PARTNER[inst], 0.28);
+        const segs = getSongAudioSegments(this.activeGuidedSong);
+        if (segs.length > 0) {
+          if (!this.chillOstStarted) {
+            audioSystem.startConcertPlaylist(segs);
+            audioSystem.setConcertPerformanceGain(0.82);
+            this.chillOstStarted = true;
+          } else if (audioSystem.isConcertPaused()) {
+            audioSystem.resumeConcertTrack();
+            audioSystem.setConcertPerformanceGain(0.82);
+          }
+          this.chillOstIdleTimer = 2.6;
+        }
         if (outcome.completed) {
           const companion = this.activeDino === this.dino1 ? this.dino2 : this.dino1;
           companion.triggerRoar();
+          this.chillOstStarted = false;
+          audioSystem.stopConcertTrack();
           audioSystem.playVictoryFanfare();
           this.hud.showAlertBanner(
             `🎉 ¡COMPLETASTE "${this.activeGuidedSong.title}"!`,
@@ -2266,6 +2358,11 @@ export class GameApp3D {
           );
         }
         this.syncGuidedPrompt();
+      } else {
+        audioSystem.playWrongNoteClunk();
+        if (this.chillOstStarted && !audioSystem.isConcertPaused()) {
+          audioSystem.pauseConcertTrack();
+        }
       }
     }
   }
@@ -2671,18 +2768,19 @@ export class GameApp3D {
   private bindInputEvents(): void {
     window.addEventListener('keydown', (ev) => {
       if (this.hud.isTypingInInput()) return;
+      const muteKey = this.keyBindings.mute;
       if (this.rhythmStage) {
         if (ev.target instanceof HTMLSelectElement && ev.code !== 'Escape') return;
         if (this.meteorRhythm) {
-          const lane = RHYTHM_KEYS.findIndex((key) => key === ev.code);
-          if (lane >= 0 || ev.code === 'Escape' || ev.code === 'KeyM') {
+          const lane = getRhythmLaneKeys(this.keyBindings).findIndex((key) => key === ev.code);
+          if (lane >= 0 || ev.code === 'Escape' || ev.code === muteKey) {
             ev.preventDefault();
             if (ev.repeat) return;
             if (lane >= 0) this.strikeMeteor(lane);
             else if (ev.code === 'Escape') this.stopMeteorRhythm(true);
             else audioSystem.toggleMute();
           }
-        } else if (ev.code === 'Escape' || ev.code === 'KeyM') {
+        } else if (ev.code === 'Escape' || ev.code === muteKey) {
           ev.preventDefault();
           if (ev.repeat) return;
           if (ev.code === 'Escape') this.stopMeteorRhythm(true);
@@ -2725,8 +2823,9 @@ export class GameApp3D {
 
     window.addEventListener('keyup', (ev) => {
       this.keysDown.delete(ev.code);
+      if (this.hud.isTypingInInput()) return;
       if (this.meteorRhythm) {
-        const lane = RHYTHM_KEYS.findIndex((key) => key === ev.code);
+        const lane = getRhythmLaneKeys(this.keyBindings).findIndex((key) => key === ev.code);
         if (lane >= 0) this.releaseMeteor(lane);
       }
     });

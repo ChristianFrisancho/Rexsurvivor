@@ -8,11 +8,15 @@ export const RHYTHM_TRAVEL = 2.35;
 
 const PERFECT_WINDOW = 0.135;
 const HIT_WINDOW = 0.30;
-const HOLD_END_TOLERANCE = 0.34;
-const HOLD_COMPLETE_RATIO = 0.65;
+const HOLD_END_TOLERANCE = 0.12;
+const HOLD_COMPLETE_RATIO = 0.94;
 const HOLD_TICK_SEC = 0.15;
 const STREAK_STEP = 5;
 const GASP_STEP = 3;
+
+function roundTenth(value: number): number {
+  return Math.round(value * 10) / 10;
+}
 
 const CROWD_CUE = { CHEER: 'cheer', GASP: 'gasp' } as const;
 type CrowdCue = (typeof CROWD_CUE)[keyof typeof CROWD_CUE];
@@ -21,6 +25,7 @@ const FEEDBACK = {
   READY: 'ready',
   HIT: 'hit',
   HOLD: 'hold',
+  PARTIAL: 'partial',
   MISS: 'miss',
   CRASH: 'crash',
   CHEER: 'cheer',
@@ -28,6 +33,8 @@ const FEEDBACK = {
   DEFEAT: 'defeat',
 } as const;
 type Feedback = (typeof FEEDBACK)[keyof typeof FEEDBACK];
+
+export type CrashSeverity = 'graze' | 'impact' | 'fatal';
 
 export interface Meteor {
   id: number;
@@ -81,6 +88,8 @@ export interface RhythmFrame {
   impact: MeteorImpact | null;
   crashEventId: number;
   lastCrashLane: number | null;
+  lastCrashSeverity: CrashSeverity | null;
+  lastCrashDamage: number;
   activeHoldLanes: readonly number[];
   crowdCue: CrowdCue | null;
   crowdCueId: number;
@@ -88,6 +97,8 @@ export interface RhythmFrame {
   phaseLabel: string | null;
   phaseIndex: number;
   activeBpm: number;
+  musicGainScale: number;
+  musicMutedByMisses: boolean;
 }
 
 export function buildMeteorChart(song: GuidedSong): readonly Meteor[] {
@@ -168,6 +179,8 @@ export class MeteorRhythm {
   private meteorsCrashed = 0;
   private crashEventId = 0;
   private lastCrashLane: number | null = null;
+  private lastCrashSeverity: CrashSeverity | null = null;
+  private lastCrashDamage = 0;
   private defeated = false;
   private feedback: Feedback = FEEDBACK.READY;
   private feedbackId = 0;
@@ -244,12 +257,10 @@ export class MeteorRhythm {
       return null;
     }
 
-    this.hits++;
     this.streak++;
     this.missStreak = 0;
     this.bestStreak = Math.max(this.streak, this.bestStreak);
     const perfect = delta <= Math.min(PERFECT_WINDOW, window * 0.72);
-    this.score += (perfect ? 100 : 70) + Math.min(this.streak - 1, 20) * 5;
 
     const milestone = this.streak % STREAK_STEP === 0;
     if (milestone) this.signalCrowd(CROWD_CUE.CHEER);
@@ -258,9 +269,9 @@ export class MeteorRhythm {
       // Close any older lingering hold in the same lane cleanly before starting a new hold.
       const priorHold = this.activeHolds.get(lane);
       if (priorHold) {
-        this.statuses[priorHold.note.id] = 'done';
-        this.activeHolds.delete(lane);
+        this.completeHold(lane, priorHold.note, true);
       }
+      this.score += (perfect ? 60 : 45) + Math.min(this.streak - 1, 20) * 4;
       this.statuses[matchIdx] = 'holding';
       this.activeHolds.set(lane, { note, ticksAwarded: 0 });
       this.announce(milestone ? FEEDBACK.CHEER : FEEDBACK.HOLD, lane);
@@ -270,6 +281,8 @@ export class MeteorRhythm {
         perfect,
       };
     } else {
+      this.hits++;
+      this.score += (perfect ? 100 : 70) + Math.min(this.streak - 1, 20) * 5;
       this.statuses[matchIdx] = 'done';
       this.announce(milestone ? FEEDBACK.CHEER : FEEDBACK.HIT, lane);
       this.impact = {
@@ -335,6 +348,7 @@ export class MeteorRhythm {
     }
 
     const segmentInfo = this.activeSegmentInfo();
+    const musicGainScale = this.computeMusicGainScale();
 
     return {
       title: this.song.title,
@@ -355,6 +369,8 @@ export class MeteorRhythm {
       impact: this.impact,
       crashEventId: this.crashEventId,
       lastCrashLane: this.lastCrashLane,
+      lastCrashSeverity: this.lastCrashSeverity,
+      lastCrashDamage: this.lastCrashDamage,
       activeHoldLanes: Array.from(this.activeHolds.keys()),
       crowdCue: this.crowdCue,
       crowdCueId: this.crowdCueId,
@@ -362,7 +378,16 @@ export class MeteorRhythm {
       phaseLabel: segmentInfo.label,
       phaseIndex: segmentInfo.index,
       activeBpm: this.resolveActiveBpm(),
+      musicGainScale,
+      musicMutedByMisses: this.missStreak >= 3,
     };
+  }
+
+  private computeMusicGainScale(): number {
+    if (this.missStreak <= 0) return 1.0;
+    if (this.missStreak === 1) return 0.55;
+    if (this.missStreak === 2) return 0.18;
+    return 0.0;
   }
 
   private activeSegmentInfo(): { index: number; label: string | null } {
@@ -434,16 +459,38 @@ export class MeteorRhythm {
 
   private completeHold(lane: number, note: Meteor, completedFull: boolean): void {
     this.activeHolds.delete(lane);
-    this.statuses[note.id] = 'done';
     if (completedFull) {
+      this.statuses[note.id] = 'done';
+      this.hits++;
       this.score += 80;
       const milestone = this.streak > 0 && this.streak % STREAK_STEP === 0;
       this.announce(milestone ? FEEDBACK.CHEER : FEEDBACK.HIT, lane);
       this.impact = { lane, progress: 1, perfect: true };
-    } else {
-      this.streak = 0;
-      this.announce(FEEDBACK.MISS, lane);
+      return;
     }
+
+    // Releasing an incomplete hold note deducts 0.1 shield & counts as a shield graze
+    this.statuses[note.id] = 'missed';
+    this.streak = 0;
+    this.missStreak++;
+    this.health = roundTenth(Math.max(0, this.health - 0.1));
+    this.crashEventId++;
+    this.lastCrashLane = lane;
+    this.lastCrashDamage = 0.1;
+
+    if (this.health <= 0) {
+      this.defeated = true;
+      this.finished = true;
+      this.lastCrashSeverity = 'fatal';
+      this.activeHolds.clear();
+      this.signalCrowd(CROWD_CUE.GASP);
+      this.announce(FEEDBACK.DEFEAT, lane);
+      return;
+    }
+
+    this.lastCrashSeverity = 'graze';
+    if (this.missStreak % GASP_STEP === 0) this.signalCrowd(CROWD_CUE.GASP);
+    this.announce(FEEDBACK.PARTIAL, lane);
   }
 
   private registerWrongTap(lane: number): void {
@@ -457,19 +504,22 @@ export class MeteorRhythm {
     this.streak = 0;
     this.missStreak++;
     this.meteorsCrashed++;
-    this.health = Math.max(0, this.health - 1);
+    this.health = roundTenth(Math.max(0, this.health - 1));
     this.crashEventId++;
     this.lastCrashLane = lane;
+    this.lastCrashDamage = 1;
 
     if (this.health <= 0) {
       this.defeated = true;
       this.finished = true;
+      this.lastCrashSeverity = 'fatal';
       this.activeHolds.clear();
       this.signalCrowd(CROWD_CUE.GASP);
       this.announce(FEEDBACK.DEFEAT, lane);
       return;
     }
 
+    this.lastCrashSeverity = 'impact';
     if (this.missStreak % GASP_STEP === 0) this.signalCrowd(CROWD_CUE.GASP);
     this.announce(FEEDBACK.CRASH, lane);
     this.scheduleCompletionIfAllResolved(atTime);

@@ -98,7 +98,10 @@ it('syncs 3D falling meteorites, fires dual laser aura beams + shatter debris, a
     expect(world['cannonGroup'].visible).toBe(false);
     world.setRhythmConcert(true);
     expect(world['cannonGroup'].visible).toBe(true);
+    expect(world['shieldDomeGroup'].visible).toBe(true);
     expect(world['shieldArcMesh'].visible).toBe(true);
+    expect(world['shieldGridLines'].visible).toBe(true);
+    expect(world['shieldRimRing'].visible).toBe(true);
 
     world.syncRhythmMeteors(
       [
@@ -146,15 +149,36 @@ it('syncs 3D falling meteorites, fires dual laser aura beams + shatter debris, a
     expect(world['beamR'].visible).toBe(true);
     expect(emitBurst).toHaveBeenCalled();
 
+    // Partial graze (-0.1) deflects off the dome without breaking shield
     emitBurst.mockClear();
     world.setHoldCannonLanes([]);
+    world.setShieldHealth(2, 9);
+    world.triggerShieldImpact(2, 'graze');
+    expect(world['shieldArcMesh'].visible).toBe(true);
+    expect(world['shieldImpactRipple'].visible).toBe(true);
+    expect(emitBurst).toHaveBeenCalledTimes(1);
+
+    // Non-fatal full meteor impact shatters on the dome canopy above dinos
+    emitBurst.mockClear();
+    world.triggerShieldImpact(2, 'impact');
+    expect(world['shieldArcMesh'].visible).toBe(true);
+    expect(world['impactFireball'].visible).toBe(true);
+    expect(emitBurst).toHaveBeenCalledTimes(2);
+
+    // Fatal final hit collapses the dome, bursts shards, and plunges fatal meteor to floor
+    emitBurst.mockClear();
     world.triggerMeteorCrash(1, true);
+    expect(world['shieldArcMesh'].visible).toBe(false);
+    expect(world['fatalCrashMeteor'].visible).toBe(true);
+    expect(world['shieldShatterShards'].some((s) => s.mesh.visible && s.life > 0)).toBe(true);
     expect(world['crashShockRing'].visible).toBe(true);
     expect(emitBurst).toHaveBeenCalledTimes(3);
 
     world.setRhythmConcert(false);
     expect(world['cannonGroup'].visible).toBe(false);
+    expect(world['shieldDomeGroup'].visible).toBe(false);
     expect(world['shieldArcMesh'].visible).toBe(false);
+    expect(world['fatalCrashMeteor'].visible).toBe(false);
     expect(world['meteorPool'].every((s) => !s.group.visible)).toBe(true);
     expect(world['beamAuraL'].visible).toBe(false);
   } finally {

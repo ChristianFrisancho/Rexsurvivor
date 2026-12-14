@@ -25,6 +25,15 @@ import { validateScoreSubmission } from '../domain/leaderboardValidation';
 import type { ProjectedLabel } from '../game3d/KitchenManager3D';
 import { getItemSpanishLabel } from '../game3d/itemLabels';
 import {
+  CONTROL_ACTION_META,
+  formatKeyCodeLabel,
+  loadKeyBindings,
+  rebindControlAction,
+  resetKeyBindings,
+  type ControlAction,
+  type KeyBindings,
+} from '../services/controlsConfig';
+import {
   fetchBedrockMatchCoach,
   fetchLeaderboard,
   fetchPrehistoricRecipe,
@@ -63,6 +72,8 @@ export interface HudCallbacks {
   onToggleSongDemo?: (playing: boolean) => void;
   onStartMeteorRhythm?: () => void;
   onSelectMusicGroove?: (groove: MusicGroove) => void;
+  onSwitchPlayStyle?: (style: PlayStyle) => void;
+  onKeyBindingsChanged?: (bindings: KeyBindings) => void;
 }
 
 interface PooledTagEl {
@@ -91,7 +102,15 @@ export class HudOverlay {
   private playLayer!: HTMLDivElement;
   private pauseLayer!: HTMLDivElement;
   private endLayer!: HTMLDivElement;
+  private controlsLayer!: HTMLDivElement;
   private cutsceneCaptionEl!: HTMLDivElement;
+
+  // Custom keybindings modal & menu guide
+  private keyBindings: KeyBindings = loadKeyBindings();
+  private capturingAction: ControlAction | null = null;
+  private readonly controlsKeyBtns = new Map<ControlAction, HTMLButtonElement>();
+  private controlsStatusEl!: HTMLDivElement;
+  private menuCtrlLines!: HTMLDivElement;
 
   // Menu & Bedrock Showcase
   private bedrockSourceBadgeEl!: HTMLSpanElement;
@@ -116,6 +135,11 @@ export class HudOverlay {
   private spicyChips: HTMLSpanElement[] = [];
   private recipesCollapsed = false;
   private stockText!: HTMLSpanElement;
+  private quickNavMenuBtn!: HTMLButtonElement;
+  private quickNavMusicBtn!: HTMLButtonElement;
+  private quickNavMissionBtn!: HTMLButtonElement;
+  private quickNavFreeBtn!: HTMLButtonElement;
+  private quickNavControlsBtn!: HTMLButtonElement;
   private progressText!: HTMLSpanElement;
   private camBtn!: HTMLButtonElement;
   private muteBtn!: HTMLButtonElement;
@@ -143,6 +167,9 @@ export class HudOverlay {
   // Pause modal controls
   private pauseWarpBtn!: HTMLButtonElement;
   private pauseResetSaveBtn!: HTMLButtonElement;
+  private pauseSwitchMusicBtn!: HTMLButtonElement;
+  private pauseSwitchMissionBtn!: HTMLButtonElement;
+  private pauseSwitchFreeBtn!: HTMLButtonElement;
   private sfxSlider!: HTMLInputElement;
   private sfxValLabel!: HTMLSpanElement;
   private musicSlider!: HTMLInputElement;
@@ -221,6 +248,38 @@ export class HudOverlay {
     this.buildPlayLayer();
     this.buildPauseLayer();
     this.buildEndLayer();
+    this.buildControlsModal();
+
+    window.addEventListener(
+      'keydown',
+      (ev) => {
+        if (this.capturingAction !== null) {
+          ev.preventDefault();
+          ev.stopImmediatePropagation();
+          if (ev.code === 'Escape') {
+            this.capturingAction = null;
+            this.refreshControlsModal('Asignación cancelada.');
+            return;
+          }
+          const action = this.capturingAction;
+          this.keyBindings = rebindControlAction(this.keyBindings, action, ev.code);
+          this.capturingAction = null;
+          audioSystem.playUiClick();
+          this.refreshControlsModal(
+            `Tecla guardada: ${formatKeyCodeLabel(this.keyBindings[action])}`,
+          );
+          this.refreshControlsGuide();
+          this.callbacks.onKeyBindingsChanged?.(this.keyBindings);
+          return;
+        }
+        if (this.controlsLayer.style.display === 'flex' && ev.code === 'Escape') {
+          ev.preventDefault();
+          ev.stopImmediatePropagation();
+          this.closeControlsModal();
+        }
+      },
+      { capture: true },
+    );
 
     this.cutsceneCaptionEl = document.createElement('div');
     this.cutsceneCaptionEl.className = 'rex-cutscene-caption';
@@ -230,8 +289,35 @@ export class HudOverlay {
     this.showMenu();
   }
 
+  getKeyBindings(): KeyBindings {
+    return this.keyBindings;
+  }
+
+  isCapturingKeybind(): boolean {
+    return this.capturingAction !== null || this.controlsLayer.style.display === 'flex';
+  }
+
+  openControlsModal(): void {
+    this.capturingAction = null;
+    this.refreshControlsModal(
+      'Haz clic en una tecla y presiona la nueva. Esc cancela la captura.',
+    );
+    this.controlsLayer.style.display = 'flex';
+  }
+
+  closeControlsModal(): void {
+    this.capturingAction = null;
+    if (this.controlsLayer) {
+      this.controlsLayer.style.display = 'none';
+    }
+  }
+
   isTypingInInput(): boolean {
-    return document.activeElement === this.teamInput || document.activeElement === this.musicGrooveSelect;
+    return (
+      this.isCapturingKeybind() ||
+      document.activeElement === this.teamInput ||
+      document.activeElement === this.musicGrooveSelect
+    );
   }
 
   triggerWarpFlash(colorCss = 'rgba(56, 189, 248, 0.85)'): void {
@@ -472,9 +558,12 @@ export class HudOverlay {
     bloomEnabled: boolean;
   }): void {
     this.pauseLayer.style.display = 'flex';
-    this.pauseWarpBtn.style.display = 'inline-block';
+    this.pauseWarpBtn.style.display = opts.playStyle === 'MUSIC_CHILL' ? 'none' : 'inline-block';
     this.pauseResetSaveBtn.style.display =
       opts.playStyle === 'FREE_ROAM' ? 'inline-block' : 'none';
+    this.pauseSwitchMusicBtn.style.display = opts.playStyle === 'MUSIC_CHILL' ? 'none' : 'inline-flex';
+    this.pauseSwitchMissionBtn.style.display = opts.playStyle === 'MISSION' ? 'none' : 'inline-flex';
+    this.pauseSwitchFreeBtn.style.display = opts.playStyle === 'FREE_ROAM' ? 'none' : 'inline-flex';
     const sfxPct = Math.round(opts.sfxVol * 100);
     const musPct = Math.round(opts.musicVol * 100);
     this.sfxSlider.value = String(sfxPct);
@@ -622,6 +711,11 @@ export class HudOverlay {
     this.lastLaser = pct;
 
     const isMusicChill = snapshot.playStyle === 'MUSIC_CHILL';
+    this.quickNavMusicBtn.style.display = isMusicChill ? 'none' : 'inline-flex';
+    this.quickNavMissionBtn.style.display =
+      snapshot.playStyle === 'MISSION' ? 'none' : 'inline-flex';
+    this.quickNavFreeBtn.style.display =
+      snapshot.playStyle === 'FREE_ROAM' ? 'none' : 'inline-flex';
     this.musicDock.style.display = isMusicChill ? 'flex' : 'none';
     this.bottomBarEl.style.display = isMusicChill ? 'none' : 'flex';
     this.laserWrap.style.display = isMusicChill ? 'none' : 'block';
@@ -1391,15 +1485,24 @@ export class HudOverlay {
 
     const ctrlBox = document.createElement('div');
     ctrlBox.className = 'rex-controls-box';
+    const ctrlHead = document.createElement('div');
+    ctrlHead.className = 'rex-controls-head';
     const ctrlTitle = document.createElement('div');
     ctrlTitle.className = 'rex-controls-title';
     ctrlTitle.textContent = 'GUÍA RÁPIDA DE CONTROLES';
-    const ctrlLines = document.createElement('div');
-    ctrlLines.innerHTML =
-      '<div><strong>1P / Mando:</strong> Mover [WASD / Flechas] · Acción [E / Espacio / A] · Sombrero [Q / Shift / Y] · Habilidad [F / B]</div>' +
-      '<div><strong>2P:</strong> J1 [WASD + E + Q/F] &nbsp;|&nbsp; J2 [Flechas + Enter + Shift] &nbsp;·&nbsp; Compatible con 2 Mandos USB/BT</div>' +
-      '<div><strong>Utilidades:</strong> Cámara [C] · Zoom [Rueda] · Taquería [H] · Audio [M] · Pausa [Esc]</div>';
-    ctrlBox.append(ctrlTitle, ctrlLines);
+    const customizeBtn = document.createElement('button');
+    customizeBtn.type = 'button';
+    customizeBtn.className = 'rex-btn rex-btn-secondary rex-open-controls-btn';
+    customizeBtn.textContent = '⚙️ Personalizar Controles';
+    customizeBtn.onclick = () => {
+      audioSystem.playUiClick();
+      this.openControlsModal();
+    };
+    ctrlHead.append(ctrlTitle, customizeBtn);
+
+    this.menuCtrlLines = document.createElement('div');
+    this.refreshControlsGuide();
+    ctrlBox.append(ctrlHead, this.menuCtrlLines);
 
     card.append(title, sub, bedrockCard, diffStrip, btns, ctrlBox);
     this.menuLayer.appendChild(card);
@@ -1426,6 +1529,51 @@ export class HudOverlay {
     const stockPill = document.createElement('div');
     stockPill.className = 'rex-glass-pill rex-stock-pill';
     this.stockText = document.createElement('span');
+
+    const navWrap = document.createElement('div');
+    navWrap.className = 'rex-nav-group';
+
+    const makeNavBtn = (
+      label: string,
+      title: string,
+      onClick: () => void,
+    ): HTMLButtonElement => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'rex-nav-btn';
+      btn.textContent = label;
+      btn.title = title;
+      btn.onclick = () => {
+        audioSystem.playUiClick();
+        onClick();
+      };
+      return btn;
+    };
+
+    this.quickNavMenuBtn = makeNavBtn('🏠 Menú', 'Volver al Menú Principal', () =>
+      this.callbacks.onReturnMenu(),
+    );
+    this.quickNavMusicBtn = makeNavBtn('🎵 Música', 'Ir al Mundo Musical', () =>
+      this.callbacks.onSwitchPlayStyle?.('MUSIC_CHILL'),
+    );
+    this.quickNavMissionBtn = makeNavBtn('🌮 Nivel', 'Ir al Nivel Normal', () =>
+      this.callbacks.onSwitchPlayStyle?.('MISSION'),
+    );
+    this.quickNavFreeBtn = makeNavBtn('🌍 Libre', 'Ir a Mundo Abierto', () =>
+      this.callbacks.onSwitchPlayStyle?.('FREE_ROAM'),
+    );
+    this.quickNavControlsBtn = makeNavBtn('⌨️', 'Personalizar Controles', () =>
+      this.openControlsModal(),
+    );
+
+    navWrap.append(
+      this.quickNavMenuBtn,
+      this.quickNavMusicBtn,
+      this.quickNavMissionBtn,
+      this.quickNavFreeBtn,
+      this.quickNavControlsBtn,
+    );
+
     this.muteBtn = document.createElement('button');
     this.muteBtn.className = 'rex-mute-btn';
     this.muteBtn.textContent = '🔊';
@@ -1438,7 +1586,7 @@ export class HudOverlay {
     this.pauseBtn.title = 'Pausa [Esc]';
     this.pauseBtn.onclick = () => this.callbacks.onTogglePause();
 
-    stockPill.append(this.stockText, this.muteBtn, this.pauseBtn);
+    stockPill.append(this.stockText, navWrap, this.muteBtn, this.pauseBtn);
 
     this.laserWrap = document.createElement('div');
     this.laserWrap.className = 'rex-laser-wrap';
@@ -1937,6 +2085,40 @@ export class HudOverlay {
       this.callbacks.onRestartMatch();
     };
 
+    const navRow = document.createElement('div');
+    navRow.className = 'rex-pause-nav-row';
+    const makePauseSwitch = (
+      label: string,
+      style: PlayStyle,
+    ): HTMLButtonElement => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'rex-btn rex-btn-secondary rex-pause-switch-btn';
+      btn.textContent = label;
+      btn.onclick = () => {
+        audioSystem.playUiClick();
+        this.callbacks.onSwitchPlayStyle?.(style);
+      };
+      return btn;
+    };
+    this.pauseSwitchMusicBtn = makePauseSwitch('🎵 Mundo Musical', 'MUSIC_CHILL');
+    this.pauseSwitchMissionBtn = makePauseSwitch('🌮 Nivel Normal', 'MISSION');
+    this.pauseSwitchFreeBtn = makePauseSwitch('🌍 Mundo Libre', 'FREE_ROAM');
+    navRow.append(
+      this.pauseSwitchMusicBtn,
+      this.pauseSwitchMissionBtn,
+      this.pauseSwitchFreeBtn,
+    );
+
+    const pauseControlsBtn = document.createElement('button');
+    pauseControlsBtn.className = 'rex-btn rex-btn-secondary';
+    pauseControlsBtn.style.width = '100%';
+    pauseControlsBtn.textContent = '⚙️ Personalizar Controles';
+    pauseControlsBtn.onclick = () => {
+      audioSystem.playUiClick();
+      this.openControlsModal();
+    };
+
     const menuBtn = document.createElement('button');
     menuBtn.className = 'rex-btn rex-btn-secondary';
     menuBtn.style.width = '100%';
@@ -1960,6 +2142,8 @@ export class HudOverlay {
       resumeBtn,
       this.pauseWarpBtn,
       restartBtn,
+      navRow,
+      pauseControlsBtn,
       menuBtn,
       this.pauseResetSaveBtn,
     );
@@ -2132,6 +2316,16 @@ export class HudOverlay {
       this.callbacks.onStartGame(this.endMode, this.endPlayStyle, this.endDifficulty);
     };
 
+    const musicBtn = document.createElement('button');
+    musicBtn.className = 'rex-btn rex-btn-music';
+    musicBtn.style.width = 'auto';
+    musicBtn.style.padding = '10px 18px';
+    musicBtn.textContent = '🎵 MUNDO MUSICAL';
+    musicBtn.onclick = () => {
+      audioSystem.playUiClick();
+      this.callbacks.onStartGame('1P', 'MUSIC_CHILL', 'NORMAL');
+    };
+
     const menuBtn = document.createElement('button');
     menuBtn.className = 'rex-btn rex-btn-secondary';
     menuBtn.textContent = 'MENÚ PRINCIPAL';
@@ -2140,7 +2334,7 @@ export class HudOverlay {
       this.callbacks.onReturnMenu();
     };
 
-    actions.append(replayBtn, menuBtn);
+    actions.append(replayBtn, musicBtn, menuBtn);
     card.append(
       this.endTitle,
       this.endRankRow,
@@ -2153,5 +2347,131 @@ export class HudOverlay {
     );
     this.endLayer.appendChild(card);
     this.root.appendChild(this.endLayer);
+  }
+
+  private refreshControlsGuide(): void {
+    if (!this.menuCtrlLines) return;
+    const b = this.keyBindings;
+    const f = formatKeyCodeLabel;
+    this.menuCtrlLines.innerHTML =
+      `<div><strong>1P / Mando:</strong> Mover [${f(b.p1Up)}${f(b.p1Left)}${f(b.p1Down)}${f(b.p1Right)} / Flechas] · Acción [${f(b.p1Interact)} / Espacio] · Sombrero [${f(b.p1Hat)}] · Habilidad [${f(b.p1Ability)}]</div>` +
+      `<div><strong>2P:</strong> J1 [${f(b.p1Up)}${f(b.p1Left)}${f(b.p1Down)}${f(b.p1Right)} + ${f(b.p1Interact)} + ${f(b.p1Ability)}] &nbsp;|&nbsp; J2 [${f(b.p2Up)}/${f(b.p2Down)}/${f(b.p2Left)}/${f(b.p2Right)} + ${f(b.p2Interact)} + ${f(b.p2Ability)}]</div>` +
+      `<div><strong>Piano Tiles y Utilidades:</strong> Carriles [${f(b.rhythmLane0)}·${f(b.rhythmLane1)}·${f(b.rhythmLane2)}·${f(b.rhythmLane3)}·${f(b.rhythmLane4)}] · Cámara [${f(b.camera)}] · Taquería [${f(b.warpHome)}] · Audio [${f(b.mute)}]</div>`;
+  }
+
+  private refreshControlsModal(statusMessage?: string): void {
+    if (statusMessage !== undefined && this.controlsStatusEl) {
+      this.controlsStatusEl.textContent = statusMessage;
+    }
+    for (const [action, btn] of this.controlsKeyBtns.entries()) {
+      const capturing = this.capturingAction === action;
+      btn.classList.toggle('is-capturing', capturing);
+      btn.textContent = capturing
+        ? 'Presiona una tecla...'
+        : formatKeyCodeLabel(this.keyBindings[action]);
+    }
+  }
+
+  private buildControlsModal(): void {
+    this.controlsLayer = document.createElement('div');
+    this.controlsLayer.className = 'rex-controls-overlay';
+    this.controlsLayer.style.display = 'none';
+    this.controlsLayer.onclick = (ev) => {
+      if (ev.target === this.controlsLayer) {
+        this.closeControlsModal();
+      }
+    };
+
+    const card = document.createElement('div');
+    card.className = 'rex-controls-card';
+
+    const title = document.createElement('div');
+    title.className = 'rex-pause-title';
+    title.style.marginBottom = '4px';
+    title.textContent = '⌨️ PERSONALIZAR CONTROLES';
+
+    this.controlsStatusEl = document.createElement('div');
+    this.controlsStatusEl.className = 'rex-controls-status';
+    this.controlsStatusEl.textContent =
+      'Haz clic en una tecla y presiona la nueva. Esc cancela la captura.';
+
+    const grid = document.createElement('div');
+    grid.className = 'rex-controls-grid';
+
+    const groups: readonly { scope: 'P1' | 'P2' | 'RHYTHM' | 'UTIL'; heading: string }[] = [
+      { scope: 'P1', heading: '🦖 Jugador 1' },
+      { scope: 'P2', heading: '🦕 Jugador 2 (Local)' },
+      { scope: 'RHYTHM', heading: '🎹 Piano Tiles (5 Carriles)' },
+      { scope: 'UTIL', heading: '⚙️ Utilidades' },
+    ];
+
+    for (const grp of groups) {
+      const box = document.createElement('div');
+      box.className = 'rex-controls-group';
+      const h = document.createElement('div');
+      h.className = 'rex-controls-group-title';
+      h.textContent = grp.heading;
+      box.appendChild(h);
+
+      for (const meta of CONTROL_ACTION_META) {
+        if (meta.group !== grp.scope) continue;
+        const row = document.createElement('div');
+        row.className = 'rex-keybind-row';
+
+        const lbl = document.createElement('span');
+        lbl.className = 'rex-keybind-label';
+        lbl.textContent = meta.label;
+
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'rex-keybind-btn';
+        btn.dataset.action = meta.action;
+        btn.onclick = () => {
+          audioSystem.playUiClick();
+          this.capturingAction = meta.action;
+          this.refreshControlsModal(
+            `Presiona la nueva tecla para "${meta.label}" (Esc cancela)...`,
+          );
+        };
+
+        this.controlsKeyBtns.set(meta.action, btn);
+        row.append(lbl, btn);
+        box.appendChild(row);
+      }
+      grid.appendChild(box);
+    }
+
+    const footer = document.createElement('div');
+    footer.className = 'rex-controls-footer';
+
+    const resetBtn = document.createElement('button');
+    resetBtn.type = 'button';
+    resetBtn.className = 'rex-btn rex-btn-secondary';
+    resetBtn.textContent = '↺ Restaurar Predeterminados';
+    resetBtn.onclick = () => {
+      audioSystem.playUiClick();
+      this.capturingAction = null;
+      this.keyBindings = resetKeyBindings();
+      this.refreshControlsModal('Controles restaurados a predeterminados.');
+      this.refreshControlsGuide();
+      this.callbacks.onKeyBindingsChanged?.(this.keyBindings);
+    };
+
+    const doneBtn = document.createElement('button');
+    doneBtn.type = 'button';
+    doneBtn.className = 'rex-btn rex-btn-1p';
+    doneBtn.style.width = 'auto';
+    doneBtn.style.padding = '9px 22px';
+    doneBtn.textContent = '✓ Listo';
+    doneBtn.onclick = () => {
+      audioSystem.playUiClick();
+      this.closeControlsModal();
+    };
+
+    footer.append(resetBtn, doneBtn);
+    card.append(title, this.controlsStatusEl, grid, footer);
+    this.controlsLayer.appendChild(card);
+    this.root.appendChild(this.controlsLayer);
+    this.refreshControlsModal();
   }
 }
