@@ -127,6 +127,8 @@ class HybridAudioSystem {
   private musicStep = 0;
   private musicNextNoteTime = 0;
   private musicTimerId: number | null = null;
+  private baseMusic: HTMLAudioElement | null = null;
+  private dangerMusic: HTMLAudioElement | null = null;
   private readonly buffers = new Map<SoundKey, AudioBuffer>();
   private preloadStarted = false;
   private vocalCooldowns = createVocalCooldownTracker();
@@ -155,6 +157,8 @@ class HybridAudioSystem {
         this.musicGain.connect(this.ctx.destination);
       }
     }
+    this.ensureFileMusic();
+    this.syncBusGains();
     if (this.ctx && this.ctx.state === 'suspended') {
       void this.ctx.resume().catch(() => {});
     }
@@ -172,12 +176,51 @@ class HybridAudioSystem {
     }, 110);
   }
 
+  private ensureFileMusic(): void {
+    if (typeof Audio === 'undefined' || this.baseMusic || this.dangerMusic) return;
+
+    this.baseMusic = new Audio('/audio/Base_Music.wav');
+    this.baseMusic.loop = true;
+    this.baseMusic.preload = 'auto';
+
+    this.dangerMusic = new Audio('/audio/Frentic_Music.wav');
+    this.dangerMusic.loop = true;
+    this.dangerMusic.preload = 'auto';
+  }
+
+  private syncMusicPlayback(): void {
+    const dangerActive =
+      this.musicMood === 'DANGER' || this.musicMood === 'EXTINCTION';
+    const activeMusic =
+      this.musicMood === 'MENU'
+        ? null
+        : dangerActive
+          ? this.dangerMusic
+          : this.baseMusic;
+    const shouldPlay = !this.musicPaused && !this.muted;
+
+    const tracks = [this.baseMusic, this.dangerMusic];
+    for (const track of tracks) {
+      if (!track) continue;
+      track.volume = this.musicVolume;
+      if (track !== activeMusic || !shouldPlay) {
+        track.pause();
+      }
+    }
+    if (activeMusic && shouldPlay && activeMusic.paused) {
+      void activeMusic.play().catch((error: unknown) => {
+        console.error('Unable to play game music:', error);
+      });
+    }
+  }
+
   private tickMusicScheduler(): void {
     const ctx = this.ctx;
     const bus = this.musicGain;
     if (
       !ctx ||
       !bus ||
+      this.musicMood !== 'MENU' ||
       ctx.state !== 'running' ||
       this.muted ||
       this.musicPaused ||
@@ -287,8 +330,11 @@ class HybridAudioSystem {
     }
     if (this.musicGain) {
       this.musicGain.gain.value =
-        this.muted || this.musicPaused ? 0 : this.musicVolume;
+        this.muted || this.musicPaused || this.musicMood !== 'MENU'
+          ? 0
+          : this.musicVolume;
     }
+    this.syncMusicPlayback();
   }
 
   isMuted(): boolean {
@@ -326,8 +372,16 @@ class HybridAudioSystem {
 
   setMusicContext(mood: MusicMood): void {
     if (this.musicMood === mood) return;
+    const wasDangerActive =
+      this.musicMood === 'DANGER' || this.musicMood === 'EXTINCTION';
+    const dangerRemainsActive = mood === 'DANGER' || mood === 'EXTINCTION';
     this.musicMood = mood;
     this.musicStep = this.musicStep % 16;
+    if (wasDangerActive && !dangerRemainsActive && this.dangerMusic) {
+      this.dangerMusic.pause();
+      this.dangerMusic.currentTime = 0;
+    }
+    this.syncBusGains();
   }
 
   setMusicPaused(paused: boolean): void {

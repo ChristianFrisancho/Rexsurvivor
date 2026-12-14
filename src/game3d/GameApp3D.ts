@@ -776,7 +776,7 @@ export class GameApp3D {
     this.userPaused = false;
     audioSystem.stopExtinctionAlarm();
     audioSystem.setMusicPaused(false);
-    audioSystem.setMusicContext('MENU');
+    audioSystem.setMusicContext('OVERWORLD');
     this.hud.resetAtmosphereOverlay();
     this.rebuildWorldSync('1P', 'MISSION');
     this.appState = 'MENU';
@@ -793,7 +793,7 @@ export class GameApp3D {
     this.hud.resetAtmosphereOverlay();
     audioSystem.stopExtinctionAlarm();
     audioSystem.setMusicPaused(false);
-    audioSystem.setMusicContext('MENU');
+    audioSystem.setMusicContext(victory ? 'OVERWORLD' : 'DANGER');
 
     this.appState = 'END';
     this.cutsceneVictory = victory;
