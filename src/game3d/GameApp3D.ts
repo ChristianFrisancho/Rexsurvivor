@@ -2222,16 +2222,24 @@ export class GameApp3D {
     // Explosive 3D crash shockwave + SFX + screen shake whenever a meteorite strikes Earth
     if (frame.crashEventId !== this.rhythmCrashEventId) {
       this.rhythmCrashEventId = frame.crashEventId;
-      const severity = frame.defeated ? 'fatal' : (frame.lastCrashSeverity ?? 'impact');
+      const severity = frame.lastCrashSeverity ?? (frame.defeated ? 'fatal' : 'impact');
       this.musicWorld?.triggerShieldImpact(frame.lastCrashLane ?? 2, severity);
       if (severity === 'fatal') {
-        audioSystem.playMeteorCrash(frame.health);
+        audioSystem.playMeteorCrash(0);
+      } else if (severity === 'break') {
+        audioSystem.playShieldBreak();
       } else {
         audioSystem.playShieldDeflect(severity === 'graze');
       }
       this.shakeIntensity = Math.max(
         this.shakeIntensity,
-        severity === 'fatal' ? 0.68 : severity === 'graze' ? 0.12 : 0.3,
+        severity === 'fatal'
+          ? 0.72
+          : severity === 'break'
+            ? 0.48
+            : severity === 'graze'
+              ? 0.12
+              : 0.28,
       );
       this.dino1.cueRhythm(false, 0);
       this.dino2.cueRhythm(false, 4);

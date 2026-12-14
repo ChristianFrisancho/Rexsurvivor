@@ -165,12 +165,20 @@ it('syncs 3D falling meteorites, fires dual laser aura beams + shatter debris, a
     expect(world['impactFireball'].visible).toBe(true);
     expect(emitBurst).toHaveBeenCalledTimes(2);
 
-    // Fatal final hit collapses the dome, bursts shards, and plunges fatal meteor to floor
+    // Shield-breaking hit collapses dome & bursts shards WITHOUT floor meteor plunge
+    emitBurst.mockClear();
+    world.triggerShieldImpact(2, 'break');
+    expect(world['shieldArcMesh'].visible).toBe(false);
+    expect(world['fatalCrashMeteor'].visible).toBe(false);
+    expect(world['crashShockRing'].visible).toBe(false);
+    expect(world['shieldShatterShards'].some((s) => s.mesh.visible && s.life > 0)).toBe(true);
+    expect(emitBurst).toHaveBeenCalledTimes(2);
+
+    // Subsequent unshielded fatal hit plunges meteor straight onto the floor
     emitBurst.mockClear();
     world.triggerMeteorCrash(1, true);
     expect(world['shieldArcMesh'].visible).toBe(false);
     expect(world['fatalCrashMeteor'].visible).toBe(true);
-    expect(world['shieldShatterShards'].some((s) => s.mesh.visible && s.life > 0)).toBe(true);
     expect(world['crashShockRing'].visible).toBe(true);
     expect(emitBurst).toHaveBeenCalledTimes(3);
 

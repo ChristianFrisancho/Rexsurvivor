@@ -28,13 +28,14 @@ const FEEDBACK = {
   PARTIAL: 'partial',
   MISS: 'miss',
   CRASH: 'crash',
+  SHIELD_BREAK: 'shieldBreak',
   CHEER: 'cheer',
   FINISH: 'finish',
   DEFEAT: 'defeat',
 } as const;
 type Feedback = (typeof FEEDBACK)[keyof typeof FEEDBACK];
 
-export type CrashSeverity = 'graze' | 'impact' | 'fatal';
+export type CrashSeverity = 'graze' | 'impact' | 'break' | 'fatal';
 
 export interface Meteor {
   id: number;
@@ -79,6 +80,7 @@ export interface RhythmFrame {
   total: number;
   health: number;
   maxHealth: number;
+  shieldBroken: boolean;
   meteorsCrashed: number;
   defeated: boolean;
   finished: boolean;
@@ -360,6 +362,7 @@ export class MeteorRhythm {
       total: this.chart.length,
       health: this.health,
       maxHealth: MAX_RHYTHM_HEALTH,
+      shieldBroken: this.health <= 0,
       meteorsCrashed: this.meteorsCrashed,
       defeated: this.defeated,
       finished: this.finished,
@@ -469,28 +472,33 @@ export class MeteorRhythm {
       return;
     }
 
-    // Releasing an incomplete hold note deducts 0.1 shield & counts as a shield graze
+    // Releasing an incomplete hold note deducts 0.1 shield; if it hits 0 it breaks the shield without defeat
     this.statuses[note.id] = 'missed';
     this.streak = 0;
     this.missStreak++;
-    this.health = roundTenth(Math.max(0, this.health - 0.1));
+    const hadShield = this.health > 0;
     this.crashEventId++;
     this.lastCrashLane = lane;
-    this.lastCrashDamage = 0.1;
 
-    if (this.health <= 0) {
-      this.defeated = true;
-      this.finished = true;
-      this.lastCrashSeverity = 'fatal';
-      this.activeHolds.clear();
-      this.signalCrowd(CROWD_CUE.GASP);
-      this.announce(FEEDBACK.DEFEAT, lane);
-      return;
+    if (hadShield) {
+      this.health = roundTenth(Math.max(0, this.health - 0.1));
+      this.lastCrashDamage = 0.1;
+      if (this.health <= 0) {
+        this.lastCrashSeverity = 'break';
+        this.signalCrowd(CROWD_CUE.GASP);
+        this.announce(FEEDBACK.SHIELD_BREAK, lane);
+        this.scheduleCompletionIfAllResolved(this.time);
+        return;
+      }
+      this.lastCrashSeverity = 'graze';
+    } else {
+      this.lastCrashDamage = 0;
+      this.lastCrashSeverity = 'graze';
     }
 
-    this.lastCrashSeverity = 'graze';
     if (this.missStreak % GASP_STEP === 0) this.signalCrowd(CROWD_CUE.GASP);
     this.announce(FEEDBACK.PARTIAL, lane);
+    this.scheduleCompletionIfAllResolved(this.time);
   }
 
   private registerWrongTap(lane: number): void {
@@ -504,11 +512,11 @@ export class MeteorRhythm {
     this.streak = 0;
     this.missStreak++;
     this.meteorsCrashed++;
-    this.health = roundTenth(Math.max(0, this.health - 1));
     this.crashEventId++;
     this.lastCrashLane = lane;
     this.lastCrashDamage = 1;
 
+    // Only if shield was ALREADY broken can the incoming meteor enter and defeat the stage
     if (this.health <= 0) {
       this.defeated = true;
       this.finished = true;
@@ -516,6 +524,15 @@ export class MeteorRhythm {
       this.activeHolds.clear();
       this.signalCrowd(CROWD_CUE.GASP);
       this.announce(FEEDBACK.DEFEAT, lane);
+      return;
+    }
+
+    this.health = roundTenth(Math.max(0, this.health - 1));
+    if (this.health <= 0) {
+      this.lastCrashSeverity = 'break';
+      this.signalCrowd(CROWD_CUE.GASP);
+      this.announce(FEEDBACK.SHIELD_BREAK, lane);
+      this.scheduleCompletionIfAllResolved(atTime);
       return;
     }
 

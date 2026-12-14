@@ -32,9 +32,10 @@ const FEEDBACK_TEXT: Record<RhythmFrame['feedback'], string> = {
   partial: '⚡ ¡Nota incompleta! -0.1 🛡️ Escudo',
   miss: 'Tiro al vacío',
   crash: '💥 ¡Impacto en el escudo! -1 ❤️',
+  shieldBreak: '💥 ¡ESCUDO DESTRUIDO! ¡El próximo meteorito entrará directo!',
   cheer: '🔥 ¡La grada ruge!',
   finish: '🏆 ¡Concierto sobrevivido!',
-  defeat: '💥 ¡Escudo destruido! Los meteoritos cayeron',
+  defeat: '☄️ ¡Un meteorito entró sin escudo y destruyó el escenario!',
 };
 
 function setText(element: HTMLElement, text: string): void {
@@ -46,11 +47,11 @@ function formatShieldValue(value: number): string {
   return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
 }
 
-function computeRhythmRank(hits: number, total: number, health: number): string {
-  if (health <= 0) return 'D';
+function computeRhythmRank(hits: number, total: number, defeated: boolean): string {
+  if (defeated) return 'D';
   const ratio = total > 0 ? hits / total : 1;
-  if (ratio >= 0.92 && health >= 7) return 'S';
-  if (ratio >= 0.8 && health >= 5) return 'A';
+  if (ratio >= 0.92) return 'S';
+  if (ratio >= 0.8) return 'A';
   if (ratio >= 0.65) return 'B';
   return 'C';
 }
@@ -228,7 +229,7 @@ export class RhythmStage {
     this.songMeta = part('songMeta');
     setText(
       this.hintEl,
-      `Teclas ${this.laneLabels.join(' · ')} (mantén barras largas; soltar antes = -0.1 🛡️). ¡9 impactos = Derrota!`,
+      `Teclas ${this.laneLabels.join(' · ')} (soltar antes = -0.1 🛡️). Al llegar a 0 se rompe el escudo y ¡el siguiente meteoro entra!`,
     );
 
     const { signal } = this.events;
@@ -510,7 +511,7 @@ export class RhythmStage {
     }
     setText(
       this.hintEl,
-      `Teclas ${this.laneLabels.join(' · ')} (mantén barras largas; soltar antes = -0.1 🛡️). ¡9 impactos = Derrota!`,
+      `Teclas ${this.laneLabels.join(' · ')} (soltar antes = -0.1 🛡️). Al llegar a 0 se rompe el escudo y ¡el siguiente meteoro entra!`,
     );
   }
 
@@ -546,7 +547,11 @@ export class RhythmStage {
     }
 
     // Update 9-HP Shield Pips with 0.1 precision fractional bar fills
-    setText(this.healthCountEl, `${formatShieldValue(frame.health)} / ${frame.maxHealth}`);
+    const shieldLabelText =
+      frame.shieldBroken && !frame.finished
+        ? `0 / ${frame.maxHealth} · ¡SIN ESCUDO!`
+        : `${formatShieldValue(frame.health)} / ${frame.maxHealth}`;
+    setText(this.healthCountEl, shieldLabelText);
     this.healthRowEl.classList.toggle('is-critical', frame.health > 0 && frame.health <= 3);
     this.healthRowEl.classList.toggle('is-empty', frame.health <= 0);
     for (let i = 0; i < this.healthPips.length; i++) {
@@ -618,9 +623,13 @@ export class RhythmStage {
 
     if (frame.crashEventId !== this.lastCrashEventId) {
       this.lastCrashEventId = frame.crashEventId;
+      const severity = frame.lastCrashSeverity ?? 'impact';
+      if (severity === 'break' && !frame.finished) {
+        this.showPhaseBanner('⚠️ ¡ESCUDO DESTRUIDO! ¡El próximo meteorito entrará!');
+      }
       this.triggerCrashEffect(
         frame.lastCrashLane ?? 2,
-        frame.lastCrashSeverity ?? 'impact',
+        severity,
         frame.lastCrashDamage,
       );
     }
@@ -647,14 +656,14 @@ export class RhythmStage {
       this.result.hidden = !frame.finished;
       this.result.classList.toggle('is-defeat', frame.defeated);
       if (frame.finished) {
-        const rank = computeRhythmRank(frame.hits, frame.total, frame.health);
+        const rank = computeRhythmRank(frame.hits, frame.total, frame.defeated);
         setText(
           this.resultBadge,
-          frame.defeated ? 'ESCUDO DESTRUIDO · DERROTA' : `CONCIERTO COMPLETADO · RANGO ${rank}`,
+          frame.defeated ? 'IMPACTO SIN ESCUDO · DERROTA' : `CONCIERTO COMPLETADO · RANGO ${rank}`,
         );
         setText(
           this.resultHeading,
-          frame.defeated ? '💥 ¡Escudo destruido!' : '🏆 ¡Escenario defendido!',
+          frame.defeated ? '☄️ ¡Meteorito impactó el escenario!' : '🏆 ¡Escenario defendido!',
         );
         setText(this.resultScore, String(frame.score));
         setText(this.resultHits, `${frame.hits} de ${frame.total} meteoros destruidos`);
@@ -786,11 +795,20 @@ export class RhythmStage {
 
     const document = this.root.ownerDocument;
     const wave = document.createElement('div');
-    wave.className =
-      severity === 'graze' ? 'rex-rhythm-crash-wave is-graze' : 'rex-rhythm-crash-wave';
     wave.style.left = `${((lane + 0.5) / Math.max(1, this.laneLabels.length)) * 100}%`;
-    wave.textContent =
-      severity === 'graze' ? `-${formatShieldValue(damage)} 🛡️` : `-${formatShieldValue(damage)} ❤️`;
+    if (severity === 'break') {
+      wave.className = 'rex-rhythm-crash-wave is-break';
+      wave.textContent = '💥 ¡ESCUDO ROTO!';
+    } else if (severity === 'fatal') {
+      wave.className = 'rex-rhythm-crash-wave';
+      wave.textContent = '☄️ ¡IMPACTO!';
+    } else if (severity === 'graze') {
+      wave.className = 'rex-rhythm-crash-wave is-graze';
+      wave.textContent = damage > 0 ? `-${formatShieldValue(damage)} 🛡️` : '⚠️ ¡SIN ESCUDO!';
+    } else {
+      wave.className = 'rex-rhythm-crash-wave';
+      wave.textContent = `-${formatShieldValue(damage)} ❤️`;
+    }
     wave.addEventListener('animationend', () => wave.remove());
     this.effects.append(wave);
   }

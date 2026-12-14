@@ -885,6 +885,51 @@ class HybridAudioSystem {
     }
   }
 
+  playShieldBreak(): void {
+    if (this.muted || this.sfxVolume <= 0.005) return;
+    this.unlock();
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const bus = this.sfxGain ?? ctx.destination;
+
+    // Dual detuned descending crystalline power-down sweep
+    const pairs: [number, number, number][] = [
+      [880, 140, 0.19],
+      [1320, 210, 0.14],
+    ];
+    for (const [f0, f1, peak] of pairs) {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(f0, now);
+      osc.frequency.exponentialRampToValueAtTime(f1, now + 0.44);
+      g.gain.setValueAtTime(0.001, now);
+      g.gain.linearRampToValueAtTime(peak, now + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.46);
+      osc.connect(g);
+      g.connect(bus);
+      osc.start(now);
+      osc.stop(now + 0.48);
+    }
+
+    // Crisp crystalline shatter noise crackle
+    const noise = ctx.createBufferSource();
+    noise.buffer = this.getOrCreateNoiseBuffer(ctx);
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.setValueAtTime(1650, now);
+    const ng = ctx.createGain();
+    ng.gain.setValueAtTime(0.001, now);
+    ng.gain.linearRampToValueAtTime(0.24, now + 0.01);
+    ng.gain.exponentialRampToValueAtTime(0.001, now + 0.34);
+    noise.connect(hp);
+    hp.connect(ng);
+    ng.connect(bus);
+    noise.start(now);
+    noise.stop(now + 0.36);
+  }
+
   playMeteorCrash(hpRemaining: number): void {
     if (this.muted || this.sfxVolume <= 0.005) return;
     this.unlock();

@@ -101,7 +101,7 @@ const LANE_CANNON_COLORS = [0x38bdf8, 0xa855f7, 0xf43f5e, 0xfacc15, 0x22c55e] as
 const SHIELD_RADIUS = 3.85;
 const SHIELD_CENTER_OFFSET = { x: -0.25, y: 0.06, z: 0.65 } as const;
 
-export type ShieldImpactSeverity = 'graze' | 'impact' | 'fatal';
+export type ShieldImpactSeverity = 'graze' | 'impact' | 'break' | 'fatal';
 
 interface ShieldShatterShard {
   mesh: THREE.Mesh<THREE.OctahedronGeometry, THREE.MeshBasicMaterial>;
@@ -1147,9 +1147,13 @@ export class MusicWorld3D {
       const jx = jitter ? Math.sin(timeSec * 52 + tile.id) * jitter : 0;
       const jy = jitter ? Math.cos(timeSec * 47 + tile.id * 2) * jitter * 0.7 : 0;
 
+      const targetY = this.shieldCollapsed ? 2.95 : 4.15;
+      const targetZ = this.shieldCollapsed
+        ? RHYTHM_STAGE_CENTER.z - 0.25
+        : RHYTHM_STAGE_CENTER.z - 1.35;
       const x = this.laneWorldX(safeLane) + (1 - p) * -0.45 + jx;
-      const y = THREE.MathUtils.lerp(6.8, 4.15, p) + jy;
-      const z = THREE.MathUtils.lerp(RHYTHM_STAGE_CENTER.z - 4.3, RHYTHM_STAGE_CENTER.z - 1.35, p);
+      const y = THREE.MathUtils.lerp(6.8, targetY, p) + jy;
+      const z = THREE.MathUtils.lerp(RHYTHM_STAGE_CENTER.z - 4.3, targetZ, p);
 
       slot.group.visible = true;
       slot.group.position.set(x, y, z);
@@ -1439,7 +1443,51 @@ export class MusicWorld3D {
       return;
     }
 
-    // Fatal shield shatter + plunging meteor crash onto the stage floor
+    if (severity === 'break') {
+      // Shield absorbs the final blow and shatters; meteor breaks on the dying barrier and does NOT enter
+      this.shieldCollapsed = true;
+      this.shieldArcMesh.visible = false;
+      this.shieldGridLines.visible = false;
+      this.shieldRimRing.visible = false;
+      this.shieldImpactRipple.visible = false;
+      this.shieldRippleLife = 0;
+      this.fatalCrashActive = false;
+      this.fatalCrashMeteor.visible = false;
+      this.crashShockRing.visible = false;
+
+      this.impactFireball.position.copy(point);
+      this.impactFireball.scale.setScalar(1.1);
+      this.impactFireball.material.color.setHex(0x38bdf8);
+      this.impactFireball.material.opacity = 0.96;
+      this.impactFireball.visible = true;
+      this.fireballLife = 0.32;
+
+      for (let i = 0; i < this.shieldShatterShards.length; i++) {
+        const shard = this.shieldShatterShards[i];
+        const phi = 0.2 + ((i % 4) / 4) * 1.1;
+        const theta = (i / this.shieldShatterShards.length) * Math.PI * 2;
+        const nx = Math.cos(phi) * Math.cos(theta);
+        const ny = Math.sin(phi);
+        const nz = Math.cos(phi) * Math.sin(theta);
+        shard.life = 0.72 + (i % 3) * 0.14;
+        shard.maxLife = shard.life;
+        shard.mesh.visible = true;
+        shard.mesh.position.set(nx * SHIELD_RADIUS, ny * SHIELD_RADIUS, nz * SHIELD_RADIUS);
+        shard.mesh.scale.set(1.3, 0.18, 0.95);
+        shard.velocity.set(nx * 6.8, ny * 5.2 + 2.0, nz * 6.8);
+        shard.spin.set(4 + i * 0.6, 5 + i * 0.4, 3 + i * 0.7);
+      }
+
+      this.cannonFlashLight.color.setHex(0x38bdf8);
+      this.cannonFlashLight.intensity = 7.0;
+
+      this.spawnOutwardDebris(point, normal, 0xf97316, 18, 7.8);
+      this.particles.emitBurst(point.x, point.y, point.z, 0xf97316, 26, 7.0, 4.8, 0.95, 1.35);
+      this.particles.emitBurst(point.x, point.y, point.z, 0x38bdf8, 22, 6.8, 4.4, 0.9, 1.3);
+      return;
+    }
+
+    // Fatal meteor entry while unshielded: plunges from sky straight onto the exposed stage floor
     this.shieldCollapsed = true;
     this.shieldArcMesh.visible = false;
     this.shieldGridLines.visible = false;
@@ -1447,26 +1495,11 @@ export class MusicWorld3D {
     this.shieldImpactRipple.visible = false;
     this.shieldRippleLife = 0;
 
-    for (let i = 0; i < this.shieldShatterShards.length; i++) {
-      const shard = this.shieldShatterShards[i];
-      const phi = 0.2 + ((i % 4) / 4) * 1.1;
-      const theta = (i / this.shieldShatterShards.length) * Math.PI * 2;
-      const nx = Math.cos(phi) * Math.cos(theta);
-      const ny = Math.sin(phi);
-      const nz = Math.cos(phi) * Math.sin(theta);
-      shard.life = 0.72 + (i % 3) * 0.14;
-      shard.maxLife = shard.life;
-      shard.mesh.visible = true;
-      shard.mesh.position.set(nx * SHIELD_RADIUS, ny * SHIELD_RADIUS, nz * SHIELD_RADIUS);
-      shard.mesh.scale.set(1.3, 0.18, 0.95);
-      shard.velocity.set(nx * 6.8, ny * 5.2 + 2.0, nz * 6.8);
-      shard.spin.set(4 + i * 0.6, 5 + i * 0.4, 3 + i * 0.7);
-    }
-
-    this.fatalCrashStart.copy(point);
+    this.laneSkyTarget(safeLane, this.fatalCrashStart);
+    this.fatalCrashStart.y = 5.4;
     this.fatalCrashEnd.set(impactX, 0.4, impactZ);
     this.fatalCrashElapsed = 0;
-    this.fatalCrashDuration = 0.26;
+    this.fatalCrashDuration = 0.34;
     this.fatalCrashActive = true;
     this.fatalCrashMeteor.position.copy(this.fatalCrashStart);
     this.fatalCrashMeteor.visible = true;

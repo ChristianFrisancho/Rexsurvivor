@@ -115,8 +115,66 @@ describe('MeteorRhythm (5-lane Piano Tiles + Hold + 9-HP)', () => {
     });
   });
 
-  it('loses 1 HP per meteorite crash and defeats at 9 meteorite impacts while wrong taps spare HP', () => {
-    const ninePlusOneSong: GuidedSong = {
+  it('shatters shield on 9th miss without entering, and defeats only when a subsequent meteor hits without shield', () => {
+    const tenPlusSong: GuidedSong = {
+      ...song,
+      bpm: 120,
+      notes: Array.from({ length: 11 }, (_, idx) => ({
+        midi: 60 + (idx % 5) * 3,
+        beats: 1,
+      })),
+    };
+    const run = new MeteorRhythm(tenPlusSong);
+    run.advance(0.5);
+
+    // Tapping empty lane resets streak without losing HP
+    run.strike(4);
+    expect(run.frame().feedback).toBe('miss');
+    expect(run.frame().health).toBe(9);
+    expect(run.frame().shieldBroken).toBe(false);
+
+    // Missing first 8 falling notes leaves 1 HP alive (shield still standing)
+    for (let i = 0; i < 8; i++) {
+      run.advance(0.5 + i * 0.5 + 0.35);
+    }
+    expect(run.frame()).toMatchObject({
+      health: 1,
+      shieldBroken: false,
+      meteorsCrashed: 8,
+      defeated: false,
+      finished: false,
+      feedback: 'crash',
+      lastCrashSeverity: 'impact',
+    });
+
+    // Missing the 9th meteorite destroys the shield (0 HP), but does NOT enter or cause defeat yet
+    run.advance(0.5 + 8 * 0.5 + 0.35);
+    expect(run.frame()).toMatchObject({
+      health: 0,
+      shieldBroken: true,
+      meteorsCrashed: 9,
+      defeated: false,
+      finished: false,
+      feedback: 'shieldBreak',
+      lastCrashSeverity: 'break',
+    });
+
+    // Missing the 10th meteorite (now unshielded) plunges into stage and triggers defeat
+    run.advance(0.5 + 9 * 0.5 + 0.35);
+    expect(run.frame()).toMatchObject({
+      health: 0,
+      shieldBroken: true,
+      meteorsCrashed: 10,
+      defeated: true,
+      finished: true,
+      feedback: 'defeat',
+      lastCrashSeverity: 'fatal',
+    });
+    expect(run.strike(4)).toBeNull();
+  });
+
+  it('allows surviving and winning with a broken shield (0 HP) if all remaining meteors are intercepted', () => {
+    const surviveUnshieldedSong: GuidedSong = {
       ...song,
       bpm: 120,
       notes: Array.from({ length: 10 }, (_, idx) => ({
@@ -124,36 +182,73 @@ describe('MeteorRhythm (5-lane Piano Tiles + Hold + 9-HP)', () => {
         beats: 1,
       })),
     };
-    const run = new MeteorRhythm(ninePlusOneSong);
-    run.advance(0.5);
-
-    // Tapping empty lane resets streak without losing HP
-    run.strike(4);
-    expect(run.frame().feedback).toBe('miss');
-    expect(run.frame().health).toBe(9);
-
-    // Missing first 8 falling notes leaves 1 HP alive (HIT_WINDOW is 0.30, lane nearest is 0.5*5/2 = 1.25s)
-    for (let i = 0; i < 8; i++) {
+    const run = new MeteorRhythm(surviveUnshieldedSong);
+    // Miss first 9 meteors -> shield breaks at 9th miss without ending match
+    for (let i = 0; i < 9; i++) {
       run.advance(0.5 + i * 0.5 + 0.35);
     }
     expect(run.frame()).toMatchObject({
-      health: 1,
-      meteorsCrashed: 8,
+      health: 0,
+      shieldBroken: true,
       defeated: false,
       finished: false,
-      feedback: 'crash',
+      feedback: 'shieldBreak',
     });
 
-    // Missing the 9th meteorite triggers defeat
-    run.advance(0.5 + 8 * 0.5 + 0.35);
+    // Intercept the 10th meteor at t = 0.5 + 9 * 0.5 = 5.0 (lane 4) -> Victory!
+    run.advance(5.0);
+    expect(run.strike(4)).not.toBeNull();
+    run.advance(5.8);
     expect(run.frame()).toMatchObject({
       health: 0,
-      meteorsCrashed: 9,
-      defeated: true,
+      shieldBroken: true,
+      defeated: false,
       finished: true,
-      feedback: 'defeat',
+      feedback: 'finish',
     });
-    expect(run.strike(4)).toBeNull();
+  });
+
+  it('breaks shield without ending match when a -0.1 partial release drops health from 0.1 to 0', () => {
+    const grazeBreakSong: GuidedSong = {
+      ...song,
+      bpm: 120,
+      notes: [
+        ...Array.from({ length: 8 }, (_, idx) => ({
+          midi: 60 + (idx % 5) * 3,
+          beats: 1,
+        })),
+        ...Array.from({ length: 10 }, () => ({
+          midi: 60,
+          beats: 2,
+          holdBeats: 1.5,
+        })),
+      ],
+    };
+    const run = new MeteorRhythm(grazeBreakSong);
+    // Miss first 8 normal meteors -> health = 1.0
+    for (let i = 0; i < 8; i++) {
+      run.advance(0.5 + i * 0.5 + 0.35);
+    }
+    expect(run.frame().health).toBe(1);
+
+    // Early-release all 10 hold notes (-0.1 each): 1.0 -> ... -> 0.0 breaks shield on the 10th
+    const chart = buildMeteorChart(grazeBreakSong);
+    for (let j = 8; j < 18; j++) {
+      const note = chart[j];
+      run.advance(note.time);
+      expect(run.strike(note.lane)).not.toBeNull();
+      run.advance(note.time + 0.15);
+      run.release(note.lane);
+    }
+    expect(run.frame()).toMatchObject({
+      health: 0,
+      shieldBroken: true,
+      defeated: false,
+      finished: false,
+      feedback: 'shieldBreak',
+      lastCrashSeverity: 'break',
+      lastCrashDamage: 0.1,
+    });
   });
 
   it('modulates musicGainScale downward on miss streak and restores on next hit', () => {

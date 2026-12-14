@@ -278,6 +278,7 @@
 .rex-rhythm-health.is-empty {
   border-color: #dc2626;
   background: rgba(69, 10, 10, 0.85);
+  animation: rex-rhythm-health-pulse 0.48s ease-in-out infinite alternate;
 }
 
 .rex-rhythm-health-label {
@@ -899,6 +900,13 @@
   box-shadow: 0 0 16px rgba(245, 158, 11, 0.9);
 }
 
+.rex-rhythm-crash-wave.is-break {
+  background: linear-gradient(135deg, rgba(14, 116, 144, 0.96), rgba(190, 18, 60, 0.96));
+  border-color: #7dd3fc;
+  color: #ffffff;
+  box-shadow: 0 0 22px rgba(56, 189, 248, 0.95);
+}
+
 .rex-rhythm-footer {
   justify-content: center;
 }
@@ -915,6 +923,10 @@
 
 .rex-rhythm[data-feedback="partial"] .rex-rhythm-feedback {
   color: #fde047;
+}
+
+.rex-rhythm[data-feedback="shieldBreak"] .rex-rhythm-feedback {
+  color: #fb7185;
 }
 
 .rex-rhythm[data-feedback="crash"] .rex-rhythm-feedback,

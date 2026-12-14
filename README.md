@@ -3,7 +3,7 @@
 [![Live Demo](https://img.shields.io/badge/Live%20Demo-AWS%20Amplify-DD344C?style=for-the-badge&logo=awsamplify&logoColor=white)](https://rexsurvivor.amplify.app/)
 [![Amazon Bedrock](https://img.shields.io/badge/GenAI-Amazon%20Bedrock%20Nova%20Micro-01A88D?style=for-the-badge&logo=amazonaws&logoColor=white)](#3-aws-serverless--generative-ai-architecture)
 [![3D Engine](https://img.shields.io/badge/Engine-Three.js%20r187%20%2B%20Rapier3D%20WASM-0F172A?style=for-the-badge&logo=threedotjs&logoColor=white)](#2-innovation--engineering-efficiency-metrics)
-[![Tests](https://img.shields.io/badge/Vitest-31%20Suites%20%7C%20124%20Passing-16A34A?style=for-the-badge&logo=vitest&logoColor=white)](#4-quickstart--verification)
+[![Tests](https://img.shields.io/badge/Vitest-31%20Suites%20%7C%20126%20Passing-16A34A?style=for-the-badge&logo=vitest&logoColor=white)](#4-quickstart--verification)
 
 **RexSurvivor 3D** is an open-source **3D cooperative crisis-management, team-building, and logic-puzzle web platform** disguised as a fast-paced prehistoric survival game. Powered by **Three.js r187**, **Rapier3D WASM**, procedural **Python (`NumPy + Pillow`)** PBR/audio synthesis, and a **5-service AWS Serverless + Amazon Bedrock** backend, it runs instantly at 60 FPS in any desktop browser with zero downloads and near-zero cloud operating cost.
 
@@ -51,8 +51,8 @@ All metrics below are verified from [`npm test`](./package.json) and production 
 | **Procedural PBR Pipeline** | Python `NumPy` + `Pillow` ([`scripts/generate_assets.py`](./scripts/generate_assets.py)) | **44** seamless 512px PBR textures (`albedo`, `normal`, `roughness`) in `public/textures/` |
 | **Audio Synthesis Engine** | Procedural Web Audio + embedded WAV ([`AudioSystem.ts`](./src/systems/AudioSystem.ts)) | **20** procedural WAV SFX + adaptive **30s** frantic (`Frentic_Music.wav`) & **Pterodactyl battle** stems |
 | **Real-Time 3D & Physics** | Three.js r187 WebGL + UnrealBloom + **Rapier3D WASM** | Rigid-body physics, character controllers, capsule colliders & organic dino gaits at **60 FPS** |
-| **Runtime Optimization** | Pooled HTML HUD nodes ([`HudOverlay.ts`](./src/ui/HudOverlay.ts)), zero-GC loops | Only `1.95 kB` HTML + `468.32 kB` gzip app JS + `147.65 kB` gzip Three.js (`1,644.49 kB` gzip Rapier WASM) |
-| **Strict Schema & Quality** | TypeScript strict mode (`tsc --noEmit`), **Zod v4**, Vitest | **0** type errors · **31** test suites · **124** automated passing unit & physics tests |
+| **Runtime Optimization** | Pooled HTML HUD nodes ([`HudOverlay.ts`](./src/ui/HudOverlay.ts)), zero-GC loops | Only `1.95 kB` HTML + `468.90 kB` gzip app JS + `147.65 kB` gzip Three.js (`1,644.49 kB` gzip Rapier WASM) |
+| **Strict Schema & Quality** | TypeScript strict mode (`tsc --noEmit`), **Zod v4**, Vitest | **0** type errors · **31** test suites · **126** automated passing unit & physics tests |
 
 ### Game Modes & Controls
 - **Difficulty Presets:** `Normal` (`4:00`), `Volcánico` (`3:15` faster hazards), and `Extinción` (`2:30` intense survival, triggering frantic 30s countdown & distinct Pterodactyl attack battle audio).
@@ -122,7 +122,7 @@ npm run dev               # Starts Vite dev server at http://localhost:5173
 
 ```bash
 npm run typecheck   # Strict TypeScript check (tsc --noEmit)
-npm test            # Vitest suite (31 suites, 124 unit, AWS/Lambda, & Rapier3D physics tests)
+npm test            # Vitest suite (31 suites, 126 unit, AWS/Lambda, & Rapier3D physics tests)
 npm run build       # Production Vite bundle in dist/
 ```
 
@@ -150,6 +150,6 @@ See [the AWS Deployment Guide](./docs/reference/aws-deployment-guide.md) and [`i
 - [`src/domain/`](./src/domain/) — Framework-agnostic recipes, Dinobot brain, puzzle & realm logic, concert rhythm & guided songs (`meteorRhythm`, `musicSongs`), gameplay modifiers, world coordinates, and Zod schemas.
 - [`src/ui/`](./src/ui/) — Pooled HTML HUD overlays, Amazon Bedrock menu & post-match Team Coach cards, Radar Mini-Map, SVG hat cooldown ring, and Meteor Rhythm stage (`RhythmStage`).
 - [`src/services/`](./src/services/) & [`src/systems/`](./src/systems/) — Typed AWS HTTP client (`awsService.ts`), custom keybindings persistence (`controlsConfig.ts`), Open World save persistence (`openWorldSave.ts`), and adaptive WAV/Web Audio engine (`AudioSystem.ts`).
-- [`tests/`](./tests/) — Automated Vitest suite (`31` files, `124` tests mirroring `src/` and `infra/`).
+- [`tests/`](./tests/) — Automated Vitest suite (`31` files, `126` tests mirroring `src/` and `infra/`).
 - [`infra/aws/`](./infra/aws/README.md) — AWS SAM `template.yaml` and Node.js 22 Lambda (`lambdas/scores/index.mjs`).
 - [`docs/README.md`](./docs/README.md) — Architecture Decision Records ([ADR 001](./docs/decisions/2026-12-12-architecture-and-aws-readiness.md), [ADR 002](./docs/decisions/2026-12-12-3d-engine-physics-and-asset-pipeline.md), [ADR 003](./docs/decisions/2026-12-14-amazon-bedrock-converse-and-architecture.md)), vector diagram, and AWS deployment reference.
