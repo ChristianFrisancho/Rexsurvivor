@@ -1,8 +1,11 @@
-import type { RhythmFrame } from '../domain/meteorRhythm';
+import type { MeteorImpact, RhythmFrame } from '../domain/meteorRhythm';
+import type { GuidedSong } from '../domain/musicSongs';
 import './rhythmStage.css';
 
 const LANE_KEYS = ['D', 'F', 'J', 'K'] as const;
 const STRIKE_PERCENT = 84;
+const INSTRUMENT_LABEL = { PIANO: 'Piano', GUITAR: 'Guitarra', MARIMBA: 'Marimba', SYNTH: 'Sintetizador' } as const;
+const DEBRIS = [[-30, -32], [7, -36], [34, -15], [27, 22], [-19, 29], [-37, 1]] as const;
 const FEEDBACK_TEXT: Record<RhythmFrame['feedback'], string> = {
   ready: 'Atrapa el ritmo',
   hit: '¡Impacto!',
@@ -19,6 +22,8 @@ export class RhythmStage {
   private readonly root: HTMLElement;
   private readonly previousFocus: HTMLElement | null;
   private readonly title: HTMLElement;
+  private readonly songSelect: HTMLSelectElement;
+  private readonly songMeta: HTMLElement;
   private readonly score: HTMLElement;
   private readonly streak: HTMLElement;
   private readonly hits: HTMLElement;
@@ -45,6 +50,8 @@ export class RhythmStage {
     onLane: (lane: number) => void,
     onRestart: () => void,
     onExit: () => void,
+    songs: readonly GuidedSong[],
+    onSelectSong: (song: GuidedSong) => void,
   ) {
     const document = host.ownerDocument;
     this.previousFocus = document.activeElement instanceof HTMLElement
@@ -70,6 +77,10 @@ export class RhythmStage {
             <button type="button" data-action="exit">Salir</button>
           </div>
         </header>
+        <div class="rex-rhythm-setlist">
+          <label>Repertorio <select data-stage="song"></select></label>
+          <span data-stage="songMeta"></span>
+        </div>
         <div class="rex-rhythm-stats">
           <div><span>Puntos</span><strong data-stage="score">0</strong></div>
           <div><span>Racha</span><strong data-stage="streak">0</strong></div>
@@ -102,6 +113,22 @@ export class RhythmStage {
       </div>`;
     const part = (name: string) => this.root.querySelector<HTMLElement>(`[data-stage="${name}"]`)!;
     this.title = part('title');
+    this.songSelect = this.root.querySelector<HTMLSelectElement>('[data-stage="song"]')!;
+    this.songMeta = part('songMeta');
+    const setlist = new Map(songs.map((song) => [song.id, song]));
+    for (const song of songs) {
+      const option = document.createElement('option');
+      option.value = song.id;
+      option.textContent = song.title;
+      this.songSelect.append(option);
+    }
+    this.songSelect.addEventListener('change', () => {
+      const song = setlist.get(this.songSelect.value);
+      if (song) {
+        onSelectSong(song);
+        this.root.focus({ preventScroll: true });
+      }
+    }, { signal: this.events.signal });
     this.score = part('score');
     this.streak = part('streak');
     this.hits = part('hits');
@@ -124,6 +151,9 @@ export class RhythmStage {
       column.className = 'rex-rhythm-lane';
       column.dataset.lane = String(lane);
       column.dataset.key = key;
+      const emitter = document.createElement('span');
+      emitter.className = 'rex-rhythm-emitter';
+      column.append(emitter);
       column.addEventListener('pointerdown', (event) => {
         if (event.button === 0 && !this.laneButtons[lane].disabled) onLane(lane);
       }, { signal });
@@ -160,6 +190,12 @@ export class RhythmStage {
     this.root.focus({ preventScroll: true });
   }
 
+  setSong(song: GuidedSong): void {
+    this.songSelect.value = song.id;
+    setText(this.songMeta, `${INSTRUMENT_LABEL[song.instrument]} · ${song.bpm} BPM · ${song.notes.length} notas`);
+    this.resetEffects();
+  }
+
   update(frame: RhythmFrame): void {
     if (this.events.signal.aborted) return;
 
@@ -190,10 +226,9 @@ export class RhythmStage {
     }
 
     if (this.lastFeedbackId !== frame.feedbackId || this.lastFeedback !== frame.feedback) {
-      if (frame.feedback === 'hit' || frame.feedback === 'cheer') {
-        this.burst(frame.feedbackLane);
-      }
+      if (frame.impact) this.fireLaser(frame.impact);
       this.react(frame.feedback);
+      if (frame.impact?.perfect && frame.feedback === 'hit') setText(this.feedback, '¡Impacto perfecto!');
       this.lastFeedbackId = frame.feedbackId;
       this.lastFeedback = frame.feedback;
     }
@@ -236,15 +271,37 @@ export class RhythmStage {
     }
   }
 
-  private burst(lane: number | null): void {
-    const burst = this.root.ownerDocument.createElement('span');
+  private resetEffects(): void {
+    this.effects.replaceChildren();
+    this.lastFeedbackId = null;
+    this.lastCrowdCueId = 0;
+  }
+
+  private fireLaser(impact: MeteorImpact): void {
+    const document = this.root.ownerDocument;
+    const shot = document.createElement('div');
+    shot.className = 'rex-rhythm-shot';
+    shot.dataset.lane = String(impact.lane);
+    shot.dataset.perfect = String(impact.perfect);
+    shot.style.setProperty('--impact-y', `${impact.progress * STRIKE_PERCENT}%`);
+    shot.style.left = `${(impact.lane + 0.5) * 25}%`;
+    const beam = document.createElement('span');
+    beam.className = 'rex-rhythm-beam';
+    const muzzle = document.createElement('span');
+    muzzle.className = 'rex-rhythm-muzzle';
+    const burst = document.createElement('span');
     burst.className = 'rex-rhythm-burst';
-    if (lane !== null && this.lanes[lane]) {
-      burst.dataset.lane = String(lane);
-      burst.style.left = `${(lane + 0.5) * 25}%`;
+    for (const [dx, dy] of DEBRIS) {
+      const fragment = document.createElement('i');
+      fragment.style.setProperty('--dx', `${dx}px`);
+      fragment.style.setProperty('--dy', `${dy}px`);
+      burst.append(fragment);
     }
-    burst.addEventListener('animationend', () => burst.remove(), { once: true });
-    this.effects.append(burst);
+    shot.append(beam, muzzle, burst);
+    shot.addEventListener('animationend', (event) => {
+      if (event.target === shot) shot.remove();
+    });
+    this.effects.append(shot);
   }
 
   private react(feedback: RhythmFrame['feedback']): void {

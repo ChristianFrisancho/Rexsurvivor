@@ -70,11 +70,37 @@ describe('MeteorRhythm', () => {
 
   it('expires all skipped meteors after a slow frame and grades a near hit below a perfect hit', () => {
     const run = new MeteorRhythm(song);
-    run.advance(0.63);
+    run.advance(0.61);
     expect(run.strike(0)).toBe(60);
     expect(run.frame().score).toBe(70);
     run.advance(2);
     expect(run.frame()).toMatchObject({ feedback: 'miss', streak: 0, hits: 1 });
     expect(run.frame().tiles.map(({ id }) => id)).toEqual([4, 5]);
+  });
+
+  it('reports exactly where the laser hits, and emits no impact when the player misses', () => {
+    const run = new MeteorRhythm(song);
+    run.advance(0.39);
+    const early = run.frame().tiles[0].progress;
+    expect(run.strike(2)).toBeNull();
+    expect(run.frame().impact).toBeNull();
+    expect(run.strike(0)).toBe(60);
+    expect(run.frame().impact).toEqual({ lane: 0, progress: early, perfect: false });
+    expect(early).toBeLessThan(1);
+
+    run.advance(0.80);
+    const late = run.frame().tiles[0].progress;
+    expect(run.strike(1)).toBe(64);
+    expect(run.frame().impact).toEqual({ lane: 1, progress: late, perfect: true });
+    expect(late).toBeGreaterThan(1);
+  });
+
+  it('allows the next fast note to be hit on time even if the previous note was skipped', () => {
+    const fast: GuidedSong = { ...song, bpm: 150, notes: [{ midi: 60, beats: 0.25 }, { midi: 72, beats: 1 }] };
+    const run = new MeteorRhythm(fast);
+    run.advance(0.5);
+    expect(run.frame().feedback).toBe('miss');
+    expect(run.strike(2)).toBe(72);
+    expect(run.frame()).toMatchObject({ hits: 1, streak: 1, impact: { lane: 2, perfect: true } });
   });
 });
