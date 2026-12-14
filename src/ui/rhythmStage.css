@@ -32,6 +32,127 @@
   box-shadow: 0 16px 62px #090512cc, inset 0 1px #f7d5ff38;
 }
 
+.rex-rhythm-shell.is-picking {
+  grid-template-rows: auto minmax(0, 1fr);
+}
+
+.rex-rhythm-picker {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: 10px;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.rex-picker-intro {
+  color: var(--rhythm-muted);
+  font-size: 0.82rem;
+  line-height: 1.25;
+}
+
+.rex-picker-list {
+  display: grid;
+  gap: 7px;
+  overflow-y: auto;
+  padding-right: 4px;
+  align-content: start;
+}
+
+.rex-picker-card {
+  display: grid;
+  gap: 3px;
+  width: 100%;
+  padding: 10px 12px;
+  border: 1.5px solid var(--rhythm-border);
+  border-radius: 11px;
+  background: rgba(24, 18, 45, 0.88);
+  color: #f8fafc;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+  transition: transform 90ms ease, border-color 120ms ease, background 120ms ease, box-shadow 120ms ease;
+}
+
+.rex-picker-card:hover {
+  border-color: #d8b4fe;
+  background: rgba(54, 34, 92, 0.9);
+}
+
+.rex-picker-card.is-featured {
+  border-color: rgba(250, 204, 21, 0.72);
+  background: linear-gradient(135deg, rgba(124, 45, 18, 0.72), rgba(76, 29, 149, 0.82));
+}
+
+.rex-picker-card.is-selected {
+  border-color: #38bdf8;
+  background: linear-gradient(135deg, rgba(14, 116, 144, 0.55), rgba(59, 7, 100, 0.88));
+  box-shadow: 0 0 18px rgba(56, 189, 248, 0.45), inset 0 1px rgba(255, 255, 255, 0.25);
+}
+
+.rex-picker-card.is-featured.is-selected {
+  border-color: #fde047;
+  background: linear-gradient(135deg, rgba(194, 65, 12, 0.84), rgba(107, 33, 168, 0.92));
+  box-shadow: 0 0 22px rgba(250, 204, 21, 0.52), inset 0 1px rgba(255, 255, 255, 0.35);
+}
+
+.rex-picker-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.rex-picker-card-top strong {
+  font-size: 0.92rem;
+  font-weight: 850;
+}
+
+.rex-picker-badge {
+  flex-shrink: 0;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.78);
+  border: 1px solid rgba(56, 189, 248, 0.55);
+  color: #7dd3fc;
+  font-size: 0.72rem;
+  font-weight: 800;
+}
+
+.rex-picker-card.is-featured .rex-picker-badge {
+  border-color: rgba(250, 204, 21, 0.78);
+  color: #fef08a;
+}
+
+.rex-picker-card-sub {
+  color: #cbd5e1;
+  font-size: 0.74rem;
+}
+
+.rex-picker-cta {
+  padding-top: 2px;
+}
+
+.rex-picker-start {
+  width: 100%;
+  min-height: 46px;
+  border: 1.5px solid #fde047;
+  border-radius: 12px;
+  background: linear-gradient(90deg, #0284c7, #7c3aed, #ea580c);
+  color: #ffffff;
+  font: inherit;
+  font-size: 1rem;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  box-shadow: 0 6px 24px rgba(56, 189, 248, 0.42);
+  transition: transform 90ms ease, filter 120ms ease;
+}
+
+.rex-picker-start:hover {
+  filter: brightness(1.1);
+  transform: translateY(-1px);
+}
+
 .rex-rhythm-live {
   position: absolute;
   inset: clamp(14px, 3vw, 44px) auto auto clamp(14px, 3vw, 44px);
@@ -218,10 +339,10 @@
 }
 
 .rex-rhythm-actions button {
-  min-height: 38px;
+  min-height: 36px;
   min-width: 44px;
-  padding-inline: clamp(8px, 1.5vmin, 13px);
-  font-size: 0.78rem;
+  padding-inline: clamp(8px, 1.3vmin, 12px);
+  font-size: 0.76rem;
 }
 
 .rex-rhythm-actions button:hover {
@@ -280,6 +401,26 @@
 .rex-rhythm-board.is-crashing .rex-rhythm-rail {
   border-color: #ef4444;
   box-shadow: inset 0 0 36px rgba(239, 68, 68, 0.55);
+}
+
+.rex-rhythm-phase-banner {
+  position: absolute;
+  z-index: 4;
+  inset: 14px 18px auto;
+  padding: 7px 14px;
+  border-radius: 999px;
+  border: 1.5px solid #fde047;
+  background: linear-gradient(90deg, rgba(180, 83, 9, 0.92), rgba(107, 33, 168, 0.92));
+  color: #fef08a;
+  font-size: 0.85rem;
+  font-weight: 900;
+  text-align: center;
+  box-shadow: 0 0 24px rgba(249, 115, 22, 0.75);
+  pointer-events: none;
+}
+
+.rex-rhythm-phase-banner.is-active {
+  animation: rex-rhythm-phase-pop 2.6s ease both;
 }
 
 .rex-rhythm-rail,
@@ -350,44 +491,102 @@
   box-shadow: 0 0 12px var(--rhythm-lane-color);
 }
 
-/* Piano Tiles Cards + Sustained Hold Laser Bars */
+/* Fiery Falling Meteorites + Sustained Hold Mega-Comets */
 .rex-rhythm-tile {
   position: absolute;
   z-index: 1;
   left: 50%;
   width: 82%;
-  height: clamp(32px, 5.4vmin, 46px);
+  height: 44px;
   transform: translate(-50%, -50%);
   display: grid;
   place-items: center;
-  border-radius: 8px;
-  border: 1.5px solid #fff7ed;
-  background: linear-gradient(180deg, #ffffff 0%, var(--rhythm-lane-color) 32%, #1e1b4b 100%);
-  box-shadow: 0 0 14px var(--rhythm-lane-color), inset 0 2px 4px rgba(255, 255, 255, 0.65);
+  border-radius: 10px;
+  border: 1.5px solid color-mix(in srgb, var(--rhythm-lane-color) 70%, #fb923c);
+  background: linear-gradient(180deg, rgba(251, 146, 60, 0.24), rgba(15, 23, 42, 0.88));
+  box-shadow: 0 0 14px color-mix(in srgb, var(--rhythm-lane-color) 65%, #f97316);
 }
 
-.rex-tile-core {
-  font-size: 0.92rem;
-  line-height: 1;
-  filter: drop-shadow(0 1px 4px rgba(0, 0, 0, 0.75));
+.rex-rhythm-tile.is-near {
+  border-color: #ffffff;
+  box-shadow: 0 0 22px #fde047, 0 0 18px var(--rhythm-lane-color);
+}
+
+.rex-tile-meteor {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  pointer-events: none;
+}
+
+.rex-tile-meteor.is-mega {
+  width: 38px;
+  height: 38px;
+}
+
+.rex-meteor-flame {
+  position: absolute;
+  top: -12px;
+  width: 20px;
+  height: 28px;
+  border-radius: 50% 50% 35% 35%;
+  background: linear-gradient(180deg, rgba(254, 240, 138, 0.1) 0%, #fb923c 55%, #ef4444 100%);
+  filter: blur(1px);
+  animation: rex-rhythm-flame-flicker 140ms ease-in-out infinite alternate;
+}
+
+.rex-meteor-rock {
+  position: relative;
+  z-index: 1;
+  width: 28px;
+  height: 28px;
+  border-radius: 44% 56% 52% 48% / 48% 42% 58% 52%;
+  border: 2px solid #fef08a;
+  background: radial-gradient(circle at 36% 34%, #fff7ed 0%, #fb923c 36%, #9a3412 76%, #451a03 100%);
+  box-shadow: 0 0 12px #f97316, inset -4px -5px 6px rgba(0, 0, 0, 0.55);
+}
+
+.rex-tile-meteor.is-mega .rex-meteor-rock {
+  width: 32px;
+  height: 32px;
+  border-color: #ffffff;
+  box-shadow: 0 0 18px var(--rhythm-lane-color), 0 0 10px #f97316;
 }
 
 .rex-rhythm-tile.is-hold {
   transform: translateX(-50%);
-  align-items: end;
-  padding-bottom: 5px;
-  border-radius: 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 0 3px;
+  border-radius: 12px;
+  border-color: #fef08a;
   background: linear-gradient(
     180deg,
-    color-mix(in srgb, var(--rhythm-lane-color) 42%, #0f172a) 0%,
-    var(--rhythm-lane-color) 92%
+    color-mix(in srgb, var(--rhythm-lane-color) 32%, #0f172a) 0%,
+    color-mix(in srgb, var(--rhythm-lane-color) 75%, #7c2d12) 92%
   );
   overflow: hidden;
 }
 
 .rex-rhythm-tile.is-hold.is-holding {
   border-color: #ffffff;
-  box-shadow: 0 0 22px #ffffff, 0 0 16px var(--rhythm-lane-color);
+  box-shadow: 0 0 24px #ffffff, 0 0 20px var(--rhythm-lane-color);
+}
+
+.rex-hold-tag {
+  position: relative;
+  z-index: 2;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.8);
+  color: #fef08a;
+  font-size: 0.56rem;
+  font-weight: 900;
+  letter-spacing: 0.08em;
 }
 
 .rex-tile-hold-fill {
@@ -396,13 +595,13 @@
   right: 0;
   bottom: 0;
   height: 0%;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.88), rgba(255, 255, 255, 0.25));
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.9), rgba(255, 255, 255, 0.25));
   pointer-events: none;
 }
 
-.rex-rhythm-tile.is-hold .rex-tile-core {
+.rex-rhythm-tile.is-hold .rex-tile-meteor {
   position: relative;
-  z-index: 1;
+  z-index: 2;
 }
 
 /* Continuous Plasma Twin Beams during Hold */
@@ -423,15 +622,15 @@
   position: absolute;
   top: 0;
   bottom: 0;
-  width: 4px;
-  border-radius: 4px;
+  width: 5px;
+  border-radius: 5px;
   background: #ffffff;
-  box-shadow: 0 0 8px 2px var(--rhythm-lane-color), 0 0 18px 5px var(--rhythm-lane-color);
-  animation: rex-rhythm-plasma-flicker 110ms ease-in-out infinite alternate;
+  box-shadow: 0 0 10px 3px var(--rhythm-lane-color), 0 0 24px 7px var(--rhythm-lane-color);
+  animation: rex-rhythm-plasma-flicker 100ms ease-in-out infinite alternate;
 }
 
 .rex-rhythm-hold-beam-l {
-  left: calc(50% - 9px);
+  left: calc(50% - 10px);
 }
 
 .rex-rhythm-hold-beam-r {
@@ -524,6 +723,12 @@
   border-radius: 6px 6px 2px 2px;
   background: #1c1831;
   box-shadow: 0 0 10px var(--rhythm-lane-color);
+  transition: transform 70ms ease, box-shadow 70ms ease;
+}
+
+.rex-rhythm-lane.is-firing .rex-rhythm-emitter {
+  transform: translate(-50%, 3px);
+  box-shadow: 0 0 18px #ffffff, 0 0 14px var(--rhythm-lane-color);
 }
 
 .rex-rhythm-emitter i {
@@ -535,6 +740,11 @@
   background: #e2e8f0;
   border: 1px solid var(--rhythm-lane-color);
   box-shadow: 0 0 6px var(--rhythm-lane-color);
+  transition: transform 70ms ease;
+}
+
+.rex-rhythm-lane.is-firing .rex-rhythm-emitter i {
+  transform: translateY(3px);
 }
 
 /* Dual Parallel Laser Beams */
@@ -543,72 +753,84 @@
   inset-block: 0;
   width: 0;
   color: var(--rhythm-lane-color);
-  animation: rex-rhythm-shot-life 390ms linear both;
+  animation: rex-rhythm-shot-life 410ms linear both;
 }
 
 .rex-rhythm-beam {
   position: absolute;
   top: var(--impact-y);
   bottom: 4px;
-  width: 3.5px;
+  width: 5px;
   border-radius: 6px 6px 1px 1px;
   background: #fff;
-  box-shadow: 0 0 5px 2px currentColor, 0 0 16px 4px currentColor;
+  box-shadow: 0 0 8px 3px currentColor, 0 0 22px 6px currentColor;
   transform-origin: center bottom;
-  animation: rex-rhythm-fire 210ms ease-out both;
+  animation: rex-rhythm-fire 230ms ease-out both;
 }
 
 .rex-rhythm-beam-l {
-  left: -9px;
+  left: -10px;
 }
 
 .rex-rhythm-beam-r {
-  left: 5.5px;
+  left: 5px;
 }
 
 .rex-rhythm-shot[data-perfect="true"] .rex-rhythm-beam {
-  width: 4.5px;
+  width: 6.5px;
 }
 
 .rex-rhythm-muzzle {
   position: absolute;
   bottom: -4px;
-  left: -17px;
-  width: 34px;
-  height: 18px;
+  left: -18px;
+  width: 36px;
+  height: 20px;
   border-radius: 50%;
-  background: radial-gradient(ellipse, white 10%, currentColor 35%, transparent 72%);
-  animation: rex-rhythm-fire 180ms ease-out both;
+  background: radial-gradient(ellipse, white 14%, currentColor 38%, transparent 74%);
+  animation: rex-rhythm-fire 190ms ease-out both;
+}
+
+.rex-rhythm-ring {
+  position: absolute;
+  top: var(--impact-y);
+  left: 0;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 2.5px solid #ffffff;
+  box-shadow: 0 0 14px var(--rhythm-lane-color);
+  animation: rex-rhythm-burst 360ms ease-out both;
 }
 
 .rex-rhythm-burst {
   position: absolute;
   top: var(--impact-y);
   left: 0;
-  width: 34px;
+  width: 36px;
   aspect-ratio: 1;
   border: 2px solid var(--rhythm-lane-color);
   border-radius: 50%;
-  background: radial-gradient(circle, #fffbe9 9%, var(--rhythm-lane-color) 28%, transparent 70%);
+  background: radial-gradient(circle, #fffbe9 12%, var(--rhythm-lane-color) 32%, transparent 72%);
   box-shadow:
     0 -16px 0 -14px #fff,
     15px -9px 0 -14px var(--rhythm-lane-color),
     18px 9px 0 -14px var(--rhythm-lane-color),
     -15px -4px 0 -14px #fff,
     -12px 12px 0 -14px var(--rhythm-lane-color);
-  animation: rex-rhythm-burst 330ms 36ms ease-out both;
+  animation: rex-rhythm-burst 350ms 28ms ease-out both;
 }
 
 .rex-rhythm-burst i {
   position: absolute;
   top: calc(50% - 2px);
   left: calc(50% - 2px);
-  width: 4px;
-  height: 4px;
+  width: 4.5px;
+  height: 4.5px;
   border-radius: 1px;
   background: #fff6de;
-  box-shadow: 0 0 5px currentColor;
-  animation: rex-rhythm-debris 290ms 43ms ease-out both;
+  box-shadow: 0 0 6px currentColor;
+  animation: rex-rhythm-debris 310ms 36ms ease-out both;
 }
 
 .rex-rhythm-crash-wave {
@@ -742,6 +964,36 @@
   to {
     opacity: 1;
     transform: scaleX(1.22);
+  }
+}
+
+@keyframes rex-rhythm-flame-flicker {
+  from {
+    opacity: 0.78;
+    transform: scaleY(0.88) scaleX(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: scaleY(1.16) scaleX(1.08);
+  }
+}
+
+@keyframes rex-rhythm-phase-pop {
+  0% {
+    opacity: 0;
+    transform: translateY(-10px) scale(0.9);
+  }
+  12% {
+    opacity: 1;
+    transform: translateY(0) scale(1.03);
+  }
+  84% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-8px) scale(0.96);
   }
 }
 

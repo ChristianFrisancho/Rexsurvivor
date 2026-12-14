@@ -47,23 +47,23 @@ describe('MeteorRhythm (5-lane Piano Tiles + Hold + 9-HP)', () => {
 
     run.advance(0.5);
     expect(run.frame().tiles[0]).toMatchObject({ id: 0, lane: 0, progress: 1, isHold: false });
-    expect(run.strike(0)).toMatchObject({ midi: 60, isHold: false, perfect: true });
+    expect(run.strike(0)).toMatchObject({ midi: 60, isHold: false, perfect: true, meteorId: 0 });
     expect(run.frame().tiles.some(({ id }) => id === 0)).toBe(false);
   });
 
-  it('tracks sustained hold notes from press through tail completion and penalizes early release', () => {
+  it('tracks sustained hold notes, accepts >=65% release, and penalizes very short release', () => {
     const holdSong: GuidedSong = {
       ...song,
       bpm: 120,
       notes: [
-        { midi: 60, beats: 2, holdBeats: 1.5 }, // t=0.5s, endTime=1.25s
+        { midi: 60, beats: 2, holdBeats: 1.5 }, // t=0.5s, endTime=1.25s (holdDuration=0.75s)
         { midi: 72, beats: 1 }, // t=1.5s
       ],
     };
     const run = new MeteorRhythm(holdSong);
     run.advance(0.5);
     const hit = run.strike(0);
-    expect(hit).toEqual({ midi: 60, isHold: true, perfect: true });
+    expect(hit).toEqual({ midi: 60, isHold: true, perfect: true, meteorId: 0 });
     expect(run.frame().activeHoldLanes).toEqual([0]);
     expect(run.frame().feedback).toBe('hold');
     expect(run.frame().tiles[0]).toMatchObject({ id: 0, isHold: true, holding: true });
@@ -79,11 +79,20 @@ describe('MeteorRhythm (5-lane Piano Tiles + Hold + 9-HP)', () => {
     expect(run.frame().score).toBeGreaterThanOrEqual(210);
     expect(run.frame().feedback).toBe('hit');
 
-    // Early release test on a fresh run loses streak without losing HP
+    // Holding >= 65% completes gracefully on release
+    const runGenerous = new MeteorRhythm(holdSong);
+    runGenerous.advance(0.5);
+    runGenerous.strike(0);
+    runGenerous.advance(1.0); // 0.5 / 0.75 = 66.7%
+    runGenerous.release(0);
+    expect(runGenerous.frame().streak).toBe(1);
+    expect(runGenerous.frame().feedback).toBe('hit');
+
+    // Very early release (<25%) resets streak without losing HP
     const runEarly = new MeteorRhythm(holdSong);
     runEarly.advance(0.5);
     runEarly.strike(0);
-    runEarly.advance(0.7);
+    runEarly.advance(0.65);
     runEarly.release(0);
     expect(runEarly.frame().activeHoldLanes).toEqual([]);
     expect(runEarly.frame().streak).toBe(0);
@@ -107,9 +116,9 @@ describe('MeteorRhythm (5-lane Piano Tiles + Hold + 9-HP)', () => {
     expect(run.frame().feedback).toBe('miss');
     expect(run.frame().health).toBe(9);
 
-    // Missing first 8 falling notes leaves 1 HP alive
+    // Missing first 8 falling notes leaves 1 HP alive (HIT_WINDOW is 0.30, lane nearest is 0.5*5/2 = 1.25s)
     for (let i = 0; i < 8; i++) {
-      run.advance(0.5 + i * 0.5 + 0.25);
+      run.advance(0.5 + i * 0.5 + 0.35);
     }
     expect(run.frame()).toMatchObject({
       health: 1,
@@ -120,7 +129,7 @@ describe('MeteorRhythm (5-lane Piano Tiles + Hold + 9-HP)', () => {
     });
 
     // Missing the 9th meteorite triggers defeat
-    run.advance(0.5 + 8 * 0.5 + 0.25);
+    run.advance(0.5 + 8 * 0.5 + 0.35);
     expect(run.frame()).toMatchObject({
       health: 0,
       meteorsCrashed: 9,
@@ -129,6 +138,34 @@ describe('MeteorRhythm (5-lane Piano Tiles + Hold + 9-HP)', () => {
       feedback: 'defeat',
     });
     expect(run.strike(4)).toBeNull();
+  });
+
+  it('tracks multi-segment phase labels and mid-song BPM switches accurately', () => {
+    const combined: GuidedSong = {
+      id: 'combined_test',
+      title: 'Combined Test',
+      originNote: '',
+      bpm: 100,
+      instrument: 'MARIMBA',
+      audioDurationSec: 20,
+      audioSegments: [
+        { url: '/audio/Base_Music.wav', durationSec: 10, label: 'Acto 1' },
+        { url: '/audio/Frentic_Music.wav', durationSec: 10, label: 'Acto 2' },
+      ],
+      notes: [
+        { midi: 60, beats: 1 },
+        { midi: 67, beats: 1, atSec: 10.5, bpm: 140 },
+      ],
+    };
+    const chart = buildMeteorChart(combined);
+    expect(chart[0]).toMatchObject({ time: 0.6, bpm: 100 });
+    expect(chart[1]).toMatchObject({ time: 10.5, bpm: 140 });
+
+    const run = new MeteorRhythm(combined);
+    run.advance(1.0);
+    expect(run.frame()).toMatchObject({ phaseIndex: 0, phaseLabel: 'Acto 1', activeBpm: 100 });
+    run.advance(10.6);
+    expect(run.frame()).toMatchObject({ phaseIndex: 1, phaseLabel: 'Acto 2', activeBpm: 140 });
   });
 
   it('celebrates five consecutive hits and respects audioDurationSec before finishing', () => {

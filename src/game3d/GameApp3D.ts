@@ -31,6 +31,7 @@ import {
 } from '../domain/musicStudioLogic';
 import {
   evaluateGuidedStep,
+  getSongAudioSegments,
   type GuidedSong,
 } from '../domain/musicSongs';
 import { MeteorRhythm, RHYTHM_INTRO, RHYTHM_KEYS } from '../domain/meteorRhythm';
@@ -351,8 +352,9 @@ export class GameApp3D {
         this.songDemoTimer = 0;
         if (this.songDemoPlaying && this.activeGuidedSong && this.activeGuidedSong.notes.length > 0) {
           const song = this.activeGuidedSong;
-          if (song.audioUrl) {
-            audioSystem.startConcertTrack(song.audioUrl);
+          const segments = getSongAudioSegments(song);
+          if (segments.length > 0) {
+            audioSystem.startConcertPlaylist(segments);
             const first = song.notes[0];
             this.dino1.cueRhythm(true, 0);
             this.musicWorld?.triggerNoteVisual(first.midi, this.dino1);
@@ -367,11 +369,7 @@ export class GameApp3D {
         }
       },
       onStartMeteorRhythm: () => {
-        const song =
-          this.activeGuidedSong ??
-          getMeteorSongById('ost_base_music') ??
-          getMeteorSongById('lluvia_ambar');
-        if (song && this.musicWorld) this.startMeteorRhythm(song);
+        if (this.musicWorld) this.openMeteorRhythmPicker();
       },
     });
 
@@ -705,7 +703,7 @@ export class GameApp3D {
 
   private toggleUserPause(): void {
     if (this.appState !== 'PLAYING') return;
-    if (this.meteorRhythm) {
+    if (this.rhythmStage) {
       this.stopMeteorRhythm(true);
       return;
     }
@@ -1826,19 +1824,21 @@ export class GameApp3D {
     const mw = this.musicWorld;
     if (!mw) return;
     const rhythm = this.meteorRhythm;
+    const inConcert = this.rhythmStage !== null;
+    if (rhythm) this.updateMeteorRhythm(undefined, dt);
+    const rhythmFrame = rhythm ? rhythm.frame() : null;
     const rhythmTime = rhythm ? this.rhythmTime() : undefined;
     const song = rhythm?.song ?? this.activeGuidedSong;
     const instrument = rhythm?.song.instrument ??
       (this.songDemoPlaying ? song?.instrument : undefined) ?? this.hud.getMusicInstrument();
-    const bpm = rhythm?.song.bpm ?? (this.songDemoPlaying ? song?.bpm : undefined) ??
+    const bpm = rhythmFrame?.activeBpm ?? (this.songDemoPlaying ? song?.bpm : undefined) ??
       (this.chillBeatEnabled ? this.chillGroove.bpm : song?.bpm) ?? MUSIC_GROOVES[0].bpm;
     mw.setPerformance(instrument, bpm);
-    const lead = rhythm ? this.dino1 : this.activeDino;
+    const lead = inConcert ? this.dino1 : this.activeDino;
     const backing = lead === this.dino1 ? this.dino2 : this.dino1;
     mw.equipInstrument(lead.id, lead.rig.carryAnchor, instrument, [lead.rig.elbowL, lead.rig.elbowR]);
     mw.equipInstrument(backing.id, backing.rig.carryAnchor, DUET_PARTNER[instrument],
       [backing.rig.elbowL, backing.rig.elbowR]);
-    if (rhythm) this.updateMeteorRhythm(undefined, dt);
 
     if (this.consumeJustPressed('KeyM')) {
       audioSystem.toggleMute();
@@ -1856,21 +1856,21 @@ export class GameApp3D {
       (this.keysDown.has('ArrowUp') ? 1 : 0);
     const vx = THREE.MathUtils.clamp(kx + pads[0].moveX, -1, 1);
     const vz = THREE.MathUtils.clamp(kz + pads[0].moveZ, -1, 1);
-    this.activeDino.applyMove(rhythm ? 0 : vx, rhythm ? 0 : vz, dt);
+    this.activeDino.applyMove(inConcert ? 0 : vx, inConcert ? 0 : vz, dt);
 
     const companion = this.activeDino === this.dino1 ? this.dino2 : this.dino1;
     companion.applyMove(0, 0, dt);
 
-    if (!rhythm && (this.consumeJustPressed('ShiftLeft') || this.consumeJustPressed('ShiftRight'))) {
+    if (!inConcert && (this.consumeJustPressed('ShiftLeft') || this.consumeJustPressed('ShiftRight'))) {
       this.throwHat();
     }
-    if (!rhythm && this.consumeJustPressed('Space')) {
+    if (!inConcert && this.consumeJustPressed('Space')) {
       companion.triggerRoar();
       mw.danceEnergy = 1.0;
       audioSystem.playDinoVocalization(companion.dinoClass, `dino_${companion.id}`, true);
     }
 
-    if (!rhythm && this.chillBeatEnabled) {
+    if (!inConcert && this.chillBeatEnabled) {
       this.chillBeatTimer -= dt;
       if (this.chillBeatTimer <= 0) {
         this.chillBeatTimer += 30 / bpm;
@@ -1886,13 +1886,13 @@ export class GameApp3D {
       }
     }
 
-    if (!rhythm && this.songDemoPlaying && this.activeGuidedSong) {
+    if (!inConcert && this.songDemoPlaying && this.activeGuidedSong) {
       this.songDemoTimer -= dt;
       if (this.songDemoTimer <= 0) {
         const song = this.activeGuidedSong;
         const note = song.notes[this.songDemoIdx];
         const performer = this.songDemoIdx % 2 === 0 ? lead : backing;
-        if (song.audioUrl) {
+        if (getSongAudioSegments(song).length > 0) {
           performer.cueRhythm(true, this.songDemoIdx % 5);
           this.musicWorld?.triggerNoteVisual(note.midi, performer);
         } else {
@@ -1910,13 +1910,13 @@ export class GameApp3D {
     this.physics.step(dt);
 
     mw.update(dt, this.totalTimeSec, this.activeDino.x, this.activeDino.z,
-      (midi) => { if (!rhythm) this.triggerMusicNote(midi); }, rhythmTime);
+      (midi) => { if (!inConcert) this.triggerMusicNote(midi); }, rhythmTime);
 
     const compEnergy =
       this.chillBeatEnabled || this.songDemoPlaying
         ? Math.max(0.68, mw.danceEnergy)
         : mw.danceEnergy;
-    const playerEnergy = rhythm ? Math.max(0.28, mw.danceEnergy) : mw.danceEnergy * 0.65;
+    const playerEnergy = inConcert ? Math.max(0.28, mw.danceEnergy) : mw.danceEnergy * 0.65;
     const hatCdRatio = this.chefHat.getCooldownRatio();
 
     this.dino1.animate(
@@ -1957,7 +1957,7 @@ export class GameApp3D {
       Math.max(5.5, presetOffset.h + this.camZoom * 0.72),
       this.camTarget.z + Math.max(8.5, presetOffset.back + this.camZoom * 0.85),
     );
-    if (rhythm) {
+    if (inConcert) {
       const desktop = this.container.clientWidth >= 880 && this.camera.aspect >= 1.25;
       const compactLandscape = !desktop && this.container.clientHeight <= 480 && this.camera.aspect >= 1.25;
       const distance = desktop ? 10.4 : compactLandscape ? 18 : Math.max(13.2, 8.8 / this.camera.aspect);
@@ -1983,6 +1983,65 @@ export class GameApp3D {
     this.updateDebugState();
   }
 
+  private ensureRhythmStageCreated(): void {
+    if (this.rhythmStage) return;
+    this.rhythmPreviousPositions = [this.dino1, this.dino2].map(({ x, z, facingX, facingZ }) =>
+      ({ x, z, facingX, facingZ }));
+    for (const [index, performer] of [this.dino1, this.dino2].entries()) {
+      const x = RHYTHM_STAGE_CENTER.x + (index === 0 ? -2.5 : 2.5);
+      const z = RHYTHM_STAGE_CENTER.z - 0.35;
+      this.physics.teleportDino(performer.id, x, z);
+      performer.setWorldPosition(x, z);
+      performer.facePoint(x + (index === 0 ? 1 : -1), z + 1.5);
+    }
+    this.hud.setMeteorRhythmActive(true);
+    this.rhythmStage = new RhythmStage(
+      this.container,
+      (lane) => this.strikeMeteor(lane),
+      (lane) => this.releaseMeteor(lane),
+      () => {
+        if (this.meteorRhythm) this.startMeteorRhythm(this.meteorRhythm.song);
+      },
+      () => this.stopMeteorRhythm(true),
+      METEOR_SONGS,
+      (track) => this.startMeteorRhythm(track),
+      () => this.returnToMeteorPicker(),
+    );
+  }
+
+  private openMeteorRhythmPicker(): void {
+    if (this.chefHat.inFlight) {
+      this.hud.showAlertBanner('Esperá a que aterrice el sombrero', '#fde047');
+      return;
+    }
+    audioSystem.unlock();
+    audioSystem.stopConcertTrack();
+    this.songDemoPlaying = false;
+    this.hud.setSongDemoPlaying(false);
+    this.keysDown.clear();
+    this.keysJustPressed.clear();
+    this.rhythmHeldLanes.clear();
+    this.meteorRhythm = null;
+    this.rhythmSuspendedAt = null;
+    this.musicWorld?.setRhythmConcert(true);
+    this.musicWorld?.setHoldCannonLanes([]);
+    this.musicWorld?.syncRhythmMeteors([], 0, this.totalTimeSec);
+    this.ensureRhythmStageCreated();
+    this.rhythmStage?.showPicker(this.activeGuidedSong?.id ?? 'ost_taqueria_frenetica');
+  }
+
+  private returnToMeteorPicker(): void {
+    const currentSongId =
+      this.meteorRhythm?.song.id ?? this.activeGuidedSong?.id ?? 'ost_taqueria_frenetica';
+    audioSystem.stopConcertTrack();
+    this.rhythmHeldLanes.clear();
+    this.meteorRhythm = null;
+    this.rhythmSuspendedAt = null;
+    this.musicWorld?.setHoldCannonLanes([]);
+    this.musicWorld?.syncRhythmMeteors([], 0, this.totalTimeSec);
+    this.rhythmStage?.showPicker(currentSongId);
+  }
+
   private startMeteorRhythm(song: GuidedSong): void {
     if (this.chefHat.inFlight) {
       this.hud.showAlertBanner('Esperá a que aterrice el sombrero', '#fde047');
@@ -2004,42 +2063,24 @@ export class GameApp3D {
     this.rhythmTrackStarted = false;
     this.rhythmOutcomeSfxPlayed = false;
     this.rhythmHoldTickTimer = 0;
-    if (song.audioUrl) {
-      audioSystem.prepareConcertTrack(song.audioUrl);
+    const segments = getSongAudioSegments(song);
+    if (segments.length > 0) {
+      audioSystem.prepareConcertPlaylist(segments);
     }
     this.meteorRhythm = new MeteorRhythm(song);
     this.musicWorld?.setRhythmConcert(true);
-    if (!this.rhythmStage) {
-      this.rhythmPreviousPositions = [this.dino1, this.dino2].map(({ x, z, facingX, facingZ }) =>
-        ({ x, z, facingX, facingZ }));
-      for (const [index, performer] of [this.dino1, this.dino2].entries()) {
-        const x = RHYTHM_STAGE_CENTER.x + (index === 0 ? -2.5 : 2.5);
-        const z = RHYTHM_STAGE_CENTER.z - 0.35;
-        this.physics.teleportDino(performer.id, x, z);
-        performer.setWorldPosition(x, z);
-        performer.facePoint(x + (index === 0 ? 1 : -1), z + 1.5);
-      }
-      this.hud.setMeteorRhythmActive(true);
-      this.rhythmStage = new RhythmStage(
-        this.container,
-        (lane) => this.strikeMeteor(lane),
-        (lane) => this.releaseMeteor(lane),
-        () => {
-          if (this.meteorRhythm) this.startMeteorRhythm(this.meteorRhythm.song);
-        },
-        () => this.stopMeteorRhythm(true),
-        METEOR_SONGS,
-        (track) => this.startMeteorRhythm(track),
-      );
-    }
-    this.rhythmStage.setSong(song);
-    this.rhythmStage.update(this.meteorRhythm.frame());
+    this.ensureRhythmStageCreated();
+    this.rhythmStage!.showGameplay(song);
+    const initialFrame = this.meteorRhythm.frame();
+    this.rhythmStage!.update(initialFrame);
+    this.musicWorld?.syncRhythmMeteors(initialFrame.tiles, 0, this.totalTimeSec);
   }
 
   private stopMeteorRhythm(restoreFocus: boolean): void {
     audioSystem.stopConcertTrack();
     this.rhythmHeldLanes.clear();
     this.musicWorld?.setHoldCannonLanes([]);
+    this.musicWorld?.syncRhythmMeteors([], 0, this.totalTimeSec);
     if (!this.rhythmStage) return;
     this.rhythmStage.dispose();
     this.rhythmStage = null;
@@ -2068,14 +2109,19 @@ export class GameApp3D {
     if (!rhythm || this.rhythmSuspendedAt !== null) return;
 
     let time = rawTime;
+    const segments = getSongAudioSegments(rhythm.song);
     const preFrame = rhythm.frame();
-    if (rhythm.song.audioUrl && time >= 0 && !preFrame.finished) {
+    if (segments.length > 0 && time >= 0 && !preFrame.finished) {
       if (!this.rhythmTrackStarted) {
         this.rhythmTrackStarted = true;
-        audioSystem.startConcertTrack(rhythm.song.audioUrl);
+        audioSystem.startConcertPlaylist(segments);
       } else {
         const mediaTime = audioSystem.getConcertTrackTime();
-        if (mediaTime !== null && Math.abs(mediaTime - time) > 0.12) {
+        if (
+          mediaTime !== null &&
+          Math.abs(mediaTime - time) > 0.12 &&
+          Math.abs(mediaTime - time) < 4.0
+        ) {
           time = mediaTime;
           this.rhythmStartMs = performance.now() - mediaTime * 1000;
         }
@@ -2084,12 +2130,13 @@ export class GameApp3D {
 
     rhythm.advance(time);
     const frame = rhythm.frame();
+    this.musicWorld?.syncRhythmMeteors(frame.tiles, dt, this.totalTimeSec);
 
     // Sync beat lights & procedural groove (skip synthetic drum loop when full OST WAV plays).
-    const step = Math.floor(time / (30 / rhythm.song.bpm));
+    const step = Math.floor(time / (30 / frame.activeBpm));
     if (!frame.finished && time >= 0 && step !== this.rhythmLastBeat) {
       this.rhythmLastBeat = step;
-      if (!rhythm.song.audioUrl) {
+      if (segments.length === 0) {
         audioSystem.playChillBeatStep(step);
       }
       this.musicWorld?.pulseBeat(step % 8);
@@ -2164,9 +2211,9 @@ export class GameApp3D {
     if (hit !== null) {
       const performer = lane < 2 ? this.dino1 : this.dino2;
       const voice = lane < 2 ? rhythm.song.instrument : DUET_PARTNER[rhythm.song.instrument];
-      this.musicWorld?.fireDualCannon(lane, hit.perfect, hit.isHold);
+      this.musicWorld?.fireDualCannon(lane, hit.perfect, hit.isHold, hit.meteorId);
       audioSystem.playMeteorLaser(lane, hit.isHold);
-      if (rhythm.song.audioUrl) {
+      if (getSongAudioSegments(rhythm.song).length > 0) {
         performer.cueRhythm(true, lane);
         this.musicWorld?.triggerNoteVisual(hit.midi, performer);
       } else {
@@ -2624,14 +2671,21 @@ export class GameApp3D {
   private bindInputEvents(): void {
     window.addEventListener('keydown', (ev) => {
       if (this.hud.isTypingInInput()) return;
-      if (this.meteorRhythm) {
+      if (this.rhythmStage) {
         if (ev.target instanceof HTMLSelectElement && ev.code !== 'Escape') return;
-        const lane = RHYTHM_KEYS.findIndex((key) => key === ev.code);
-        if (lane >= 0 || ev.code === 'Escape' || ev.code === 'KeyM') {
+        if (this.meteorRhythm) {
+          const lane = RHYTHM_KEYS.findIndex((key) => key === ev.code);
+          if (lane >= 0 || ev.code === 'Escape' || ev.code === 'KeyM') {
+            ev.preventDefault();
+            if (ev.repeat) return;
+            if (lane >= 0) this.strikeMeteor(lane);
+            else if (ev.code === 'Escape') this.stopMeteorRhythm(true);
+            else audioSystem.toggleMute();
+          }
+        } else if (ev.code === 'Escape' || ev.code === 'KeyM') {
           ev.preventDefault();
           if (ev.repeat) return;
-          if (lane >= 0) this.strikeMeteor(lane);
-          else if (ev.code === 'Escape') this.stopMeteorRhythm(true);
+          if (ev.code === 'Escape') this.stopMeteorRhythm(true);
           else audioSystem.toggleMute();
         }
         return;

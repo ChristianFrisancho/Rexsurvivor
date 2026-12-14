@@ -10,125 +10,156 @@ function melody(notes: readonly NoteTuple[]): GuidedSongNote[] {
   );
 }
 
+function withSectionStart(
+  notes: readonly NoteTuple[],
+  atSec: number,
+  bpm: number,
+): GuidedSongNote[] {
+  return notes.map(([midi, beats, holdBeats], idx) => {
+    const base: GuidedSongNote =
+      holdBeats !== undefined ? { midi, beats, holdBeats } : { midi, beats };
+    return idx === 0 ? { ...base, atSec, bpm } : base;
+  });
+}
+
 const SWING_LONG = 2 / 3;
 const SWING_SHORT = 1 / 3;
 
 // Five clean pitch registers in Oct 4 (C4..A5) mapping 1:1 into Piano Tiles lanes S-D-F-J-K.
+// Relaxed 1..2 beat spacing makes every OST chart fluent, readable, and fun to play.
 const INTRO_BAR: NoteTuple[] = [
-  [60, 2, 1.5], [64, 2, 1.5], [67, 2, 1.5], [72, 2, 1.5],
-  [76, 1.5, 1.0], [72, 1], [67, 1.5, 1.0], [64, 2, 1.4],
-  [60, 2, 1.5], [67, 2, 1.5], [64, 1.5], [72, 1], [76, 1.5, 1.1],
-  [72, 1], [67, 1], [64, 1], [60, 1],
+  [60, 2, 1.4], [64, 2, 1.4], [67, 2, 1.4], [72, 2, 1.4],
+  [76, 2, 1.4], [72, 1.5], [67, 1.5], [64, 1.5], [60, 1.5],
+  [64, 1.5], [67, 1.5], [72, 2, 1.4], [76, 1.5], [72, 1.5],
+  [67, 1.5], [64, 1.5], [60, 2, 1.4], [67, 1.5], [72, 1.5],
 ];
 
-const VERSE_BAR_A: NoteTuple[] = [
-  [64, 1], [67, 0.5], [72, 0.5], [76, 1], [72, 1],
-  [67, 1], [64, 0.5], [60, 0.5], [64, 1], [67, 1],
-  [72, 1.5, 1.1], [76, 0.5], [72, 1], [67, 1],
-  [64, 1], [60, 1], [67, 1], [72, 1],
+const VERSE_FLOW_A: NoteTuple[] = [
+  [60, 1], [64, 1], [67, 1], [72, 1], [76, 1.5, 1.0], [72, 1], [67, 1.5],
+  [64, 1], [67, 1], [72, 1.5, 1.0], [76, 1.5], [72, 1], [67, 1], [64, 1],
+  [60, 1.5, 1.0], [64, 1], [67, 1], [64, 1], [72, 1.5, 1.0], [67, 1], [60, 1],
+  [64, 1], [72, 1], [76, 1.5], [72, 1], [67, 1.5], [64, 1], [60, 1],
 ];
 
-const VERSE_BAR_B: NoteTuple[] = [
-  [60, 0.75], [64, 0.75], [67, 0.5], [72, 1], [76, 1],
-  [72, 0.75], [67, 0.75], [64, 0.5], [60, 2, 1.4],
-  [64, 0.75], [72, 0.75], [76, 0.5], [67, 1], [60, 1],
-  [64, 1], [67, 1], [72, 1], [76, 1],
+const VERSE_FLOW_B: NoteTuple[] = [
+  [67, 1], [72, 1], [76, 1.5, 1.0], [72, 1], [67, 1.5], [64, 1], [60, 1],
+  [64, 1.5, 1.0], [67, 1], [72, 1], [64, 1], [60, 1.5, 1.0], [67, 1], [72, 1],
+  [76, 1], [72, 1], [67, 1], [64, 1], [60, 1.5], [64, 1], [72, 1.5, 1.0],
+  [76, 1.5, 1.0], [67, 1], [64, 1], [60, 1], [67, 1.5], [72, 1], [64, 1],
 ];
 
-const CHORUS_BAR_A: NoteTuple[] = [
-  [76, 0.5], [72, 0.5], [67, 0.5], [76, 0.5], [72, 1], [64, 1],
-  [60, 0.5], [64, 0.5], [67, 0.5], [72, 0.5], [76, 1.5, 1.1], [67, 0.5],
-  [72, 0.5], [64, 0.5], [60, 0.5], [67, 0.5], [76, 0.5], [72, 0.5], [64, 1],
-  [60, 0.5], [67, 0.5], [72, 0.5], [76, 0.5], [72, 2, 1.5],
+const CHORUS_GROOVE_A: NoteTuple[] = [
+  [76, 1], [72, 1], [67, 1], [76, 1], [72, 1.5, 1.0], [64, 1.5], [60, 1],
+  [64, 1], [67, 1], [72, 1], [76, 1], [67, 1.5, 1.0], [64, 1], [60, 1.5],
+  [67, 1], [76, 1], [72, 1], [64, 1], [60, 1], [67, 1], [72, 2, 1.4],
+  [76, 1], [67, 1], [64, 1], [72, 1], [60, 1.5], [64, 1], [76, 1.5, 1.1],
 ];
 
-const CHORUS_BAR_B: NoteTuple[] = [
-  [67, 0.5], [76, 0.5], [72, 0.5], [64, 0.5], [60, 1], [67, 1],
-  [72, 0.5], [76, 0.5], [64, 0.5], [60, 0.5], [76, 1.5, 1.15], [72, 0.5],
-  [67, 0.5], [64, 0.5], [60, 0.5], [67, 0.5], [72, 0.5], [76, 0.5], [67, 1],
-  [64, 0.5], [72, 0.5], [76, 1], [60, 2, 1.5],
+const CHORUS_GROOVE_B: NoteTuple[] = [
+  [72, 1], [76, 1], [64, 1], [67, 1], [60, 1.5, 1.0], [72, 1.5], [67, 1],
+  [64, 1], [60, 1], [67, 1], [76, 1], [72, 1.5, 1.0], [64, 1], [67, 1.5],
+  [60, 1], [64, 1], [72, 1], [76, 1], [67, 1], [64, 1], [72, 2, 1.4],
+  [76, 1], [72, 1], [67, 1], [64, 1], [60, 2, 1.5], [67, 1], [72, 1],
 ];
 
 const BREAK_HOLD_BAR: NoteTuple[] = [
-  [60, 2.5, 2.0], [72, 2.5, 2.0], [67, 1.5, 1.1], [76, 1.5, 1.1],
+  [60, 2.5, 1.8], [72, 2.5, 1.8], [67, 1.5, 1.1], [76, 1.5, 1.1],
   [64, 2, 1.5], [72, 2, 1.5], [67, 2, 1.5], [76, 2, 1.5],
 ];
 
 const OUTRO_BAR: NoteTuple[] = [
   [76, 1.5, 1.1], [72, 1.5, 1.1], [67, 1.5, 1.1], [64, 1.5, 1.1],
-  [60, 2, 1.6], [67, 2, 1.6], [72, 4, 2.8],
+  [60, 2, 1.5], [67, 1.5, 1.1], [72, 2.5, 1.8],
+];
+
+const BASE_OST_TUPLES: readonly NoteTuple[] = [
+  ...INTRO_BAR,
+  ...VERSE_FLOW_A,
+  ...VERSE_FLOW_B,
+  ...BREAK_HOLD_BAR,
+  ...CHORUS_GROOVE_A,
+  ...CHORUS_GROOVE_B,
+  ...CHORUS_GROOVE_A,
+  ...VERSE_FLOW_A,
+  ...BREAK_HOLD_BAR,
+  ...CHORUS_GROOVE_B,
+  ...OUTRO_BAR,
+];
+
+const FRENTIC_WAVE_1_TUPLES: readonly NoteTuple[] = [
+  [62, 1], [65, 1], [69, 1], [74, 1], [81, 1.5, 1.0], [74, 1], [69, 1.5],
+  [65, 1], [69, 1], [74, 1.5, 1.0], [81, 1], [74, 1], [65, 1], [62, 1.5],
+  [69, 1], [74, 1], [81, 1], [74, 1], [65, 1], [62, 1], [69, 2, 1.4],
+  [74, 1], [81, 1.5, 1.0], [69, 1], [65, 1], [62, 1], [74, 1.5, 1.0], [65, 1],
+  [62, 2, 1.4], [81, 2, 1.4], [74, 2, 1.4], [65, 2, 1.4], [69, 2, 1.4],
+  [62, 1], [69, 1], [74, 1], [81, 1], [65, 1.5, 1.0], [69, 1], [74, 1.5],
+  [81, 1], [74, 1], [69, 1], [65, 1], [62, 1], [69, 1.5, 1.0], [81, 1.5],
+  [74, 1.5, 1.1], [65, 1.5, 1.1], [69, 1.5, 1.1], [62, 1.5, 1.1], [81, 2, 1.4],
+];
+
+const FRENTIC_WAVE_2_TUPLES: readonly NoteTuple[] = [
+  [81, 1], [74, 1], [69, 1], [65, 1], [62, 1.5, 1.0], [65, 1], [74, 1.5],
+  [69, 1], [81, 1.5, 1.0], [74, 1], [65, 1], [62, 1], [69, 1], [74, 1.5],
+  [65, 1], [62, 1], [69, 1.5, 1.0], [74, 1], [81, 1], [65, 1], [69, 1.5],
+  [74, 1], [65, 1], [62, 1.5, 1.0], [81, 1], [74, 1], [69, 1], [65, 1.5],
+  [69, 2, 1.4], [65, 2, 1.4], [81, 2, 1.4], [62, 2, 1.4], [74, 2, 1.4],
+  [62, 1], [65, 1], [69, 1], [74, 1], [81, 1], [69, 1.5, 1.0], [65, 1.5],
+  [74, 1], [81, 1], [62, 1], [65, 1], [69, 1], [74, 1.5, 1.0], [81, 1.5],
+  [65, 1.5, 1.1], [69, 1.5, 1.1], [74, 1.5, 1.1], [62, 1.5, 1.1], [81, 2.5, 1.9],
 ];
 
 export const GAME_OST_SONGS: readonly GuidedSong[] = [
   {
+    id: 'ost_taqueria_frenetica',
+    title: '🔥 Combinado: La Taquería + Alerta Frenética',
+    originNote: 'Modo Combinado Completo (3:56) · La Taquería (2:52) + Alerta Frenética (1:04)',
+    difficultyLabel: 'Combinado · 3:56',
+    bpm: 106,
+    instrument: 'MARIMBA',
+    audioUrl: '/audio/Base_Music.wav',
+    audioDurationSec: 236.06,
+    audioSegments: [
+      { url: '/audio/Base_Music.wav', durationSec: 172.52, label: 'Acto 1 · La Taquería Jurásica' },
+      { url: '/audio/Frentic_Music.wav', durationSec: 31.77, label: 'Acto 2 · ¡Alerta Frenética!' },
+      { url: '/audio/Frentic_Music.wav', durationSec: 31.77, label: 'Acto Final · ¡Lluvia de Meteoritos!' },
+    ],
+    notes: [
+      ...melody(BASE_OST_TUPLES),
+      ...withSectionStart(FRENTIC_WAVE_1_TUPLES, 173.0, 136),
+      ...withSectionStart(FRENTIC_WAVE_2_TUPLES, 204.77, 136),
+    ],
+  },
+  {
     id: 'ost_base_music',
     title: '🦖 La Taquería Jurásica (OST Completo)',
-    originNote: 'Música oficial completa (2:52) · 106 BPM · Piano Tiles + Hold',
+    originNote: 'Música oficial completa (2:52) · 106 BPM · Modo Fácil y Fluido',
+    difficultyLabel: 'Fácil · 2:52',
     bpm: 106,
     instrument: 'MARIMBA',
     audioUrl: '/audio/Base_Music.wav',
     audioDurationSec: 172.52,
-    notes: melody([
-      // 0s..15s Soft Intro (26 beats)
-      ...INTRO_BAR,
-      // 15s..33s Verse 1 Groove (32 beats)
-      ...VERSE_BAR_A,
-      ...VERSE_BAR_B,
-      // 33s..51s Chorus 1 (32 beats)
-      ...CHORUS_BAR_A,
-      ...CHORUS_BAR_B,
-      // 51s..60s Tension Drop Break (16 beats)
-      ...BREAK_HOLD_BAR,
-      // 60s..96s Peak Drop Double Chorus (64 beats)
-      ...CHORUS_BAR_A,
-      ...CHORUS_BAR_B,
-      ...CHORUS_BAR_A,
-      ...CHORUS_BAR_B,
-      // 96s..123s Atmospheric Mid Bridge (48 beats)
-      ...VERSE_BAR_A,
-      ...VERSE_BAR_B,
-      ...VERSE_BAR_A,
-      // 123s..141s Rising Pre-Finale Build (32 beats)
-      ...BREAK_HOLD_BAR,
-      ...VERSE_BAR_B,
-      // 141s..160s Grand Finale Chorus (32 beats)
-      ...CHORUS_BAR_A,
-      ...CHORUS_BAR_B,
-      // 160s..172.5s Outro Fade (14 beats -> 296 beats total ~ 170s)
-      ...OUTRO_BAR,
-    ]),
+    audioSegments: [
+      { url: '/audio/Base_Music.wav', durationSec: 172.52, label: 'La Taquería Jurásica' },
+    ],
+    notes: melody(BASE_OST_TUPLES),
   },
   {
     id: 'ost_frentic_music',
-    title: '☄️ Alerta Frenética 30s (OST Completo)',
-    originNote: 'Música oficial de peligro completa (0:32) · 136 BPM · Piano Tiles + Hold',
+    title: '☄️ Alerta Frenética (OST Completo)',
+    originNote: 'Música oficial de peligro completa (1:04 · 2 Oleadas) · 136 BPM',
+    difficultyLabel: 'Medio · 1:04',
     bpm: 136,
     instrument: 'SYNTH',
     audioUrl: '/audio/Frentic_Music.wav',
-    audioDurationSec: 31.77,
-    notes: melody([
-      // 0s..11s Opening Assault (24 beats)
-      [62, 0.5], [69, 0.5], [74, 0.5], [81, 0.5], [77, 1], [74, 0.5], [69, 0.5],
-      [62, 0.5], [65, 0.5], [74, 0.5], [81, 0.5], [77, 1.5, 1.15], [65, 0.5],
-      [69, 0.5], [74, 0.5], [81, 0.5], [77, 0.5], [65, 0.5], [62, 0.5], [69, 0.5], [74, 0.5],
-      [81, 0.5], [77, 0.5], [69, 0.5], [65, 0.5], [62, 2, 1.5],
-      [74, 1], [65, 1], [81, 1], [69, 1], [77, 1], [62, 1],
-      [74, 0.5], [77, 0.5], [81, 1], [69, 1], [65, 1],
-
-      // 11s..16s Dramatic Half-Time Plasma Hold (10 beats)
-      [74, 1.5, 1.1], [81, 1.5, 1.1], [69, 1], [65, 1], [77, 1.5, 1.1], [62, 1.5, 1.1], [69, 2, 1.4],
-
-      // 16s..24s Second Assault Surge (18 beats)
-      [62, 0.5], [74, 0.5], [81, 0.5], [77, 0.5], [69, 0.5], [65, 0.5], [74, 0.5], [81, 0.5],
-      [65, 0.5], [69, 0.5], [77, 0.5], [81, 0.5], [74, 1.5, 1.15], [69, 0.5],
-      [62, 0.5], [65, 0.5], [69, 0.5], [74, 0.5], [77, 0.5], [81, 0.5], [74, 1],
-      [65, 1], [69, 1], [77, 1.5, 1.1], [62, 1],
-
-      // 24s..31.7s Final Climax Cascade & Impact Resolution (16 beats)
-      [81, 0.5], [77, 0.5], [74, 0.5], [69, 0.5], [65, 0.5], [62, 0.5], [69, 0.5], [74, 0.5],
-      [77, 0.5], [81, 0.5], [74, 0.5], [65, 0.5], [69, 1], [62, 1],
-      [74, 1.5, 1.1], [77, 1.5, 1.1], [65, 1.5, 1.1], [81, 3.5, 2.2],
-    ]),
+    audioDurationSec: 63.54,
+    audioSegments: [
+      { url: '/audio/Frentic_Music.wav', durationSec: 31.77, label: 'Oleada 1 · Alerta Frenética' },
+      { url: '/audio/Frentic_Music.wav', durationSec: 31.77, label: 'Oleada Final · Extinción' },
+    ],
+    notes: [
+      ...melody(FRENTIC_WAVE_1_TUPLES),
+      ...withSectionStart(FRENTIC_WAVE_2_TUPLES, 32.21, 136),
+    ],
   },
 ];
 
@@ -138,6 +169,7 @@ export const ORIGINAL_METEOR_SONGS: readonly GuidedSong[] = [
     id: 'luna_de_sal',
     title: 'Luna de sal',
     originNote: 'Composición original · Balada de piano · 84 BPM',
+    difficultyLabel: 'Fácil · 0:23',
     bpm: 84,
     instrument: 'PIANO',
     notes: melody([
@@ -156,6 +188,7 @@ export const ORIGINAL_METEOR_SONGS: readonly GuidedSong[] = [
     id: 'sendero_de_piedra',
     title: 'Sendero de piedra',
     originNote: 'Composición original · Rumba de guitarra · 104 BPM',
+    difficultyLabel: 'Fácil · 0:19',
     bpm: 104,
     instrument: 'GUITAR',
     notes: melody([
@@ -174,6 +207,7 @@ export const ORIGINAL_METEOR_SONGS: readonly GuidedSong[] = [
     id: 'chispa_de_mangle',
     title: 'Chispa de mangle',
     originNote: 'Composición original · Calipso de marimba · 120 BPM',
+    difficultyLabel: 'Medio · 0:16',
     bpm: 120,
     instrument: 'MARIMBA',
     notes: melody([
@@ -192,6 +226,7 @@ export const ORIGINAL_METEOR_SONGS: readonly GuidedSong[] = [
     id: 'orbita_de_cobre',
     title: 'Órbita de cobre',
     originNote: 'Composición original · Electro arcade con semicorcheas · 146 BPM',
+    difficultyLabel: 'Desafío · 0:13',
     bpm: 146,
     instrument: 'SYNTH',
     notes: melody([
@@ -210,6 +245,7 @@ export const ORIGINAL_METEOR_SONGS: readonly GuidedSong[] = [
     id: 'sombras_del_canon',
     title: 'Sombras del cañón',
     originNote: 'Composición original · Blues de guitarra con swing · 96 BPM',
+    difficultyLabel: 'Fácil · 0:20',
     bpm: 96,
     instrument: 'GUITAR',
     notes: melody([

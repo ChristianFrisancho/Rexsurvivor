@@ -6,14 +6,38 @@ import {
   METEOR_SONGS,
   ORIGINAL_METEOR_SONGS,
 } from '../../src/domain/meteorSongs';
-import { GUIDED_SONGS } from '../../src/domain/musicSongs';
+import { getSongAudioSegments, GUIDED_SONGS } from '../../src/domain/musicSongs';
 import { DUET_PARTNER } from '../../src/domain/musicStudioLogic';
 
 describe('Meteoritos & Full OST song catalog', () => {
-  it('places both complete game OST tracks first, keeps all guided songs, and resolves IDs', () => {
-    expect(GAME_OST_SONGS).toHaveLength(2);
-    expect(GAME_OST_SONGS[0].audioUrl).toBe('/audio/Base_Music.wav');
-    expect(GAME_OST_SONGS[1].audioUrl).toBe('/audio/Frentic_Music.wav');
+  it('places Combined, Base OST, and 1-min Frentic OST first, removes old songs, and resolves IDs', () => {
+    expect(GAME_OST_SONGS).toHaveLength(3);
+    expect(GAME_OST_SONGS.map((s) => s.id)).toEqual([
+      'ost_taqueria_frenetica',
+      'ost_base_music',
+      'ost_frentic_music',
+    ]);
+    expect(getSongAudioSegments(GAME_OST_SONGS[0]).map((s) => s.url)).toEqual([
+      '/audio/Base_Music.wav',
+      '/audio/Frentic_Music.wav',
+      '/audio/Frentic_Music.wav',
+    ]);
+    expect(GAME_OST_SONGS[0].audioDurationSec).toBeCloseTo(236.06, 1);
+    expect(getSongAudioSegments(GAME_OST_SONGS[1]).map((s) => s.url)).toEqual([
+      '/audio/Base_Music.wav',
+    ]);
+    expect(getSongAudioSegments(GAME_OST_SONGS[2]).map((s) => s.url)).toEqual([
+      '/audio/Frentic_Music.wav',
+      '/audio/Frentic_Music.wav',
+    ]);
+    expect(GAME_OST_SONGS[2].audioDurationSec).toBeCloseTo(63.54, 1);
+
+    expect(
+      METEOR_SONGS.some((s) => s.id === 'furia_jurasica' || s.id === 'tocata_bach'),
+    ).toBe(false);
+    expect(
+      GUIDED_SONGS.some((s) => s.id === 'furia_jurasica' || s.id === 'tocata_bach'),
+    ).toBe(false);
 
     expect(METEOR_SONGS.slice(0, GAME_OST_SONGS.length)).toEqual(GAME_OST_SONGS);
     expect(
@@ -27,13 +51,17 @@ describe('Meteoritos & Full OST song catalog', () => {
     expect(getMeteorSongById('missing_song')).toBeNull();
   });
 
-  it('charts both full-length Base and Frentic OST tracks across all 5 lanes with hold beams', () => {
+  it('charts all full-length OST tracks across 5 balanced lanes with accessible spacing and holds', () => {
     for (const song of GAME_OST_SONGS) {
       const chart = buildMeteorChart(song);
       expect(chart.length).toBeGreaterThanOrEqual(40);
       expect(chart.some((m) => m.holdDuration > 0)).toBe(true);
       const lastEnd = Math.max(...chart.map((m) => m.endTime));
       expect(lastEnd).toBeGreaterThan((song.audioDurationSec ?? 0) * 0.92);
+
+      for (let i = 1; i < chart.length; i++) {
+        expect(chart[i].time - chart[i - 1].time).toBeGreaterThanOrEqual(0.25);
+      }
 
       const lanes = chart.map(({ lane }) => lane);
       for (const lane of RHYTHM_KEYS.keys()) {

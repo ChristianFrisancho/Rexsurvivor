@@ -1,14 +1,15 @@
-import type { GuidedSong } from './musicSongs';
+import { getSongAudioSegments, type GuidedSong } from './musicSongs';
 
 export const RHYTHM_KEYS = ['KeyS', 'KeyD', 'KeyF', 'KeyJ', 'KeyK'] as const;
 export const RHYTHM_KEY_LABELS = ['S', 'D', 'F', 'J', 'K'] as const;
 export const RHYTHM_INTRO = 2;
 export const MAX_RHYTHM_HEALTH = 9;
-export const RHYTHM_TRAVEL = 1.55;
+export const RHYTHM_TRAVEL = 2.35;
 
-const PERFECT_WINDOW = 0.085;
-const HIT_WINDOW = 0.19;
-const HOLD_END_TOLERANCE = 0.22;
+const PERFECT_WINDOW = 0.135;
+const HIT_WINDOW = 0.30;
+const HOLD_END_TOLERANCE = 0.34;
+const HOLD_COMPLETE_RATIO = 0.65;
 const HOLD_TICK_SEC = 0.15;
 const STREAK_STEP = 5;
 const GASP_STEP = 3;
@@ -35,6 +36,7 @@ export interface Meteor {
   endTime: number;
   holdDuration: number;
   midi: number;
+  bpm: number;
 }
 
 export interface RhythmTile {
@@ -57,6 +59,7 @@ export interface StrikeOutcome {
   midi: number;
   isHold: boolean;
   perfect: boolean;
+  meteorId: number;
 }
 
 export interface RhythmFrame {
@@ -82,21 +85,31 @@ export interface RhythmFrame {
   crowdCue: CrowdCue | null;
   crowdCueId: number;
   countdown: number;
+  phaseLabel: string | null;
+  phaseIndex: number;
+  activeBpm: number;
 }
 
 export function buildMeteorChart(song: GuidedSong): readonly Meteor[] {
-  const secondsPerBeat = 60 / song.bpm;
-  let time = secondsPerBeat;
+  let currentBpm = song.bpm;
+  let time = 60 / currentBpm;
   const pitches = [...new Set(song.notes.map(({ midi }) => midi))].sort((a, b) => a - b);
 
-  const rawChart = song.notes.map(({ midi, beats, holdBeats }, id) => {
+  const rawChart = song.notes.map(({ midi, beats, holdBeats, bpm, atSec }, id) => {
+    if (bpm !== undefined && bpm > 0) {
+      currentBpm = bpm;
+    }
+    const secondsPerBeat = 60 / currentBpm;
+    if (atSec !== undefined) {
+      time = atSec;
+    }
     const pitchIdx = Math.max(0, pitches.indexOf(midi));
     const lane = Math.min(
       RHYTHM_KEYS.length - 1,
       Math.floor((RHYTHM_KEYS.length * pitchIdx) / Math.max(1, pitches.length)),
     );
     const defaultHoldBeats =
-      beats >= 1.25 ? Math.min(beats * 0.72, 2.0) : 0;
+      beats >= 1.5 ? Math.min(beats * 0.65, 2.0) : 0;
     const resolvedHoldBeats = holdBeats ?? defaultHoldBeats;
     const holdDuration =
       resolvedHoldBeats > 0 ? Number((resolvedHoldBeats * secondsPerBeat).toFixed(4)) : 0;
@@ -107,6 +120,7 @@ export function buildMeteorChart(song: GuidedSong): readonly Meteor[] {
       endTime: time + holdDuration,
       holdDuration,
       midi,
+      bpm: currentBpm,
     };
     time += beats * secondsPerBeat;
     return note;
@@ -139,6 +153,7 @@ interface TrackedHold {
 
 export class MeteorRhythm {
   private readonly chart: readonly Meteor[];
+  private readonly segments: ReturnType<typeof getSongAudioSegments>;
   private readonly statuses: NoteStatus[];
   private readonly activeHolds = new Map<number, TrackedHold>();
   private time = -RHYTHM_INTRO;
@@ -162,6 +177,7 @@ export class MeteorRhythm {
   private finished = false;
 
   constructor(readonly song: GuidedSong) {
+    this.segments = getSongAudioSegments(song);
     this.chart = buildMeteorChart(song);
     this.statuses = this.chart.map(() => 'pending');
     if (this.chart.length === 0) {
@@ -182,7 +198,7 @@ export class MeteorRhythm {
         hold.ticksAwarded = totalTicks;
         this.score += deltaTicks * 15;
       }
-      if (this.time >= hold.note.endTime - 0.06) {
+      if (this.time >= hold.note.endTime - 0.08) {
         this.completeHold(lane, hold.note, true);
       }
     }
@@ -232,7 +248,7 @@ export class MeteorRhythm {
     this.streak++;
     this.missStreak = 0;
     this.bestStreak = Math.max(this.streak, this.bestStreak);
-    const perfect = delta <= Math.min(PERFECT_WINDOW, window * 0.7);
+    const perfect = delta <= Math.min(PERFECT_WINDOW, window * 0.72);
     this.score += (perfect ? 100 : 70) + Math.min(this.streak - 1, 20) * 5;
 
     const milestone = this.streak % STREAK_STEP === 0;
@@ -264,13 +280,19 @@ export class MeteorRhythm {
     }
 
     this.scheduleCompletionIfAllResolved(this.time);
-    return { midi: note.midi, isHold: note.holdDuration > 0, perfect };
+    return { midi: note.midi, isHold: note.holdDuration > 0, perfect, meteorId: note.id };
   }
 
   release(lane: number): void {
     const hold = this.activeHolds.get(lane);
     if (!hold) return;
-    const completed = this.time >= hold.note.endTime - HOLD_END_TOLERANCE;
+    const holdRatio =
+      hold.note.holdDuration > 0
+        ? Math.max(0, Math.min(1, (this.time - hold.note.time) / hold.note.holdDuration))
+        : 1;
+    const completed =
+      this.time >= hold.note.endTime - HOLD_END_TOLERANCE ||
+      holdRatio >= HOLD_COMPLETE_RATIO;
     this.completeHold(lane, hold.note, completed);
     this.scheduleCompletionIfAllResolved(this.time);
   }
@@ -312,6 +334,8 @@ export class MeteorRhythm {
       });
     }
 
+    const segmentInfo = this.activeSegmentInfo();
+
     return {
       title: this.song.title,
       tiles,
@@ -335,7 +359,38 @@ export class MeteorRhythm {
       crowdCue: this.crowdCue,
       crowdCueId: this.crowdCueId,
       countdown: Math.max(0, Math.ceil(-this.time)),
+      phaseLabel: segmentInfo.label,
+      phaseIndex: segmentInfo.index,
+      activeBpm: this.resolveActiveBpm(),
     };
+  }
+
+  private activeSegmentInfo(): { index: number; label: string | null } {
+    if (this.segments.length === 0) return { index: 0, label: null };
+    const t = Math.max(0, this.time);
+    let acc = 0;
+    for (let i = 0; i < this.segments.length; i++) {
+      acc += this.segments[i].durationSec;
+      if (t < acc) {
+        return { index: i, label: this.segments[i].label ?? null };
+      }
+    }
+    const lastIdx = this.segments.length - 1;
+    return { index: lastIdx, label: this.segments[lastIdx].label ?? null };
+  }
+
+  private resolveActiveBpm(): number {
+    const t = Math.max(0, this.time);
+    let bpm = this.song.bpm;
+    for (let i = 0; i < this.chart.length; i++) {
+      const note = this.chart[i];
+      if (note.time <= t) {
+        bpm = note.bpm;
+      } else {
+        break;
+      }
+    }
+    return bpm;
   }
 
   private tileProgress(targetTime: number): number {

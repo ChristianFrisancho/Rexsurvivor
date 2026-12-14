@@ -14,12 +14,14 @@ const INSTRUMENT_LABEL = {
   SYNTH: 'Sintetizador',
 } as const;
 const DEBRIS = [
-  [-30, -32],
-  [7, -36],
-  [34, -15],
-  [27, 22],
-  [-19, 29],
-  [-37, 1],
+  [-34, -34],
+  [8, -38],
+  [38, -16],
+  [30, 26],
+  [-22, 32],
+  [-40, 2],
+  [-28, 16],
+  [22, -28],
 ] as const;
 
 const FEEDBACK_TEXT: Record<RhythmFrame['feedback'], string> = {
@@ -48,8 +50,18 @@ function computeRhythmRank(hits: number, total: number, health: number): string 
 
 export class RhythmStage {
   private readonly root: HTMLElement;
+  private readonly shell: HTMLElement;
   private readonly previousFocus: HTMLElement | null;
+  private readonly livePhase: HTMLElement;
+  private readonly headerLabel: HTMLElement;
   private readonly title: HTMLElement;
+  private readonly pickerEl: HTMLElement;
+  private readonly setlistEl: HTMLElement;
+  private readonly statsEl: HTMLElement;
+  private readonly footerEl: HTMLElement;
+  private readonly pickerCards = new Map<string, HTMLButtonElement>();
+  private readonly pickerBtn: HTMLButtonElement;
+  private readonly restartBtn: HTMLButtonElement;
   private readonly songSelect: HTMLSelectElement;
   private readonly songMeta: HTMLElement;
   private readonly score: HTMLElement;
@@ -59,6 +71,7 @@ export class RhythmStage {
   private readonly healthRowEl: HTMLElement;
   private readonly healthPips: HTMLElement[] = [];
   private readonly countdown: HTMLElement;
+  private readonly phaseBanner: HTMLElement;
   private readonly feedback: HTMLElement;
   private readonly board: HTMLElement;
   private readonly result: HTMLElement;
@@ -75,12 +88,17 @@ export class RhythmStage {
   private readonly tiles = new Map<number, HTMLElement>();
   private readonly events = new AbortController();
   private readonly activePointers = new Map<number, number>();
+  private readonly songs: readonly GuidedSong[];
+  private selectedSong: GuidedSong;
   private lastFeedbackId: number | null = null;
   private lastFeedback: RhythmFrame['feedback'] | null = null;
   private lastCrowdCueId = 0;
   private lastCrashEventId = 0;
+  private lastPhaseIndex = 0;
   private finished = false;
   private crashTimerId: number | null = null;
+  private phaseBannerTimerId: number | null = null;
+  private readonly laneFireTimers = new Map<number, number>();
 
   constructor(
     host: HTMLElement,
@@ -90,7 +108,12 @@ export class RhythmStage {
     onExit: () => void,
     songs: readonly GuidedSong[],
     onSelectSong: (song: GuidedSong) => void,
+    onOpenPicker: () => void,
   ) {
+    this.songs = songs;
+    this.selectedSong =
+      songs.find((s) => s.id === 'ost_taqueria_frenetica') ?? songs[0];
+
     const document = host.ownerDocument;
     this.previousFocus =
       document.activeElement instanceof HTMLElement
@@ -102,21 +125,29 @@ export class RhythmStage {
     this.root.setAttribute('aria-label', 'Piano Tiles · Cañón Doble');
     this.root.innerHTML = `
       <aside class="rex-rhythm-live" aria-hidden="true">
-        <span>Cañón Doble · En vivo</span>
+        <span data-stage="livePhase">Cañón Doble · En vivo</span>
         <strong>Dúo Jurásico vs Meteoritos</strong>
       </aside>
-      <div class="rex-rhythm-shell">
+      <div class="rex-rhythm-shell" data-stage="shell">
         <header class="rex-rhythm-header">
           <div class="rex-rhythm-heading">
-            <p class="rex-rhythm-label">Piano Tiles · Cañón Láser Doble</p>
+            <p class="rex-rhythm-label" data-stage="headerLabel">Piano Tiles · Cañón Láser Doble</p>
             <h2 data-stage="title">Piano Tiles</h2>
           </div>
           <div class="rex-rhythm-actions" data-stage="toolbar">
+            <button type="button" data-action="picker">Elegir</button>
             <button type="button" data-action="restart">Reiniciar</button>
             <button type="button" data-action="exit">Salir</button>
           </div>
         </header>
-        <div class="rex-rhythm-setlist">
+        <section class="rex-rhythm-picker" data-stage="picker" aria-label="Elegir canción" hidden>
+          <p class="rex-picker-intro">Elige la música del concierto antes de disparar el Cañón Doble:</p>
+          <div class="rex-picker-list" data-stage="pickerList"></div>
+          <div class="rex-picker-cta">
+            <button type="button" class="rex-picker-start" data-action="start-selected">▶ ¡INICIAR CAÑÓN DOBLE!</button>
+          </div>
+        </section>
+        <div class="rex-rhythm-setlist" data-stage="setlist">
           <label>Repertorio <select data-stage="song"></select></label>
           <span data-stage="songMeta"></span>
         </div>
@@ -124,7 +155,7 @@ export class RhythmStage {
           <span class="rex-rhythm-health-label">❤️ Escudo <strong data-stage="healthCount">9 / 9</strong></span>
           <div class="rex-rhythm-pips" data-stage="pips" aria-hidden="true"></div>
         </div>
-        <div class="rex-rhythm-stats">
+        <div class="rex-rhythm-stats" data-stage="stats">
           <div><span>Puntos</span><strong data-stage="score">0</strong></div>
           <div><span>Racha</span><strong data-stage="streak">0</strong></div>
           <div><span>Aciertos</span><strong data-stage="hits">0 / 0</strong></div>
@@ -132,6 +163,7 @@ export class RhythmStage {
         <div class="rex-rhythm-board" data-stage="board">
           <div class="rex-rhythm-rail" data-stage="rail" aria-hidden="true"></div>
           <div class="rex-rhythm-effects" data-stage="effects" aria-hidden="true"></div>
+          <div class="rex-rhythm-phase-banner" data-stage="phaseBanner" role="status" hidden></div>
           <div class="rex-rhythm-countdown" data-stage="countdown" role="status" hidden></div>
           <div class="rex-rhythm-pads" data-stage="pads" role="group" aria-label="Teclas de Piano Tiles"></div>
         </div>
@@ -145,29 +177,77 @@ export class RhythmStage {
           <p data-stage="resultHealth"></p>
           <div class="rex-rhythm-actions">
             <button type="button" data-action="restart">Volver a tocar</button>
+            <button type="button" data-action="picker">Elegir otra canción</button>
             <button type="button" data-action="exit">Salir</button>
           </div>
         </div>
-        <footer class="rex-rhythm-footer">
+        <footer class="rex-rhythm-footer" data-stage="footer">
           <div class="rex-rhythm-announcer">
             <p class="rex-rhythm-feedback" data-stage="feedback" role="status" aria-live="polite">¡Defiende el escenario con el Cañón Doble!</p>
-            <p class="rex-rhythm-hint">Teclas S · D · F · J · K (mantén en notas largas). ¡9 impactos de meteorito = Derrota!</p>
+            <p class="rex-rhythm-hint">Teclas S · D · F · J · K (mantén en barras largas). ¡9 impactos de meteorito = Derrota!</p>
           </div>
         </footer>
       </div>`;
 
     const part = (name: string) =>
       this.root.querySelector<HTMLElement>(`[data-stage="${name}"]`)!;
+    this.shell = part('shell');
+    this.livePhase = part('livePhase');
+    this.headerLabel = part('headerLabel');
     this.title = part('title');
+    this.pickerEl = part('picker');
+    const pickerList = part('pickerList');
+    this.setlistEl = part('setlist');
+    this.statsEl = part('stats');
+    this.footerEl = part('footer');
+    this.toolbar = part('toolbar');
+    this.pickerBtn = this.toolbar.querySelector<HTMLButtonElement>('[data-action="picker"]')!;
+    this.restartBtn = this.toolbar.querySelector<HTMLButtonElement>('[data-action="restart"]')!;
     this.songSelect = this.root.querySelector<HTMLSelectElement>('[data-stage="song"]')!;
     this.songMeta = part('songMeta');
+
+    const { signal } = this.events;
     const setlist = new Map(songs.map((song) => [song.id, song]));
     for (const song of songs) {
       const option = document.createElement('option');
       option.value = song.id;
       option.textContent = song.title;
       this.songSelect.append(option);
+
+      const isFeatured = song.id === 'ost_taqueria_frenetica';
+      const card = document.createElement('button');
+      card.type = 'button';
+      card.className = isFeatured ? 'rex-picker-card is-featured' : 'rex-picker-card';
+      card.dataset.songId = song.id;
+      const metaBadge = song.difficultyLabel ?? `${song.bpm} BPM`;
+      const desc = isFeatured
+        ? 'Acto 1: La Taquería (2:52) ➔ Acto 2: ¡Alerta Frenética! (1:04)'
+        : `${INSTRUMENT_LABEL[song.instrument]} · ${song.bpm} BPM · ${song.notes.length} meteoritos`;
+      card.innerHTML = `
+        <div class="rex-picker-card-top">
+          <strong>${song.title}</strong>
+          <span class="rex-picker-badge">${metaBadge}</span>
+        </div>
+        <span class="rex-picker-card-sub">${desc}</span>`;
+      card.addEventListener(
+        'click',
+        () => {
+          this.selectPickerSong(song);
+        },
+        { signal },
+      );
+      card.addEventListener(
+        'dblclick',
+        () => {
+          this.selectPickerSong(song);
+          onSelectSong(song);
+        },
+        { signal },
+      );
+      this.pickerCards.set(song.id, card);
+      pickerList.append(card);
     }
+
     this.songSelect.addEventListener(
       'change',
       () => {
@@ -177,7 +257,7 @@ export class RhythmStage {
           this.root.focus({ preventScroll: true });
         }
       },
-      { signal: this.events.signal },
+      { signal },
     );
 
     this.score = part('score');
@@ -194,6 +274,7 @@ export class RhythmStage {
     }
 
     this.countdown = part('countdown');
+    this.phaseBanner = part('phaseBanner');
     this.feedback = part('feedback');
     this.board = part('board');
     this.result = part('result');
@@ -203,13 +284,11 @@ export class RhythmStage {
     this.resultHits = part('resultHits');
     this.resultBest = part('resultBest');
     this.resultHealth = part('resultHealth');
-    this.toolbar = part('toolbar');
     this.effects = part('effects');
     this.root.style.setProperty('--rhythm-strike', `${STRIKE_PERCENT}%`);
 
     const rail = part('rail');
     const pads = part('pads');
-    const { signal } = this.events;
 
     const releasePointer = (ev: PointerEvent) => {
       const lane = this.activePointers.get(ev.pointerId);
@@ -228,13 +307,11 @@ export class RhythmStage {
       column.dataset.lane = String(lane);
       column.dataset.key = key;
 
-      // Continuous plasma twin beams shown while sustaining a hold note
       const holdBeamWrap = document.createElement('div');
       holdBeamWrap.className = 'rex-rhythm-hold-beams';
       holdBeamWrap.innerHTML =
         '<span class="rex-rhythm-hold-beam-l"></span><span class="rex-rhythm-hold-beam-r"></span>';
 
-      // Twin-barrel lane turret cannon graphic
       const emitter = document.createElement('div');
       emitter.className = 'rex-rhythm-emitter';
       emitter.innerHTML = '<i></i><i></i>';
@@ -297,8 +374,77 @@ export class RhythmStage {
     this.root.querySelectorAll('[data-action="exit"]').forEach((button) => {
       button.addEventListener('click', onExit, { signal });
     });
+    this.root.querySelectorAll('[data-action="picker"]').forEach((button) => {
+      button.addEventListener('click', onOpenPicker, { signal });
+    });
+    this.root
+      .querySelector('[data-action="start-selected"]')
+      ?.addEventListener(
+        'click',
+        () => {
+          onSelectSong(this.selectedSong);
+        },
+        { signal },
+      );
 
     host.append(this.root);
+    this.root.focus({ preventScroll: true });
+  }
+
+  private selectPickerSong(song: GuidedSong): void {
+    this.selectedSong = song;
+    for (const [id, card] of this.pickerCards.entries()) {
+      card.classList.toggle('is-selected', id === song.id);
+    }
+  }
+
+  showPicker(defaultSongId?: string): void {
+    const chosen =
+      (defaultSongId && this.songs.find((s) => s.id === defaultSongId)) ??
+      this.songs.find((s) => s.id === 'ost_taqueria_frenetica') ??
+      this.songs[0];
+    if (chosen) {
+      this.selectPickerSong(chosen);
+    }
+
+    this.finished = false;
+    this.resetEffects();
+    this.tiles.forEach((el) => el.remove());
+    this.tiles.clear();
+
+    this.shell.classList.add('is-picking');
+    this.pickerEl.hidden = false;
+    this.setlistEl.hidden = true;
+    this.healthRowEl.hidden = true;
+    this.statsEl.hidden = true;
+    this.board.hidden = true;
+    this.result.hidden = true;
+    this.footerEl.hidden = true;
+    this.toolbar.hidden = false;
+    this.pickerBtn.hidden = true;
+    this.restartBtn.hidden = true;
+
+    setText(this.headerLabel, 'PIANO TILES · REPERTORIO');
+    setText(this.title, 'Elige una música para despegar');
+    setText(this.livePhase, 'Cañón Doble · Listo');
+    this.root.focus({ preventScroll: true });
+  }
+
+  showGameplay(song: GuidedSong): void {
+    this.finished = false;
+    this.shell.classList.remove('is-picking');
+    this.pickerEl.hidden = true;
+    this.setlistEl.hidden = false;
+    this.healthRowEl.hidden = false;
+    this.statsEl.hidden = false;
+    this.board.hidden = false;
+    this.result.hidden = true;
+    this.footerEl.hidden = false;
+    this.toolbar.hidden = false;
+    this.pickerBtn.hidden = false;
+    this.restartBtn.hidden = false;
+    setText(this.headerLabel, 'PIANO TILES · CAÑÓN LÁSER DOBLE');
+    this.setSong(song);
     this.root.focus({ preventScroll: true });
   }
 
@@ -310,11 +456,12 @@ export class RhythmStage {
   }
 
   setSong(song: GuidedSong): void {
+    this.selectedSong = song;
     this.songSelect.value = song.id;
-    const extra = song.audioUrl ? ' · OST Completo' : '';
+    const extra = song.audioSegments?.length || song.audioUrl ? ' · OST Completo' : '';
     setText(
       this.songMeta,
-      `${INSTRUMENT_LABEL[song.instrument]} · ${song.bpm} BPM · ${song.notes.length} notas${extra}`,
+      `${INSTRUMENT_LABEL[song.instrument]} · ${song.bpm} BPM · ${song.notes.length} meteoritos${extra}`,
     );
     this.resetEffects();
   }
@@ -326,6 +473,18 @@ export class RhythmStage {
     setText(this.score, String(frame.score));
     setText(this.streak, String(frame.streak));
     setText(this.hits, `${frame.hits} / ${frame.total}`);
+
+    if (frame.phaseLabel) {
+      setText(this.livePhase, frame.phaseLabel);
+      if (frame.phaseIndex !== this.lastPhaseIndex) {
+        this.lastPhaseIndex = frame.phaseIndex;
+        if (frame.phaseIndex > 0 && frame.countdown <= 0) {
+          this.showPhaseBanner(`☄️ ${frame.phaseLabel}`);
+        }
+      }
+    } else {
+      setText(this.livePhase, 'Cañón Doble · En vivo');
+    }
 
     // Update 9-HP Shield Pips
     setText(this.healthCountEl, `${frame.health} / ${frame.maxHealth}`);
@@ -341,7 +500,6 @@ export class RhythmStage {
       button.disabled = frame.countdown > 0 || frame.finished;
     }
 
-    // Highlight lanes currently firing continuous plasma hold beams
     const holdSet = new Set(frame.activeHoldLanes);
     for (let i = 0; i < this.lanes.length; i++) {
       this.lanes[i].classList.toggle('is-hold-active', holdSet.has(i));
@@ -358,17 +516,19 @@ export class RhythmStage {
         el = this.root.ownerDocument.createElement('span');
         el.className = tile.isHold ? 'rex-rhythm-tile is-hold' : 'rex-rhythm-tile';
         el.innerHTML = tile.isHold
-          ? '<span class="rex-tile-hold-fill"></span><span class="rex-tile-core">☄</span>'
-          : '<span class="rex-tile-core">☄</span>';
+          ? '<span class="rex-tile-hold-fill"></span><span class="rex-hold-tag">MANTÉN</span><span class="rex-tile-meteor is-mega" aria-hidden="true"><span class="rex-meteor-flame"></span><span class="rex-meteor-rock"></span></span>'
+          : '<span class="rex-tile-meteor" aria-hidden="true"><span class="rex-meteor-flame"></span><span class="rex-meteor-rock"></span></span>';
         lane.append(el);
         this.tiles.set(tile.id, el);
       }
+
+      el.classList.toggle('is-near', !tile.holding && tile.progress >= 0.72);
 
       if (tile.isHold) {
         const headPct = Math.min(STRIKE_PERCENT + 4, tile.progress * STRIKE_PERCENT);
         const rawTailPct = tile.tailProgress * STRIKE_PERCENT;
         const topPct = Math.max(-18, rawTailPct);
-        const heightPct = Math.max(7, headPct - topPct);
+        const heightPct = Math.max(9, headPct - topPct);
         el.style.top = `${topPct}%`;
         el.style.height = `${heightPct}%`;
         el.classList.toggle('is-holding', tile.holding);
@@ -445,6 +605,14 @@ export class RhythmStage {
       window.clearTimeout(this.crashTimerId);
       this.crashTimerId = null;
     }
+    if (this.phaseBannerTimerId !== null) {
+      window.clearTimeout(this.phaseBannerTimerId);
+      this.phaseBannerTimerId = null;
+    }
+    for (const timerId of this.laneFireTimers.values()) {
+      window.clearTimeout(timerId);
+    }
+    this.laneFireTimers.clear();
     const restoreFocus = this.root.contains(this.root.ownerDocument.activeElement);
     this.events.abort();
     this.tiles.clear();
@@ -455,13 +623,30 @@ export class RhythmStage {
     }
   }
 
+  private showPhaseBanner(text: string): void {
+    setText(this.phaseBanner, text);
+    this.phaseBanner.hidden = false;
+    this.phaseBanner.classList.remove('is-active');
+    void this.phaseBanner.offsetWidth;
+    this.phaseBanner.classList.add('is-active');
+    if (this.phaseBannerTimerId !== null) {
+      window.clearTimeout(this.phaseBannerTimerId);
+    }
+    this.phaseBannerTimerId = window.setTimeout(() => {
+      this.phaseBanner.hidden = true;
+      this.phaseBanner.classList.remove('is-active');
+    }, 2600);
+  }
+
   private resetEffects(): void {
     this.effects.replaceChildren();
     this.lastFeedbackId = null;
     this.lastCrowdCueId = 0;
     this.lastCrashEventId = 0;
+    this.lastPhaseIndex = 0;
+    this.phaseBanner.hidden = true;
     for (const lane of this.lanes) {
-      lane.classList.remove('is-hold-active', 'is-pressed');
+      lane.classList.remove('is-hold-active', 'is-pressed', 'is-firing');
     }
     for (const btn of this.laneButtons) {
       btn.classList.remove('is-pressed');
@@ -469,6 +654,19 @@ export class RhythmStage {
   }
 
   private fireDualLaser(impact: MeteorImpact): void {
+    const laneEl = this.lanes[impact.lane];
+    if (laneEl) {
+      laneEl.classList.add('is-firing');
+      const prevTimer = this.laneFireTimers.get(impact.lane);
+      if (prevTimer !== undefined) window.clearTimeout(prevTimer);
+      this.laneFireTimers.set(
+        impact.lane,
+        window.setTimeout(() => {
+          laneEl.classList.remove('is-firing');
+        }, 160),
+      );
+    }
+
     const document = this.root.ownerDocument;
     const shot = document.createElement('div');
     shot.className = 'rex-rhythm-shot';
@@ -483,6 +681,8 @@ export class RhythmStage {
     beamR.className = 'rex-rhythm-beam rex-rhythm-beam-r';
     const muzzle = document.createElement('span');
     muzzle.className = 'rex-rhythm-muzzle';
+    const ring = document.createElement('span');
+    ring.className = 'rex-rhythm-ring';
     const burst = document.createElement('span');
     burst.className = 'rex-rhythm-burst';
     for (const [dx, dy] of DEBRIS) {
@@ -491,7 +691,7 @@ export class RhythmStage {
       fragment.style.setProperty('--dy', `${dy}px`);
       burst.append(fragment);
     }
-    shot.append(beamL, beamR, muzzle, burst);
+    shot.append(beamL, beamR, muzzle, ring, burst);
     shot.addEventListener('animationend', (event) => {
       if (event.target === shot) shot.remove();
     });

@@ -3,7 +3,7 @@
 [![Live Demo](https://img.shields.io/badge/Live%20Demo-AWS%20Amplify-DD344C?style=for-the-badge&logo=awsamplify&logoColor=white)](https://rexsurvivor.amplify.app/)
 [![Amazon Bedrock](https://img.shields.io/badge/GenAI-Amazon%20Bedrock%20Nova%20Micro-01A88D?style=for-the-badge&logo=amazonaws&logoColor=white)](#3-aws-serverless--generative-ai-architecture)
 [![3D Engine](https://img.shields.io/badge/Engine-Three.js%20r187%20%2B%20Rapier3D%20WASM-0F172A?style=for-the-badge&logo=threedotjs&logoColor=white)](#2-innovation--engineering-efficiency-metrics)
-[![Tests](https://img.shields.io/badge/Vitest-30%20Suites%20%7C%20119%20Passing-16A34A?style=for-the-badge&logo=vitest&logoColor=white)](#4-quickstart--verification)
+[![Tests](https://img.shields.io/badge/Vitest-30%20Suites%20%7C%20120%20Passing-16A34A?style=for-the-badge&logo=vitest&logoColor=white)](#4-quickstart--verification)
 
 **RexSurvivor 3D** is an open-source **3D cooperative crisis-management, team-building, and logic-puzzle web platform** disguised as a fast-paced prehistoric survival game. Powered by **Three.js r187**, **Rapier3D WASM**, procedural **Python (`NumPy + Pillow`)** PBR/audio synthesis, and a **5-service AWS Serverless + Amazon Bedrock** backend, it runs instantly at 60 FPS in any desktop browser with zero downloads and near-zero cloud operating cost.
 
@@ -51,15 +51,15 @@ All metrics below are verified from [`npm test`](./package.json) and production 
 | **Procedural PBR Pipeline** | Python `NumPy` + `Pillow` ([`scripts/generate_assets.py`](./scripts/generate_assets.py)) | **44** seamless 512px PBR textures (`albedo`, `normal`, `roughness`) in `public/textures/` |
 | **Audio Synthesis Engine** | Procedural Web Audio + embedded WAV ([`AudioSystem.ts`](./src/systems/AudioSystem.ts)) | **20** procedural WAV SFX + adaptive **30s** frantic (`Frentic_Music.wav`) & **Pterodactyl battle** stems |
 | **Real-Time 3D & Physics** | Three.js r187 WebGL + UnrealBloom + **Rapier3D WASM** | Rigid-body physics, character controllers, capsule colliders & organic dino gaits at **60 FPS** |
-| **Runtime Optimization** | Pooled HTML HUD nodes ([`HudOverlay.ts`](./src/ui/HudOverlay.ts)), zero-GC loops | Only `1.95 kB` HTML + `456.87 kB` gzip app JS + `146.61 kB` gzip Three.js (`1,644.49 kB` gzip Rapier WASM) |
-| **Strict Schema & Quality** | TypeScript strict mode (`tsc --noEmit`), **Zod v4**, Vitest | **0** type errors · **30** test suites · **119** automated passing unit & physics tests |
+| **Runtime Optimization** | Pooled HTML HUD nodes ([`HudOverlay.ts`](./src/ui/HudOverlay.ts)), zero-GC loops | Only `1.95 kB` HTML + `462.22 kB` gzip app JS + `146.64 kB` gzip Three.js (`1,644.49 kB` gzip Rapier WASM) |
+| **Strict Schema & Quality** | TypeScript strict mode (`tsc --noEmit`), **Zod v4**, Vitest | **0** type errors · **30** test suites · **120** automated passing unit & physics tests |
 
 ### Game Modes & Controls
 - **Difficulty Presets:** `Normal` (`4:00`), `Volcánico` (`3:15` faster hazards), and `Extinción` (`2:30` intense survival, triggering frantic 30s countdown & distinct Pterodactyl attack battle audio).
 - **1 Jugador (Misión Sombrero + Dinobot):** Transfer the Chef Hat (`Q` / `Shift` / Gamepad `Y`/`LB`/`RB`) with a choreographed head-flick → foot-catch → head-kick animation while Dinobot harvests and defends.
 - **2 Jugadores Local:** Split co-op on keyboard (`WASD + E + Q/F` vs. `Arrows + Enter + Shift`) or dual USB/Bluetooth gamepads.
 - **Mundo Abierto (Exploración Libre):** Timerless open valley with automatic `localStorage` persistence for Golden Relics, breakable boulders, and 3 Dimensional Puzzle Realms.
-- **Mundo de la Música (Chill Mode & Piano Tiles Dual Cannon Concert):** Interactive 25-key 2-octave playable 3D stage with dancing dinosaurs, complete end-to-end game OST playback (`Base_Music.wav` & `Frentic_Music.wav`) + guided songs, and a **5-lane Piano Tiles** (`S · D · F · J · K`) mode featuring large interactive keys, sustained hold bars, a **3D Dual Laser Cannon** firing twin beams at meteorites, and **9-HP shield** survival.
+- **Mundo de la Música (Chill Mode & Piano Tiles Dual Cannon Concert):** Interactive 25-key 2-octave playable 3D stage with dancing dinosaurs, pre-start song selector including **Combinado: La Taquería + Alerta Frenética (`3:56`)**, full **La Taquería Jurásica (`2:52`)**, and **Alerta Frenética (`1:04`)** OST tracks, visible **3D falling fiery meteorites**, an upgraded **Dual Laser Cannon** with shatter explosions, and forgiving **5-lane Piano Tiles** (`S · D · F · J · K`) with sustained hold bars and **9-HP shield** survival.
 - **Utilities:** Return Home (`H` or click Radar Mini-Map), Cycle 3D Camera (`C`), Zoom (Mouse Wheel), Audio Mute (`M`), Pause (`Esc` / `P`).
 
 ---
@@ -121,7 +121,7 @@ npm run dev               # Starts Vite dev server at http://localhost:5173
 
 ```bash
 npm run typecheck   # Strict TypeScript check (tsc --noEmit)
-npm test            # Vitest suite (30 suites, 119 unit, AWS/Lambda, & Rapier3D physics tests)
+npm test            # Vitest suite (30 suites, 120 unit, AWS/Lambda, & Rapier3D physics tests)
 npm run build       # Production Vite bundle in dist/
 ```
 

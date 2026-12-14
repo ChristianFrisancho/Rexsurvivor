@@ -89,7 +89,7 @@ it('equips each dinosaur independently and preserves phase across tempo changes'
   }
 });
 
-it('fires 3D dual cannon beams, sustains hold beams, and emits meteor crash explosions cleanly', () => {
+it('syncs 3D falling meteorites, fires dual laser aura beams + shatter debris, and cleans up cleanly', () => {
   const physics = { addStaticCylinder: vi.fn(), addStaticOrientedBox: vi.fn() };
   const emitBurst = vi.fn();
   const world = new MusicWorld3D(new Scene(), physics, { emitBurst });
@@ -98,11 +98,45 @@ it('fires 3D dual cannon beams, sustains hold beams, and emits meteor crash expl
     expect(world['cannonGroup'].visible).toBe(false);
     world.setRhythmConcert(true);
     expect(world['cannonGroup'].visible).toBe(true);
+    expect(world['shieldArcMesh'].visible).toBe(true);
 
-    world.fireDualCannon(2, true, false);
+    world.syncRhythmMeteors(
+      [
+        {
+          id: 10,
+          lane: 2,
+          progress: 0.72,
+          tailProgress: 0.72,
+          isHold: false,
+          holding: false,
+          holdRatio: 0,
+        },
+        {
+          id: 11,
+          lane: 4,
+          progress: 0.92,
+          tailProgress: 0.45,
+          isHold: true,
+          holding: true,
+          holdRatio: 0.5,
+        },
+      ],
+      0.016,
+      1.0,
+    );
+
+    const visibleSlots = world['meteorPool'].filter((s) => s.group.visible);
+    expect(visibleSlots).toHaveLength(2);
+    expect(visibleSlots.find((s) => s.tileId === 10)?.holdRing.visible).toBe(false);
+    expect(visibleSlots.find((s) => s.tileId === 11)?.holdRing.visible).toBe(true);
+
+    world.fireDualCannon(2, true, false, 10);
     expect(world['beamL'].visible).toBe(true);
     expect(world['beamR'].visible).toBe(true);
+    expect(world['beamAuraL'].visible).toBe(true);
+    expect(world['beamAuraR'].visible).toBe(true);
     expect(world['cannonShockRing'].visible).toBe(true);
+    expect(world['shatterDebrisPool'].some((d) => d.mesh.visible && d.life > 0)).toBe(true);
     expect(emitBurst).toHaveBeenCalled();
 
     emitBurst.mockClear();
@@ -117,6 +151,12 @@ it('fires 3D dual cannon beams, sustains hold beams, and emits meteor crash expl
     world.triggerMeteorCrash(1, true);
     expect(world['crashShockRing'].visible).toBe(true);
     expect(emitBurst).toHaveBeenCalledTimes(3);
+
+    world.setRhythmConcert(false);
+    expect(world['cannonGroup'].visible).toBe(false);
+    expect(world['shieldArcMesh'].visible).toBe(false);
+    expect(world['meteorPool'].every((s) => !s.group.visible)).toBe(true);
+    expect(world['beamAuraL'].visible).toBe(false);
   } finally {
     world.dispose();
   }

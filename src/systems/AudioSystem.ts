@@ -7,6 +7,7 @@ import {
   type DinoVocalSpecies,
 } from '../domain/atmosphereAndAudioLogic';
 import { MUSIC_GROOVES, type MusicGroove } from '../domain/musicGrooves';
+import type { ConcertAudioSegment } from '../domain/musicSongs';
 import {
   midiToFrequency,
   type InstrumentId,
@@ -131,7 +132,12 @@ class HybridAudioSystem {
   private baseMusic: HTMLAudioElement | null = null;
   private dangerMusic: HTMLAudioElement | null = null;
   private concertAudio: HTMLAudioElement | null = null;
-  private concertAudioUrl = '';
+  private concertPool = new Map<string, HTMLAudioElement>();
+  private concertSegments: readonly ConcertAudioSegment[] = [];
+  private concertSegmentOffsets: number[] = [];
+  private concertSegmentIndex = 0;
+  private concertRunId = 0;
+  private concertEnded = false;
   private concertPlaying = false;
   private concertPaused = false;
   private readonly buffers = new Map<SoundKey, AudioBuffer>();
@@ -194,55 +200,116 @@ class HybridAudioSystem {
     this.dangerMusic.preload = 'auto';
   }
 
-  private ensureConcertAudio(url: string): HTMLAudioElement | null {
+  private getOrCreateConcertAudio(url: string): HTMLAudioElement | null {
     if (typeof Audio === 'undefined') return null;
-    if (!this.concertAudio || this.concertAudioUrl !== url) {
-      if (this.concertAudio) {
-        this.concertAudio.pause();
-      }
-      this.concertAudio = new Audio(url);
-      this.concertAudio.loop = false;
-      this.concertAudio.preload = 'auto';
-      this.concertAudioUrl = url;
+    let audio = this.concertPool.get(url);
+    if (!audio) {
+      audio = new Audio(url);
+      audio.loop = false;
+      audio.preload = 'auto';
+      this.concertPool.set(url, audio);
     }
-    return this.concertAudio;
+    return audio;
   }
 
   prepareConcertTrack(url: string): void {
+    this.prepareConcertPlaylist([{ url, durationSec: 0 }]);
+  }
+
+  prepareConcertPlaylist(segments: readonly ConcertAudioSegment[]): void {
     this.unlock();
-    const audio = this.ensureConcertAudio(url);
-    if (!audio) return;
-    this.concertPlaying = false;
-    this.concertPaused = false;
-    audio.pause();
-    audio.currentTime = 0;
-    audio.volume = this.muted ? 0 : Math.min(1, Math.max(0.18, this.musicVolume * 1.65));
-    // Prime media element silently inside the user click gesture so auto-start at t=0s succeeds cleanly.
-    const prevVol = audio.volume;
-    audio.volume = 0;
-    void audio
-      .play()
-      .then(() => {
-        if (!this.concertPlaying && this.concertAudio === audio) {
-          audio.pause();
-          audio.currentTime = 0;
-        }
-        audio.volume = this.muted ? 0 : prevVol;
-      })
-      .catch(() => {
-        audio.volume = this.muted ? 0 : prevVol;
-      });
+    this.stopConcertTrack();
+    if (segments.length === 0) return;
+
+    this.concertSegments = segments;
+    this.concertSegmentOffsets = [];
+    let offset = 0;
+    for (const seg of segments) {
+      this.concertSegmentOffsets.push(offset);
+      offset += seg.durationSec;
+    }
+    this.concertSegmentIndex = 0;
+    this.concertEnded = false;
+
+    const targetVol = this.muted
+      ? 0
+      : Math.min(1, Math.max(0.18, this.musicVolume * 1.65));
+    const seenUrls = new Set<string>();
+    for (const seg of segments) {
+      if (seenUrls.has(seg.url)) continue;
+      seenUrls.add(seg.url);
+      const audio = this.getOrCreateConcertAudio(seg.url);
+      if (!audio) continue;
+      audio.onended = null;
+      audio.pause();
+      audio.currentTime = 0;
+      audio.volume = 0;
+      void audio
+        .play()
+        .then(() => {
+          if (!this.concertPlaying && this.concertPool.get(seg.url) === audio) {
+            audio.pause();
+            audio.currentTime = 0;
+          }
+          audio.volume = this.muted ? 0 : targetVol;
+        })
+        .catch(() => {
+          audio.volume = this.muted ? 0 : targetVol;
+        });
+    }
   }
 
   startConcertTrack(url: string): void {
+    this.startConcertPlaylist([{ url, durationSec: 0 }]);
+  }
+
+  startConcertPlaylist(segments: readonly ConcertAudioSegment[]): void {
+    if (segments.length === 0) return;
     this.unlock();
-    const audio = this.ensureConcertAudio(url);
-    if (!audio) return;
+    this.stopConcertTrack();
+    const runId = ++this.concertRunId;
+    this.concertSegments = segments;
+    this.concertSegmentOffsets = [];
+    let offset = 0;
+    for (const seg of segments) {
+      this.concertSegmentOffsets.push(offset);
+      offset += seg.durationSec;
+    }
+    this.concertSegmentIndex = 0;
     this.concertPlaying = true;
     this.concertPaused = false;
+    this.concertEnded = false;
+    this.playConcertSegment(0, runId);
+  }
+
+  private playConcertSegment(index: number, runId: number): void {
+    if (
+      this.concertRunId !== runId ||
+      !this.concertPlaying ||
+      index >= this.concertSegments.length
+    ) {
+      return;
+    }
+    for (const audio of this.concertPool.values()) {
+      audio.onended = null;
+      audio.pause();
+    }
+    this.concertSegmentIndex = index;
+    const seg = this.concertSegments[index];
+    const audio = this.getOrCreateConcertAudio(seg.url);
+    if (!audio) return;
+    this.concertAudio = audio;
     audio.currentTime = 0;
+    audio.onended = () => {
+      if (this.concertRunId !== runId || !this.concertPlaying) return;
+      if (index + 1 < this.concertSegments.length) {
+        this.playConcertSegment(index + 1, runId);
+      } else {
+        this.concertEnded = true;
+      }
+    };
     this.syncBusGains();
-    if (!this.muted) {
+    if (!this.muted && !this.concertPaused) {
       void audio.play().catch((error: unknown) => {
         console.error('Unable to play concert track:', error);
       });
@@ -260,6 +327,7 @@ class HybridAudioSystem {
     this.concertPaused = false;
     if (
       this.concertPlaying &&
+      !this.concertEnded &&
       this.concertAudio &&
       this.concertAudio.paused &&
       !this.concertAudio.ended &&
@@ -270,11 +338,18 @@ class HybridAudioSystem {
   }
 
   stopConcertTrack(): void {
+    this.concertRunId++;
     this.concertPlaying = false;
     this.concertPaused = false;
-    if (this.concertAudio) {
-      this.concertAudio.pause();
-      this.concertAudio.currentTime = 0;
+    this.concertEnded = false;
+    this.concertAudio = null;
+    this.concertSegments = [];
+    this.concertSegmentOffsets = [];
+    this.concertSegmentIndex = 0;
+    for (const audio of this.concertPool.values()) {
+      audio.onended = null;
+      audio.pause();
+      audio.currentTime = 0;
     }
     this.syncBusGains();
   }
@@ -282,13 +357,15 @@ class HybridAudioSystem {
   getConcertTrackTime(): number | null {
     if (
       !this.concertPlaying ||
+      this.concertPaused ||
+      this.concertEnded ||
       !this.concertAudio ||
       this.concertAudio.paused ||
       this.concertAudio.ended
     ) {
       return null;
     }
-    return this.concertAudio.currentTime;
+    return (this.concertSegmentOffsets[this.concertSegmentIndex] ?? 0) + this.concertAudio.currentTime;
   }
 
   private syncMusicPlayback(): void {
@@ -326,7 +403,7 @@ class HybridAudioSystem {
       } else if (
         this.concertAudio.paused &&
         !this.concertAudio.ended &&
-        this.concertAudio.currentTime > 0
+        !this.concertEnded
       ) {
         void this.concertAudio.play().catch(() => {});
       }
@@ -696,9 +773,10 @@ class HybridAudioSystem {
     this.unlock();
     const ctx = this.ctx;
     if (!ctx) return;
-    const pitch = 1220 + lane * 125;
-    this.synthSweep(ctx, pitch, pitch * 0.42, sustained ? 0.14 : 0.085, 0.055);
-    this.synthSweep(ctx, pitch * 1.5, pitch * 0.65, sustained ? 0.16 : 0.075, 0.035);
+    const pitch = 1240 + lane * 125;
+    this.synthSweep(ctx, 185, 68, sustained ? 0.095 : 0.065, 0.055);
+    this.synthSweep(ctx, pitch, pitch * 0.4, sustained ? 0.145 : 0.09, 0.052);
+    this.synthSweep(ctx, pitch * 1.5, pitch * 0.65, sustained ? 0.165 : 0.08, 0.036);
   }
 
   playHoldTick(lane: number): void {
