@@ -225,7 +225,9 @@ export class DinoController3D {
       }
     }
 
-    const next = this.physics.moveDino(this.id, desiredDx, desiredDz);
+    const aimYaw = Math.atan2(this.facingX, this.facingZ);
+    const expectedYaw = turnToward(this.yaw, aimYaw, deltaSec);
+    const next = this.physics.moveDino(this.id, desiredDx, desiredDz, expectedYaw);
     const dx = next.x - this.x;
     const dz = next.z - this.z;
     const distance = Math.hypot(dx, dz);
@@ -234,12 +236,11 @@ export class DinoController3D {
     this.z = next.z;
     this.rig.root.position.set(this.x, 0, this.z);
 
-    // Smooth yaw toward facing vector and track turn angular speed for banking
     // Follow the actual slide visually while keeping the player's aim for interactions.
-    const targetYaw = this.isMoving && this.strideSpeed > 0.12 && !this.isCharging
-      ? Math.atan2(dx, dz)
-      : Math.atan2(this.facingX, this.facingZ);
-    const nextYaw = turnToward(this.yaw, targetYaw, deltaSec);
+    const nextYaw = this.isMoving && this.strideSpeed > 0.12 && !this.isCharging &&
+      dx * this.facingX + dz * this.facingZ >= 0
+      ? turnToward(this.yaw, Math.atan2(dx, dz), deltaSec)
+      : expectedYaw;
     const deltaYaw = nextYaw - this.yaw;
     this.yawVelocity = deltaSec > 0.0005 ? deltaYaw / deltaSec : 0;
     this.yaw = nextYaw;

@@ -53,10 +53,10 @@ it('routes around a parked partner while ignoring its own capsule', async () => 
       from = { id: 1, x: from.x + dx * scale, z: from.z + dz * scale };
       physics.teleportDino(1, from.x, from.z);
       physics.step(DT);
-      expect(Math.hypot(from.x, from.z)).toBeGreaterThan(1.08);
+      expect(Math.hypot(from.x, from.z)).toBeGreaterThan(3.35);
       detour = Math.max(detour, Math.abs(from.z));
     }
-    expect(detour).toBeGreaterThan(1);
+    expect(detour).toBeGreaterThan(3.35);
     expect(from.x).toBeGreaterThanOrEqual(4);
   } finally {
     physics.dispose();

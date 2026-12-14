@@ -645,6 +645,14 @@ export class GameApp3D {
     }
   }
 
+  private placeTeam(cx: number, z: number): void {
+    for (const dino of [this.dino1, this.dino2]) {
+      const x = cx + (dino.id === 1 ? -1.8 : 1.8);
+      this.physics.teleportDino(dino.id, x, z);
+      dino.setWorldPosition(x, z);
+    }
+  }
+
   private warpToRealm(realm: Exclude<RealmId, 'OVERWORLD'>): void {
     this.resetDinobotAfterWarp();
     const colorCss =
@@ -668,10 +676,7 @@ export class GameApp3D {
     this.worldEnv.setRealmAtmosphere(realm);
 
     const sp = this.realmManager.getSpawnPointForRealm(realm);
-    this.physics.teleportDino(1, sp.x - 1.4, sp.z);
-    this.physics.teleportDino(2, sp.x + 1.4, sp.z);
-    this.dino1.setWorldPosition(sp.x - 1.4, sp.z);
-    this.dino2.setWorldPosition(sp.x + 1.4, sp.z);
+    this.placeTeam(sp.x, sp.z);
 
     this.camTarget.set(this.activeDino.x, 1.5, this.activeDino.z);
     if (this.isSoftwareRenderer) {
@@ -690,10 +695,7 @@ export class GameApp3D {
     this.meteorMesh.visible = true;
     this.worldEnv.setRealmAtmosphere('OVERWORLD');
 
-    this.physics.teleportDino(1, sx - 1.2, sz);
-    this.physics.teleportDino(2, sx + 1.2, sz);
-    this.dino1.setWorldPosition(sx - 1.2, sz);
-    this.dino2.setWorldPosition(sx + 1.2, sz);
+    this.placeTeam(sx, sz);
 
     this.camTarget.set(this.activeDino.x, 1.5, this.activeDino.z);
     if (this.isSoftwareRenderer) {
@@ -759,10 +761,7 @@ export class GameApp3D {
     } else {
       this.resetDinobotAfterWarp();
       this.hud.triggerWarpFlash('rgba(74, 222, 128, 0.72)');
-      this.physics.teleportDino(1, -1.4, 4.2);
-      this.physics.teleportDino(2, 1.4, 4.2);
-      this.dino1.setWorldPosition(-1.4, 4.2);
-      this.dino2.setWorldPosition(1.4, 4.2);
+      this.placeTeam(0, 4.2);
     }
     audioSystem.playPortalWarp();
     this.spawnWorldFloatingText(0, 2.8, 4.2, '🏠 DE VUELTA A LA TAQUERÍA', '#86efac');
@@ -1682,6 +1681,15 @@ export class GameApp3D {
       return;
     }
 
+    if (!bot.dinobotHoldingPlate && bot.dinobotState !== 'HARVESTING') {
+      const yieldStep = this.dinobotNavigator.yieldDirection(this.physics, bot, this.activeDino);
+      if (yieldStep) {
+        this.dinobotNavigator.reset();
+        bot.applyMove(yieldStep.x, yieldStep.z, dt);
+        return;
+      }
+    }
+
     const readySummaries = bot.carriedItem || bot.dinobotHoldingPlate ? [] : this.exterior.resourceNodes
       .filter((n) => n.ready && !isBlocked(n.id))
       .map((n) => ({ id: n.id, kind: n.kind, x: n.lx, y: n.ly }));
@@ -1780,9 +1788,9 @@ export class GameApp3D {
 
     bot.dinobotState = 'IDLE';
     const gap = Math.hypot(bot.x - this.activeDino.x, bot.z - this.activeDino.z);
-    this.dinobotFollowing = gap > (this.dinobotFollowing ? 3.5 : 5.5);
+    this.dinobotFollowing = gap > (this.dinobotFollowing ? 4.1 : 6);
     if (this.dinobotFollowing) {
-      this.moveDinobot(bot, 'follow', this.activeDino, 3.5, dt, 0.8);
+      this.moveDinobot(bot, 'follow', this.activeDino, 4.1, dt, 0.8);
     } else {
       this.dinobotNavigator.reset();
       bot.applyMove(0, 0, dt);

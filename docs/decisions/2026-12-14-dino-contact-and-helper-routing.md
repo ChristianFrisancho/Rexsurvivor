@@ -9,7 +9,8 @@ Two kinematic sweeps could target overlapping positions before the same physics 
 ## Decision
 
 - Use the other player's pending kinematic position to limit approach per movement substep. Preserve retreat, add lateral motion on a direct approach and separate overlapping capsules gradually. Rapier still sweeps each adjusted move against geometry and dynamic bodies. Only player bodies are kinematic in this world.
-- Route both kinds of companions through the existing bounded path search. The hat partner excludes its own collider. The smaller kitchen helper uses a 0.4 m probe, avoids both players and does not block them.
+- A follow-up report showed two visible heads intersecting even when the 1.08 m capsule diameter check passed. Estimate reach along the contact normal from the current turn, shoulders, snout and tail. Keep extra depth clearance for the camera. Lift the invisible capsule above the floor margin to prevent straight steps from deflecting on flat ground.
+- Route both kinds of companions through the existing bounded path search. The hat partner checks route segments against the player's pending position, leaves passing space and steps aside when approached. The smaller kitchen helper uses a 0.4 m probe, avoids both players and does not block them.
 - Assign table slots to loaded helpers before new jobs. Renew claims every frame. Prefer reachable cooking deadlines and use spare capacity for tortillas. Keep the 45 s lifetime tied to active kitchen time.
 - Keep continuously projected labels independent from the slower HUD snapshot. Reuse realm objective rows and the valley outline.
 
@@ -21,7 +22,7 @@ Movement order affects which player reserves space first. A passage physically n
 
 ## Validation
 
-Run `npm test` and `npm run build`. Coverage includes simultaneous approaches at 24, 60 and 120 Hz, wall contact, overlapping spawns, a blocked route, actual kitchen deliveries, orb resets and solar gate escape.
+Run `npm test` and `npm run build`. Coverage includes animated head and chest clearance at 24, 60 and 120 Hz, tail clearance during a turn, wall contact, straight travel after teleportation, overlapping spawns, a blocked route, actual kitchen deliveries, orb resets and solar gate escape.
 
 ## Affected documents
 

@@ -3,6 +3,25 @@ import { isInsidePlayableValley } from '../../src/domain/worldShape';
 import { PhysicsWorld } from '../../src/engine3d/PhysicsWorld';
 
 describe('PhysicsWorld (Rapier3D)', () => {
+  it('tracks straight input on a flat floor after a warp without lateral drift', async () => {
+    const physics = await PhysicsWorld.create();
+    try {
+      physics.createDinoController(1, 0, 0);
+      for (const center of [0, 220, 360, 500]) {
+        physics.teleportDino(1, center, 0);
+        for (let step = 0; step < 40; step++) {
+          physics.moveDino(1, -0.16, 0);
+          physics.step(1 / 60);
+        }
+        const pos = physics.getDinoPosition(1);
+        expect(pos.x).toBeCloseTo(center - 6.4, 2);
+        expect(pos.z).toBeCloseTo(0, 4);
+      }
+    } finally {
+      physics.dispose();
+    }
+  });
+
   it.each([24, 60, 120])('slides past an oncoming partner at %i FPS without overlap', async (fps) => {
     const physics = await PhysicsWorld.create();
     physics.createDinoController(1, -2, 0);
@@ -11,7 +30,7 @@ describe('PhysicsWorld (Rapier3D)', () => {
       const a = physics.moveDino(1, 7 / fps, 0);
       const b = physics.moveDino(2, -7 / fps, 0);
       physics.step(1 / fps);
-      expect(Math.hypot(a.x - b.x, a.z - b.z)).toBeGreaterThanOrEqual(1.08);
+      expect(Math.hypot(a.x - b.x, a.z - b.z)).toBeGreaterThanOrEqual(1.9);
     }
     expect(physics.getDinoPosition(1).x).toBeGreaterThan(2);
     expect(physics.getDinoPosition(2).x).toBeLessThan(-2);
@@ -27,7 +46,7 @@ describe('PhysicsWorld (Rapier3D)', () => {
       const a = physics.moveDino(1, 1.6, 0);
       physics.step(1 / 24);
       expect(a.z).toBeGreaterThan(-0.06);
-      expect(Math.hypot(a.x, a.z)).toBeGreaterThanOrEqual(1.08);
+      expect(Math.hypot(a.x, a.z)).toBeGreaterThanOrEqual(1.9);
     }
     expect(physics.getDinoPosition(1).x).toBeGreaterThan(1);
     expect(physics.getDinoPosition(2)).toEqual({ x: 0, z: 0 });
@@ -45,7 +64,7 @@ describe('PhysicsWorld (Rapier3D)', () => {
     }
     const a = physics.getDinoPosition(1);
     const b = physics.getDinoPosition(2);
-    expect(Math.hypot(a.x - b.x, a.z - b.z)).toBeGreaterThanOrEqual(1.08);
+    expect(Math.hypot(a.x - b.x, a.z - b.z)).toBeGreaterThanOrEqual(1.9);
     expect(physics.moveDino(1, -0.15, 0).x).toBeCloseTo(a.x - 0.15);
     physics.dispose();
   });

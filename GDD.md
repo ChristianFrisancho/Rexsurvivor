@@ -24,7 +24,7 @@ A team of prehistoric chef dinosaurs must frantically prepare tacos to power a G
   - `schemas.ts` & `leaderboardValidation.ts`: Zod runtime schemas for scores, `localStorage` fallback, and AWS HTTP payloads.
 - `src/engine3d/`: Core 3D WebGL & physics layer:
   - `AssetRegistry.ts`: Cached PBR texture triplet loader and material builder.
-  - `PhysicsWorld.ts`: Rapier3D fixed-step (`1/60s`) simulation with `KinematicCharacterController` swept capsule collisions and CCD dynamic puzzle boulder rigid body.
+  - `PhysicsWorld.ts` uses Rapier3D substeps of up to `1/60s`, swept capsules for scenery, directional shoulder, snout and tail clearance between players, and CCD for rolling puzzle bodies. Dinobot steps aside for the player and resumes its route after the pass.
   - `MeshFactory.ts`: Multi-part articulated 3D dinosaur rigs (`Velociraptor`, `Triceratops`, `Pyroraptor`), fluffy Chef Hat, Laser Core, stations, items, Pterodactyl, Mini-Dino, Chili bushes (`InstancedMesh` batches), Iron Cage (`InstancedMesh` bars), Mutation Totem, Golden Chest, and pooled standard materials.
   - `ParticlePool.ts`: Instanced `480`-particle WebGL emitter for sparks, dash trails, foam spray, fire cones, and victory explosions.
   - `WorldBuilder.ts`: Lighting (`RoomEnvironment` PMREM IBL on hardware GPUs; fast `HemisphereLight` + `BasicShadowMap` scaling on software WebGL), non-overlapping 4-quadrant PBR ground planes, symmetric instanced stone kitchen walls, grounded gate pillars, lintels, iron braziers, glowing torch orbs, and perimeter boulders.
