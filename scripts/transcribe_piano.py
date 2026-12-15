@@ -15,6 +15,7 @@ Run:
 from __future__ import annotations
 
 import argparse
+import bisect
 import json
 import math
 import sys
@@ -571,16 +572,17 @@ def measure_acoustic_duration(
     if limit <= 14:
         return max(12, min(max_cs - t - 2, next_primary_t - t - 2))
 
-    thresh = pk * 0.24
+    thresh = pk * 0.16
     dur = 14
     for dt in range(14, limit + 1, 2):
         val = float(A[src_idx, min(n_frames - 1, t + dt)])
         if val >= thresh:
             dur = dt
         elif dt >= 18:
-            # Allow a brief 1-step dip only if it recovers immediately
-            lookahead = float(A[src_idx, min(n_frames - 1, t + dt + 4)])
-            if lookahead < thresh:
+            # Allow a brief 2-step dip only if it recovers immediately
+            la4 = float(A[src_idx, min(n_frames - 1, t + dt + 4)])
+            la6 = float(A[src_idx, min(n_frames - 1, t + dt + 6)])
+            if max(la4, la6) < thresh:
                 break
     return max(12, min(limit, dur))
 
@@ -1126,7 +1128,7 @@ def transcribe_track(
                 if p_idx > i:
                     next_prim_t = selected[p_idx]['t']
                     break
-            dur_cs = measure_acoustic_duration(A, midi, t, next_prim_t, max_cs, beat_cs)
+            raw_dur_cs = measure_acoustic_duration(A, midi, t, next_prim_t, max_cs, beat_cs)
             # Assign playable meteor hold tile when note clearly sustains across >= ~1 beat gap
             src_idx = midi - MIDI_LO
             pk_level = max(float(np.max(A[src_idx, t : min(n_frames, t + 6)])), 1e-9)
@@ -1134,11 +1136,20 @@ def transcribe_track(
             sustained = tail_level >= pk_level * (0.24 if is_frentic else 0.27)
             hold = 0
             if sustained and gap >= min(48, int(round(beat_cs - 2))):
-                hold = int(round(min(gap - 10, dur_cs, beat_cs * 1.45, max_cs - t)))
+                hold = int(round(min(gap - 10, raw_dur_cs, beat_cs * 1.45, max_cs - t)))
                 if hold < 18:
                     hold = 0
-            if hold > 0:
-                dur_cs = max(dur_cs, hold)
+            dur_cs = max(raw_dur_cs, hold)
+            if 22 <= next_prim_t - t <= int(round(beat_cs * 1.18)):
+                g_lo = min(n_frames - 1, t + 8)
+                g_hi = min(n_frames, max(g_lo + 1, next_prim_t - 4))
+                if float(np.mean(mel_env[g_lo:g_hi])) >= mel_global_p90 * 0.14:
+                    legato_floor = min(
+                        next_prim_t - t - 2,
+                        max_cs - t - 2,
+                        int(round((next_prim_t - t) * 0.86)),
+                    )
+                    dur_cs = max(dur_cs, legato_floor)
             rel_amp = min(1.5, st['mel_sustain'] / max(mel_global_p90 * 0.25, 1e-6))
             vel_pct = int(round(min(90, max(78, 78 + 7.5 * math.sqrt(max(0.0, rel_amp))))))
 
@@ -1182,7 +1193,8 @@ def transcribe_track(
     backing: list[list[int]] = []
     primary_set = {id(s) for s in selected if not s.get('is_fill', False)}
 
-    # (a) Crisp high-onset rapid melodic passing turns (e.g. Frentic 11-cs horn flourishes)
+    # (a) Crisp high-onset rapid melodic passing turns + targeted melodic gap bridges
+    mel_turns: list[list[int]] = []
     for i, st in enumerate(active_steps):
         if id(st) in selected_ids:
             continue
@@ -1202,7 +1214,52 @@ def transcribe_track(
             continue
         dur_turn = 14 if is_frentic else 18
         vel_turn = 70 if (st['step_mod'] % 4 == 0) else 64
-        backing.append([t, st['midi'], min(dur_turn, max_cs - t - 2), vel_turn])
+        mel_turns.append([t, st['midi'], min(dur_turn, max_cs - t - 2), vel_turn])
+
+    # Targeted Melodic Gap-Bridge Pass: fill genuine active-phrase holes without touching silent rests
+    mel_events = sorted([(r[0], r[6]) for r in rows] + [(m[0], m[2]) for m in mel_turns])
+    bridge_added = 0
+    for j in range(len(mel_events) - 1):
+        t0, d0 = mel_events[j]
+        t1, _ = mel_events[j + 1]
+        gap = t1 - t0
+        needs_bridge = (
+            ((gap >= 36 and gap - d0 >= 14) or gap >= 52)
+            if is_frentic
+            else (gap >= 52 and gap - d0 >= 28)
+        )
+        if not needs_bridge:
+            continue
+        g_lo = min(n_frames - 1, t0 + 10)
+        g_hi = min(n_frames, max(g_lo + 1, t1 - 8))
+        if float(np.mean(mel_env[g_lo:g_hi])) < mel_global_p90 * (0.20 if is_frentic else 0.25):
+            continue
+        cands = [
+            st
+            for st in active_steps
+            if t0 + 10 <= st['t'] <= t1 - 9
+            and all(abs(r[0] - st['t']) >= 9 for r in rows)
+            and all(abs(m[0] - st['t']) >= 9 for m in mel_turns)
+        ]
+        if not cands:
+            continue
+        best_st = max(
+            cands,
+            key=lambda s: (1.35 if s['step_mod'] % 2 == 0 else 1.0)
+            * (s['pitch_sus'] + 0.45 * s['pitch_onset']),
+        )
+        mel_turns.append([best_st['t'], best_st['midi'], 18, 66])
+        bridge_added += 1
+
+    # Size turn/bridge durations smoothly up to the next melodic onset
+    all_mel_onsets = sorted([r[0] for r in rows] + [m[0] for m in mel_turns])
+    dur_cap = 34 if is_frentic else 40
+    dur_min = 15 if is_frentic else 18
+    for m in mel_turns:
+        nxt_idx = bisect.bisect_right(all_mel_onsets, m[0])
+        nxt = all_mel_onsets[nxt_idx] if nxt_idx < len(all_mel_onsets) else max_cs
+        m[2] = max(12, min(dur_cap, max(dur_min, nxt - m[0] - 2), max_cs - m[0] - 2))
+    backing.extend(mel_turns)
 
     # (b) Beat-locked rest-gated bass (`36..52`) + smooth voice-led chord voicings (`46..61`)
     last_bass_midi: int | None = None
@@ -1238,10 +1295,10 @@ def transcribe_track(
             )
             if should_hit:
                 if is_frentic:
-                    dur_b = 32 if mod in (0, 8) else 26
+                    dur_b = 40 if mod in (0, 8) else 36
                     vel_b = 58 if mod in (0, 8) else 50
                 else:
-                    dur_b = 64 if mod == 0 else (46 if mod == 8 else 32)
+                    dur_b = 70 if mod == 0 else (54 if mod == 8 else 42)
                     vel_b = 55 if mod == 0 else (49 if mod == 8 else 43)
                 backing.append([t, bm, min(dur_b, max_cs - t - 2), vel_b])
                 last_bass_midi = bm
@@ -1256,10 +1313,10 @@ def transcribe_track(
             )
             if voicing and (mod == 0 or voicing != last_voicing or (t - last_chord_t >= (36 if is_frentic else 52))):
                 if is_frentic:
-                    dur_c = 24 if mod in (0, 8) else 18
+                    dur_c = 34 if mod in (0, 8) else 28
                     vel_c = 40 if mod in (0, 8) else 34
                 else:
-                    dur_c = 56 if mod == 0 else 28
+                    dur_c = 62 if mod == 0 else 40
                     vel_c = 36 if mod == 0 else 30
                 d_clamped = min(dur_c, max_cs - t - 2)
                 if d_clamped >= 12:
@@ -1281,7 +1338,7 @@ def transcribe_track(
     print(
         f"{filename}: lead={len(rows)} ({len(rows)/duration:.2f} nps, primary={prim_cnt}, fill={len(rows)-prim_cnt}), "
         f"holds={sum(1 for r in rows if r[3] > 0)}, "
-        f"backing={len(clean_backing)}, "
+        f"backing={len(clean_backing)} (bridges={bridge_added}), "
         f"lanes={[sum(1 for r in rows if r[2] == l) for l in range(5)]}",
         file=sys.stderr,
     )
@@ -1348,13 +1405,13 @@ def render_audition_wavs(
                 continue
             events.append((t, b[1], b[2] / 100.0, b[3] / 100.0))
 
-        tau = 0.045 * RATE
+        tau = 0.088 * RATE
         for t, midi, dur, vel in events:
             root = min(roots, key=lambda n: abs(midi - n))
             slot_idx = roots.index(root)
             rate_ratio = 2.0 ** ((midi - root) / 12.0)
             src = bank[slot_idx * slot_len : (slot_idx + 1) * slot_len - 441]
-            out_n = min(len(mix), int((dur + 0.25) * RATE))
+            out_n = min(len(mix), int((dur + 0.40) * RATE))
             src_pos = np.arange(out_n, dtype=np.float64) * rate_ratio
             src_pos = src_pos[src_pos < len(src) - 1]
             i0 = src_pos.astype(np.int64)

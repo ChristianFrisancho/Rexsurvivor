@@ -4,7 +4,7 @@ import { songPulse, type GuidedSong } from './musicSongs';
 const RELEASE_GAP = 0.16;
 
 export function concertMinGap(bpm: number): number {
-  return Math.max(0.22, Math.min(0.32, (60 / bpm) * 0.49));
+  return Math.max(0.23, Math.min(0.32, (60 / bpm) * 0.49));
 }
 
 function isBarDownbeat(song: GuidedSong, time: number): boolean {

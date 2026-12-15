@@ -304,5 +304,37 @@ describe('Meteoritos & Full OST song catalog', () => {
       base.audioDurationSec ?? Number.POSITIVE_INFINITY,
     );
   });
+
+  it('keeps Alerta de impacto slightly eased in concert while eliminating melodic auto-play cuts', () => {
+    const baseConcert = METEOR_SONGS.find((song) => song.id === 'ost_base_music')!;
+    const alertConcert = METEOR_SONGS.find((song) => song.id === 'ost_frentic_music')!;
+    expect(alertConcert.notes.length).toBeLessThanOrEqual(156);
+    expect(alertConcert.notes.length / alertConcert.audioDurationSec!).toBeGreaterThan(
+      baseConcert.notes.length / baseConcert.audioDurationSec!,
+    );
+
+    const alertStudio = GAME_OST_SONGS.find((song) => song.id === 'ost_frentic_music')!;
+    const melodicEvents = [
+      ...alertStudio.notes.map((n) => ({
+        atSec: n.atSec ?? 0,
+        dur: n.playDurationSec ?? 0.25,
+      })),
+      ...(alertStudio.pianoBacking ?? [])
+        .filter((b) => b.midi >= 60)
+        .map((b) => ({ atSec: b.atSec, dur: b.durationSec })),
+    ].sort((a, b) => a.atSec - b.atSec);
+
+    let maxSilenceGap = 0;
+    for (let i = 0; i < melodicEvents.length - 1; i++) {
+      const silence = melodicEvents[i + 1].atSec - (melodicEvents[i].atSec + melodicEvents[i].dur);
+      maxSilenceGap = Math.max(maxSilenceGap, silence);
+    }
+    expect(maxSilenceGap).toBeLessThan(0.25);
+    expect(melodicEvents.some((e) => e.atSec > 14.25 && e.atSec < 14.85)).toBe(true);
+    const climbEvents = melodicEvents.filter((e) => e.atSec >= 24.3 && e.atSec <= 26.6);
+    for (let i = 0; i < climbEvents.length - 1; i++) {
+      expect(climbEvents[i + 1].atSec - (climbEvents[i].atSec + climbEvents[i].dur)).toBeLessThan(0.15);
+    }
+  });
 });
 

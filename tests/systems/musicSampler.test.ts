@@ -111,3 +111,14 @@ it('uses the recorded melodic channel and restarts local offsets on a repeated p
   sampler.release('KeyB');
   expect(tap.stop).toHaveBeenCalledOnce();
 });
+
+it('anchors piano gain and uses an 88 ms damper release decay without clipping tails', async () => {
+  const { ctx, sampler } = setup();
+  sampler.play('PIANO', 60, 0.8, 0, undefined, 0.3);
+  await vi.waitFor(() => expect(ctx.createBufferSource).toHaveBeenCalledOnce());
+  const gain = ctx.createGain.mock.results.at(-1)!.value.gain;
+  const src = ctx.createBufferSource.mock.results[0].value;
+  expect(gain.setValueAtTime).toHaveBeenCalledWith(0.8, 5);
+  expect(gain.setTargetAtTime).toHaveBeenCalledWith(0, 5.3, 0.088);
+  expect(src.stop).toHaveBeenCalledWith(5.3 + 0.088 * 4.5);
+});

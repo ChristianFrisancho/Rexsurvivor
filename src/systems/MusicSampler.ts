@@ -142,13 +142,16 @@ export class MusicSampler {
       source.buffer = buffer;
       source.playbackRate.value = 2 ** ((midi - root - cents / 100) / 12);
       const gain = this.ctx.createGain();
-      gain.gain.value = Math.min(1, Math.max(0, velocity));
+      const vel = Math.min(1, Math.max(0, velocity));
+      gain.gain.value = vel;
       const start = Math.max(when, now);
+      gain.gain.setValueAtTime(vel, start);
       this.connectVoice({ source, gain, token, start, bank });
       source.start(start, slotIndex * slot, slot - 0.01);
       if (duration !== undefined) {
-        gain.gain.setTargetAtTime(0, start + duration, 0.045);
-        source.stop(start + duration + 0.25);
+        const releaseDecay = bank === 'PIANO' ? 0.088 : 0.05;
+        gain.gain.setTargetAtTime(0, start + duration, releaseDecay);
+        source.stop(start + duration + Math.max(0.25, releaseDecay * 4.5));
       }
     };
     const buffer = this.buffers.get(bank);
@@ -160,7 +163,7 @@ export class MusicSampler {
     const { source, gain } = voice;
     source.connect(gain);
     gain.connect(this.output);
-    if (this.voices.size >= 64) this.fade(this.voices.values().next().value!, this.ctx.currentTime);
+    if (this.voices.size >= 72) this.fade(this.voices.values().next().value!, this.ctx.currentTime);
     this.voices.add(voice);
     source.onended = () => {
       this.voices.delete(voice);
