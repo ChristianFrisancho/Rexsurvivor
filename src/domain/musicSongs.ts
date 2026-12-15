@@ -32,11 +32,21 @@ export interface ConcertAudioSegment {
   beatOffsetSec?: number;
 }
 
+export interface PianoBackingNote {
+  atSec: number;
+  midi: number;
+  durationSec: number;
+  velocity: number;
+}
+
 export interface GuidedSongNote {
   midi: number;
   bassMidi?: number;
+  harmonyMidis?: readonly number[];
   beats: number;
   holdBeats?: number;
+  velocity?: number;
+  playDurationSec?: number;
   bpm?: number;
   atSec?: number;
   lane?: number;
@@ -51,6 +61,7 @@ export interface GuidedSong {
   instrument: InstrumentId;
   notes: GuidedSongNote[];
   accompaniment?: readonly (GuidedSongNote & { atSec: number })[];
+  pianoBacking?: readonly PianoBackingNote[];
   audioUrl?: string;
   audioDurationSec?: number;
   audioSegments?: readonly ConcertAudioSegment[];

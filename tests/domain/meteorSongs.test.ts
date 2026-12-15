@@ -240,4 +240,69 @@ describe('Meteoritos & Full OST song catalog', () => {
       expect(lanes.join('')).not.toMatch(/(.)\1{3}/);
     });
   }
+
+  it('GAME_OST_SONGS include polyphonic pianoBacking, dynamics, acoustic durations, and consonant harmonyMidis', () => {
+    for (const song of GAME_OST_SONGS) {
+      const backing = song.pianoBacking ?? [];
+      expect(backing.length).toBeGreaterThan(250);
+      const maxEnd = (song.audioDurationSec ?? 0) + 0.05;
+
+      for (let i = 0; i < backing.length; i++) {
+        const b = backing[i];
+        expect(b.midi).toBeGreaterThanOrEqual(36);
+        expect(b.midi).toBeLessThanOrEqual(84);
+        expect(b.durationSec).toBeGreaterThanOrEqual(0.10);
+        expect(b.durationSec).toBeLessThanOrEqual(2.25);
+        expect(b.velocity).toBeGreaterThanOrEqual(0.20);
+        expect(b.velocity).toBeLessThanOrEqual(0.95);
+        expect(b.atSec + b.durationSec).toBeLessThanOrEqual(maxEnd);
+        if (i > 0) {
+          expect(b.atSec).toBeGreaterThanOrEqual(backing[i - 1].atSec);
+        }
+      }
+
+      for (const note of song.notes) {
+        expect(note.velocity).toBeGreaterThanOrEqual(0.40);
+        expect(note.velocity).toBeLessThanOrEqual(0.95);
+        expect(note.playDurationSec).toBeGreaterThanOrEqual(0.12);
+        expect(note.playDurationSec).toBeLessThanOrEqual(2.25);
+        if (note.harmonyMidis) {
+          expect(note.harmonyMidis.length).toBeGreaterThan(0);
+          expect(note.harmonyMidis.length).toBeLessThanOrEqual(3);
+          for (let h = 0; h < note.harmonyMidis.length; h++) {
+            const hm = note.harmonyMidis[h];
+            expect(hm).toBeGreaterThanOrEqual(36);
+            expect(hm).toBeLessThan(note.midi - 1);
+            if (h > 0) {
+              expect(hm).toBeGreaterThan(note.harmonyMidis[h - 1]);
+            }
+          }
+        }
+      }
+    }
+  });
+
+  it('preserves lighter intro register on La taquería jurásica and concatenated medley backing', () => {
+    const base = GAME_OST_SONGS.find((song) => song.id === 'ost_base_music')!;
+    const alert = GAME_OST_SONGS.find((song) => song.id === 'ost_frentic_music')!;
+    const medley = GAME_OST_SONGS.find((song) => song.id === 'ost_taqueria_frenetica')!;
+
+    const backing = base.pianoBacking ?? [];
+    expect(backing.length).toBeGreaterThan(0);
+    // Airy intro (first 5 s) stays in a lighter register (no deep sub-bass < MIDI 46),
+    // whereas full chorus comping (60..70 s) engages lower-octave bass (< MIDI 46).
+    const introSubBass = backing.filter((b) => b.atSec < 5.0 && b.midi < 46);
+    const chorusSubBass = backing.filter((b) => b.atSec >= 60.0 && b.atSec < 70.0 && b.midi < 46);
+    expect(introSubBass).toEqual([]);
+    expect(chorusSubBass.length).toBeGreaterThanOrEqual(4);
+
+    // ost_frentic_music contains [meteor, finale] (2x alert segments); medley contains [taqueria, meteor, finale]
+    const medleyBacking = medley.pianoBacking ?? [];
+    expect(medleyBacking.length).toBe(backing.length + (alert.pianoBacking?.length ?? 0));
+    expect(medleyBacking.slice(0, backing.length)).toEqual(backing);
+    expect(medleyBacking[backing.length]?.atSec).toBeGreaterThanOrEqual(
+      base.audioDurationSec ?? Number.POSITIVE_INFINITY,
+    );
+  });
 });
+

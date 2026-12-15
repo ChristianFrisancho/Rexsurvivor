@@ -202,6 +202,8 @@ export class GameApp3D {
   private songDemoIdx = 0;
   private songDemoStart = 0;
   private songDemoQueued = 0;
+  private songDemoBackingQueued = 0;
+  private songDemoEndSec = 0;
   private lastDemoBassMidi: number | null = null;
   private lastDemoBassAt = -Infinity;
   private songDemoChart: ReturnType<typeof buildMeteorChart> = [];
@@ -352,6 +354,9 @@ export class GameApp3D {
         this.songDemoPlaying = false;
         this.songDemoPausedAt = null;
         this.songDemoIdx = 0;
+        this.songDemoQueued = 0;
+        this.songDemoBackingQueued = 0;
+        this.songDemoEndSec = 0;
         this.songDemoChart = [];
         this.lastDemoBassMidi = null;
         this.lastDemoBassAt = -Infinity;
@@ -381,18 +386,34 @@ export class GameApp3D {
         this.songDemoPlaying = this.activeGuidedSong !== null;
         if (this.songDemoPlaying && this.activeGuidedSong) {
           this.songDemoChart = buildMeteorChart(this.activeGuidedSong);
-          const lastEnd = (this.songDemoChart.at(-1)?.endTime ?? 0) + 0.4;
+          const backing = this.activeGuidedSong.pianoBacking ?? [];
+          const lastLeadEnd = this.songDemoChart.at(-1)?.endTime ?? 0;
+          const lastBackingEnd = backing.reduce(
+            (mx, b) => Math.max(mx, b.atSec + b.durationSec),
+            0,
+          );
+          this.songDemoEndSec = Math.max(lastLeadEnd, lastBackingEnd);
+          const lastEnd = this.songDemoEndSec + 0.4;
+          const firstAt = Math.min(
+            this.songDemoChart[0]?.time ?? Infinity,
+            backing[0]?.atSec ?? Infinity,
+          );
           const startPos =
             this.songDemoPausedAt !== null && this.songDemoPausedAt < lastEnd - 0.1
               ? this.songDemoPausedAt
-              : (this.songDemoChart[0]?.time ?? 0) - 0.06;
+              : (Number.isFinite(firstAt) ? firstAt : 0) - 0.06;
           this.songDemoPausedAt = null;
           let idx = 0;
           while (idx < this.songDemoChart.length && this.songDemoChart[idx].time < startPos - 0.02) {
             idx++;
           }
+          let bIdx = 0;
+          while (bIdx < backing.length && backing[bIdx].atSec < startPos - 0.02) {
+            bIdx++;
+          }
           this.songDemoIdx = idx;
           this.songDemoQueued = idx;
+          this.songDemoBackingQueued = bIdx;
           this.lastDemoBassMidi = null;
           this.lastDemoBassAt = -Infinity;
           this.songDemoStart = audioSystem.getStudioTime() - startPos;
@@ -835,6 +856,9 @@ export class GameApp3D {
     this.songDemoPlaying = false;
     this.songDemoPausedAt = null;
     this.songDemoIdx = 0;
+    this.songDemoQueued = 0;
+    this.songDemoBackingQueued = 0;
+    this.songDemoEndSec = 0;
     this.songDemoChart = [];
     this.lastDemoBassMidi = null;
     this.lastDemoBassAt = -Infinity;
@@ -2006,7 +2030,7 @@ export class GameApp3D {
         mw.triggerNoteVisual(note.midi, performer);
         this.hud.highlightMusicKey(note.midi);
       }
-      if (!notes.length || playhead >= notes[notes.length - 1].endTime + 0.8) {
+      if (!notes.length || playhead >= (this.songDemoEndSec || notes[notes.length - 1].endTime) + 0.8) {
         audioSystem.stopConcertTrack();
         this.songDemoPlaying = false;
         this.songDemoPausedAt = null;
@@ -2390,31 +2414,69 @@ export class GameApp3D {
     this.updateMeteorRhythm(time);
   }
 
+  private getBackingInstrumentMidi(midi: number, instrument: InstrumentId): number {
+    if (instrument === 'GUITAR') {
+      let m = midi;
+      while (m < 42) m += 12;
+      while (m > 81) m -= 12;
+      return m;
+    }
+    if (instrument === 'MARIMBA') {
+      let m = midi;
+      while (m < 41) m += 12;
+      return m;
+    }
+    return midi;
+  }
+
   private queueGuideNotes(playhead: number, instrument: InstrumentId): void {
     // Prime a full second on the audio clock, including before the first render.
     const notes = this.songDemoChart;
+    const song = this.activeGuidedSong;
+    const backing = song?.pianoBacking;
     while (this.songDemoQueued < notes.length && notes[this.songDemoQueued].time <= playhead + 1) {
       const note = notes[this.songDemoQueued++];
       if (note.time < playhead - 0.1) continue;
+      const rawNote = song?.notes[note.id];
       const gap = (notes[this.songDemoQueued]?.time ?? note.time + 0.8) - note.time;
-      const length = note.holdDuration || Math.min(0.75, gap * 0.87);
+      const length = rawNote?.playDurationSec ?? (note.holdDuration || Math.min(0.75, gap * 0.87));
+      const velocity = (rawNote?.velocity ?? 0.90) * 0.72;
       const delay = Math.max(0, note.time - playhead);
-      audioSystem.playMusicalNote(note.midi, instrument, 0.90, delay, undefined, length);
-      const bassMidi = this.activeGuidedSong?.notes[note.id]?.bassMidi;
-      if (
-        bassMidi !== undefined &&
-        (bassMidi !== this.lastDemoBassMidi || note.time - this.lastDemoBassAt >= 0.45)
+      audioSystem.playMusicalNote(note.midi, instrument, velocity, delay, undefined, length);
+      if (!backing) {
+        const bassMidi = rawNote?.bassMidi;
+        if (
+          bassMidi !== undefined &&
+          (bassMidi !== this.lastDemoBassMidi || note.time - this.lastDemoBassAt >= 0.45)
+        ) {
+          this.lastDemoBassMidi = bassMidi;
+          this.lastDemoBassAt = note.time;
+          audioSystem.playMusicalNote(
+            this.getBackingInstrumentMidi(bassMidi, instrument),
+            instrument,
+            0.44,
+            delay,
+            undefined,
+            Math.max(0.32, Math.min(0.95, gap * 0.95)),
+          );
+        }
+      }
+    }
+    if (backing) {
+      while (
+        this.songDemoBackingQueued < backing.length &&
+        backing[this.songDemoBackingQueued].atSec <= playhead + 1
       ) {
-        this.lastDemoBassMidi = bassMidi;
-        this.lastDemoBassAt = note.time;
-        const bassInst = bassMidi < 42 && instrument === 'GUITAR' ? 'PIANO' : instrument;
+        const b = backing[this.songDemoBackingQueued++];
+        if (b.atSec < playhead - 0.1) continue;
+        const delay = Math.max(0, b.atSec - playhead);
         audioSystem.playMusicalNote(
-          bassMidi,
-          bassInst,
-          0.44,
+          this.getBackingInstrumentMidi(b.midi, instrument),
+          instrument,
+          b.velocity * 0.72,
           delay,
           undefined,
-          Math.max(0.32, Math.min(0.95, gap * 0.95)),
+          b.durationSec,
         );
       }
     }
@@ -2452,15 +2514,33 @@ export class GameApp3D {
       );
       if (outcome.matched) {
         const matchedNote = this.activeGuidedSong.notes[matchedIdx];
-        if (
+        if (matchedNote?.harmonyMidis?.length) {
+          matchedNote.harmonyMidis.forEach((hMidi, hIdx) => {
+            const vel = hIdx === 0 ? 0.36 : 0.25;
+            const dur = hIdx === 0 ? 0.58 : 0.42;
+            audioSystem.playMusicalNote(
+              this.getBackingInstrumentMidi(hMidi, inst),
+              inst,
+              vel,
+              hIdx * 0.014,
+              undefined,
+              dur,
+            );
+          });
+        } else if (
           matchedNote?.bassMidi !== undefined &&
           (matchedIdx === 0 ||
             matchedNote.bassMidi !== this.activeGuidedSong.notes[matchedIdx - 1]?.bassMidi ||
             matchedIdx % 2 === 0)
         ) {
-          const bassInst =
-            matchedNote.bassMidi < 42 && inst === 'GUITAR' ? 'PIANO' : inst;
-          audioSystem.playMusicalNote(matchedNote.bassMidi, bassInst, 0.36, 0, undefined, 0.55);
+          audioSystem.playMusicalNote(
+            this.getBackingInstrumentMidi(matchedNote.bassMidi, inst),
+            inst,
+            0.36,
+            0,
+            undefined,
+            0.55,
+          );
         }
         this.guidedNoteIdx = outcome.nextIndex;
         if (outcome.completed) {

@@ -1,6 +1,17 @@
 import { arrangeConcert } from './concertArrangement';
-import { baseChart, alertChart } from '../generated/concertCharts';
-import { GUIDED_SONGS, type GuidedSong, type GuidedSongNote } from './musicSongs';
+import {
+  baseChart,
+  alertChart,
+  basePianoBacking,
+  alertPianoBacking,
+  type BackingRow,
+} from '../generated/concertCharts';
+import {
+  GUIDED_SONGS,
+  type GuidedSong,
+  type GuidedSongNote,
+  type PianoBackingNote,
+} from './musicSongs';
 
 type NoteTuple =
   | readonly [midi: number, beats: number]
@@ -15,32 +26,84 @@ function melody(notes: readonly NoteTuple[]): GuidedSongNote[] {
 const SWING_LONG = 2 / 3;
 const SWING_SHORT = 1 / 3;
 
-const taqueria = { chart: baseChart, url: '/audio/Base_Music.wav', label: 'La taquería jurásica' };
-const meteor = { chart: alertChart, url: '/audio/Frentic_Music.wav', label: 'Alerta de impacto' };
+const taqueria = {
+  chart: baseChart,
+  backing: basePianoBacking,
+  url: '/audio/Base_Music.wav',
+  label: 'La taquería jurásica',
+};
+const meteor = {
+  chart: alertChart,
+  backing: alertPianoBacking,
+  url: '/audio/Frentic_Music.wav',
+  label: 'Alerta de impacto',
+};
 const finale = { ...meteor, label: 'Última oleada' };
+
+function collectSegmentHarmony(
+  backing: readonly BackingRow[],
+  onsetCs: number,
+  melodyMidi: number,
+): number[] {
+  const seen = new Set<number>();
+  let lo = 0;
+  let hi = backing.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (backing[mid][0] < onsetCs - 8) lo = mid + 1;
+    else hi = mid;
+  }
+  for (let i = lo; i < backing.length; i++) {
+    const [bOnset, bMidi] = backing[i];
+    if (bOnset > onsetCs + 8) break;
+    if (bMidi < melodyMidi - 1) seen.add(bMidi);
+  }
+  return [...seen].sort((a, b) => a - b).slice(0, 3);
+}
 
 function soundtrack(
   id: string, title: string, difficulty: string, parts: (typeof taqueria)[],
 ): GuidedSong {
   let elapsed = 0;
   const notes: GuidedSongNote[] = [];
-  for (const { chart } of parts) {
+  const pianoBacking: PianoBackingNote[] = [];
+  for (const { chart, backing } of parts) {
     const { bpm, rows, duration } = chart;
-    rows.forEach(([onset, midi, lane, hold, bassMidi], index) => {
+    rows.forEach(([onset, midi, lane, hold, bassMidi, velPct, durCs], index) => {
       const next = rows[index + 1]?.[0] ?? duration * 100;
+      const harmonyMidis = collectSegmentHarmony(backing, onset, midi);
       notes.push({
-        atSec: elapsed + onset / 100, midi, bassMidi, lane, bpm,
+        atSec: elapsed + onset / 100,
+        midi,
+        bassMidi,
+        ...(harmonyMidis.length > 0 ? { harmonyMidis } : {}),
+        lane,
+        bpm,
+        velocity: velPct / 100,
+        playDurationSec: durCs / 100,
         beats: (next - onset) * bpm / 6000,
         holdBeats: hold * bpm / 6000,
       });
     });
+    for (const [onset, midi, durCs, velPct] of backing) {
+      pianoBacking.push({
+        atSec: elapsed + onset / 100,
+        midi,
+        durationSec: durCs / 100,
+        velocity: velPct / 100,
+      });
+    }
     elapsed += duration;
   }
   return {
     id, title, difficultyLabel: difficulty,
     originNote: `Banda sonora · ${notes.length} notas`,
     instrument: 'PIANO',
-    bpm: parts[0].chart.bpm, notes, audioUrl: parts[0].url, audioDurationSec: elapsed,
+    bpm: parts[0].chart.bpm,
+    notes,
+    pianoBacking,
+    audioUrl: parts[0].url,
+    audioDurationSec: elapsed,
     audioSegments: parts.map(({ url, label, chart }) => ({
       guideUrl: url.replace('/audio/', '/audio/guide/').replace('.wav', '.ogg'),
       channelsUrl: url.replace('/audio/', '/audio/concert/').replace('.wav', '.ogg'),

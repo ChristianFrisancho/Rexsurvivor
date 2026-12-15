@@ -160,7 +160,7 @@ export class MusicSampler {
     const { source, gain } = voice;
     source.connect(gain);
     gain.connect(this.output);
-    if (this.voices.size >= 32) this.fade(this.voices.values().next().value!, this.ctx.currentTime);
+    if (this.voices.size >= 64) this.fade(this.voices.values().next().value!, this.ctx.currentTime);
     this.voices.add(voice);
     source.onended = () => {
       this.voices.delete(voice);

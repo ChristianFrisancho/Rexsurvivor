@@ -3,7 +3,7 @@
 [![Live Demo](https://img.shields.io/badge/Live%20Demo-AWS%20Amplify-DD344C?style=for-the-badge&logo=awsamplify&logoColor=white)](https://rexsurvivor.amplify.app/)
 [![Amazon Bedrock](https://img.shields.io/badge/GenAI-Amazon%20Bedrock%20Nova%20Micro-01A88D?style=for-the-badge&logo=amazonaws&logoColor=white)](#3-aws-serverless--generative-ai-architecture)
 [![3D Engine](https://img.shields.io/badge/Engine-Three.js%20r187%20%2B%20Rapier3D%20WASM-0F172A?style=for-the-badge&logo=threedotjs&logoColor=white)](#2-innovation--engineering-efficiency-metrics)
-[![Tests](https://img.shields.io/badge/Vitest-36%20Suites%20%7C%20161%20Passing-16A34A?style=for-the-badge&logo=vitest&logoColor=white)](#4-quickstart--verification)
+[![Tests](https://img.shields.io/badge/Vitest-36%20Suites%20%7C%20163%20Passing-16A34A?style=for-the-badge&logo=vitest&logoColor=white)](#4-quickstart--verification)
 
 **RexSurvivor 3D** is an open-source **3D cooperative crisis-management, team-building, and logic-puzzle web platform** disguised as a fast-paced prehistoric survival game. Powered by **Three.js r187**, **Rapier3D WASM**, procedural **Python (`NumPy + Pillow`)** PBR/audio synthesis, and a **5-service AWS Serverless + Amazon Bedrock** backend, it runs instantly at 60 FPS in any desktop browser with zero downloads and near-zero cloud operating cost.
 
@@ -50,10 +50,10 @@ All metrics below are verified from [`npm test`](./package.json) and production 
 | Engineering Pillar | Technology / Implementation | Verified Metric / Benefit |
 | --- | --- | --- |
 | **Procedural PBR Pipeline** | Python `NumPy` + `Pillow` ([`scripts/generate_assets.py`](./scripts/generate_assets.py)) | **44** seamless 512px PBR textures (`albedo`, `normal`, `roughness`) in `public/textures/` |
-| **Audio Synthesis & Sampler** | Web Audio + OGG Sampler ([`AudioSystem.ts`](./src/systems/AudioSystem.ts), [`MusicSampler.ts`](./src/systems/MusicSampler.ts)) | **5** sampled OGG banks, **2** spectral-split concert stems ([`scripts/concert_channels.py`](./scripts/concert_channels.py)), FFT onset/pitch charting ([`scripts/chart-music.mjs`](./scripts/chart-music.mjs)), **20** WAV SFX & adaptive `30s` / Pterodactyl battle stems |
+| **Audio Synthesis & Sampler** | Web Audio + OGG Sampler ([`AudioSystem.ts`](./src/systems/AudioSystem.ts), [`MusicSampler.ts`](./src/systems/MusicSampler.ts)) | **5** sampled OGG banks, **2** spectral-split concert stems ([`scripts/concert_channels.py`](./scripts/concert_channels.py)), KL-NMF + harmonic salience polyphonic piano transcription ([`scripts/transcribe_piano.py`](./scripts/transcribe_piano.py)), **20** WAV SFX & adaptive `30s` / Pterodactyl battle stems |
 | **Real-Time 3D & Physics** | Three.js r187 WebGL + UnrealBloom + **Rapier3D 0.21 WASM** | Kinematic capsule contact sweeps, Dinobot & mini-dino companion routing ([`miniDinoBrain.ts`](./src/domain/miniDinoBrain.ts)), Fire Dino flame-cone cooking/burning & organic gaits at **60 FPS** |
-| **Runtime Optimization** | Pooled HTML HUD nodes ([`HudOverlay.ts`](./src/ui/HudOverlay.ts)), rate-limited snapshots | `1.95 kB` HTML (`1.02 kB` gzip) + `9.80 kB` gzip CSS + `478.72 kB` gzip app JS + `147.65 kB` gzip Three.js (`1,644.49 kB` gzip Rapier WASM) |
-| **Strict Schema & Quality** | TypeScript strict mode (`tsc --noEmit`), **Zod v4**, Vitest | **0** type errors · **36** test suites · **161** passing automated tests |
+| **Runtime Optimization** | Pooled HTML HUD nodes ([`HudOverlay.ts`](./src/ui/HudOverlay.ts)), rate-limited snapshots | `1.95 kB` HTML (`1.02 kB` gzip) + `9.80 kB` gzip CSS + `485.44 kB` gzip app JS + `147.65 kB` gzip Three.js (`1,644.49 kB` gzip Rapier WASM) |
+| **Strict Schema & Quality** | TypeScript strict mode (`tsc --noEmit`), **Zod v4**, Vitest | **0** type errors · **36** test suites · **163** passing automated tests |
 
 ### Game Modes & Controls
 - **Difficulty Presets:** `Normal` (`4:00`), `Volcánico` (`3:15` faster hazards), and `Extinción` (`2:30` intense survival, triggering frantic 30s countdown & distinct Pterodactyl attack battle audio).
@@ -62,7 +62,7 @@ All metrics below are verified from [`npm test`](./package.json) and production 
 - **Puzzle recovery** — Interact on a pink ring to reset the Magma or Solar orbs. If the Solar gate closes behind you, interact from inside to reopen it. Crystal Cavern marks the next note and shows when cubes reach their goals.
 - **Misión cooperativa · 2 jugadores locales:** Split co-op on keyboard (`WASD + E + Q/F` vs. `Arrows + Enter + Shift`) or dual USB/Bluetooth gamepads.
 - **Exploración libre:** Timerless open valley with automatic `localStorage` persistence for Golden Relics, breakable boulders, and 3 Dimensional Puzzle Realms.
-- **Mundo Musical** includes a two-octave piano and a five-lane concert. Play **Del fogón al impacto** (3:56), **La taquería jurásica** (2:53), **Alerta de impacto** (1:04) or a short original composition. Concert prompts follow the song's accents with tempo-aware spacing (`0.22–0.32s`, `180 ms` hit window) so phrases stay expressive and engaging; hits open the melodic channel and add a tactile instrument attack while misses cut the mix and drop melody until your next hit. In practice, every key and preview (**▶ Escuchar** / **⏸ Pausar** with pause-position resume) runs authentically through the selected [sampled instrument](./public/audio/keys/CREDITS.md) (`Piano` by default) with transcribed right-hand melody (`Oct 4`) and left-hand bass harmony (`bassMidi`). Time taps and sustained notes to the strike line with S, D, F, J and K. In free play, use the arrows to move and Shift to switch performers. See [concert timing](./docs/decisions/2026-12-14-concert-timing.md) to regenerate the charts.
+- **Mundo Musical** includes a two-octave piano and a five-lane concert. Play **Del fogón al impacto** (3:56), **La taquería jurásica** (2:53), **Alerta de impacto** (1:04) or a short original composition. Concert prompts follow the song's accents with tempo-aware spacing (`0.22–0.32s`, `180 ms` hit window) so phrases stay expressive and engaging; hits open the melodic channel and add a tactile instrument attack while misses cut the mix and drop melody until your next hit. In practice, every key and preview (**▶ Escuchar** / **⏸ Pausar** with pause-position resume) runs authentically through the selected [sampled instrument](./public/audio/keys/CREDITS.md) (`Piano` by default) with transcribed two-handed dynamics (`velocity`, `playDurationSec`), voice-led `pianoBacking` left-hand bass + chord voicings, and rolled `harmonyMidis` chords on guided hits. Time taps and sustained notes to the strike line with S, D, F, J and K. In free play, use the arrows to move and Shift to switch performers. See [concert timing](./docs/decisions/2026-12-14-concert-timing.md) to regenerate the charts.
 - **Customizable Controls & Cross-Screen Navigation:** Rebind P1, P2, concert lanes, and Utility keys live via the **Configurar teclas** modal (`localStorage` persisted), and switch instantly between Main Menu, Normal Mission, Open World, and Music Mode from the topbar, Pause, End screen, and Rhythm toolbar.
 - **Utilities:** Return Home (`H` or click Radar Mini-Map), Cycle 3D Camera (`C`), Zoom (Mouse Wheel), Audio Mute (`M`), Pause (`Esc` / `P`).
 
@@ -125,7 +125,7 @@ npm run dev               # Starts Vite dev server at http://localhost:5173
 
 ```bash
 npm run typecheck   # Strict TypeScript check (tsc --noEmit)
-npm test            # Vitest suite (36 suites, 161 unit, AWS/Lambda, & Rapier3D physics tests)
+npm test            # Vitest suite (36 suites, 163 unit, AWS/Lambda, & Rapier3D physics tests)
 npm run build       # Production Vite bundle in dist/
 ```
 
@@ -147,12 +147,12 @@ See [the AWS Deployment Guide](./docs/reference/aws-deployment-guide.md) and [`i
 - [`TASKS.md`](./TASKS.md) — Phase-by-phase engineering checklist.
 - [`AGENTS.md`](./AGENTS.md) — Repository engineering standards and conventions.
 - [`amplify.yml`](./amplify.yml) — AWS Amplify Hosting CI/CD specification (`dist/`).
-- [`scripts/`](./scripts/generate_assets.py) — Procedural asset & music pipelines: NumPy + Pillow PBR/WAV generator (`generate_assets.py`), 2-channel spectral audio splitter ([`concert_channels.py`](./scripts/concert_channels.py)), and FFT concert chart generator ([`chart-music.mjs`](./scripts/chart-music.mjs)).
+- [`scripts/`](./scripts/generate_assets.py) — Procedural asset & music pipelines: NumPy + Pillow PBR/WAV generator (`generate_assets.py`), 2-channel spectral audio splitter ([`concert_channels.py`](./scripts/concert_channels.py)), and KL-NMF + harmonic salience polyphonic piano transcriber ([`transcribe_piano.py`](./scripts/transcribe_piano.py)).
 - [`src/engine3d/`](./src/engine3d/) — Three.js r187 rendering, skeletal dino rigs (`DinoRigBuilder`), locomotion & dance animators, procedural 3D food (`FoodMeshBuilder`), realm terrain (`realmTerrain`), concert stage & crowd (`MusicWorld3D`, `RhythmCrowd3D`), particle pools, and Rapier3D physics (`PhysicsWorld`).
 - [`src/game3d/`](./src/game3d/) — `GameApp3D`, `DinoController3D`, `DinobotNavigator`, `GamepadInput`, `KitchenManager3D`, `ExteriorManager3D`, `HazardsManager3D`, and `RealmManager3D`.
 - [`src/domain/`](./src/domain/) — Framework-agnostic recipes, Dinobot & Mini-Dino helper brains (`dinobotBrain`, `miniDinoBrain`), puzzle & realm logic, concert rhythm & guided songs (`meteorRhythm`, `musicSongs`), gameplay modifiers, world coordinates, and Zod schemas.
 - [`src/ui/`](./src/ui/) — Pooled HTML HUD overlays, Amazon Bedrock menu & post-match Team Coach cards, Radar Mini-Map, SVG hat cooldown ring, and Meteor Rhythm stage (`RhythmStage`).
 - [`src/services/`](./src/services/) & [`src/systems/`](./src/systems/) — Typed AWS HTTP client (`awsService.ts`), custom keybindings persistence (`controlsConfig.ts`), Open World save persistence (`openWorldSave.ts`), OGG instrument sampler (`MusicSampler.ts`), and adaptive audio engine (`AudioSystem.ts`).
-- [`tests/`](./tests/) — Automated Vitest suite (`36` files, `161` tests mirroring `src/` and `infra/`).
+- [`tests/`](./tests/) — Automated Vitest suite (`36` files, `163` tests mirroring `src/` and `infra/`).
 - [`infra/aws/`](./infra/aws/README.md) — AWS SAM `template.yaml` and Node.js 22 Lambda (`lambdas/scores/index.mjs`).
 - [`docs/README.md`](./docs/README.md) — Architecture Decision Records ([ADR 001](./docs/decisions/2026-12-12-architecture-and-aws-readiness.md), [ADR 002](./docs/decisions/2026-12-12-3d-engine-physics-and-asset-pipeline.md), [ADR 003](./docs/decisions/2026-12-14-amazon-bedrock-converse-and-architecture.md), [ADR 004](./docs/decisions/2026-12-14-dino-contact-and-helper-routing.md), [ADR 005](./docs/decisions/2026-12-14-concert-timing.md)), vector diagram, and AWS deployment reference.
