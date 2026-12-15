@@ -4,14 +4,17 @@ RexSurvivor 3D deploys end-to-end as a 100% serverless AWS application while ret
 
 ## Architecture Overview
 
-| Component | AWS Service | Responsibility |
+![RexSurvivor 3D AWS Architecture](../assets/aws-architecture.png)
+
+*[Download vector PDF](../assets/aws-architecture.pdf) — Stack defaults to `rexsurvivor-backend` in `us-east-1` via [`infra/aws/samconfig.toml`](../../infra/aws/samconfig.toml).*
+
+| Component Group | AWS Service | Responsibility |
 | --- | --- | --- |
-| **Web Hosting & Edge** | **AWS Amplify + Amazon CloudFront** | Builds Vite `dist/` bundle via [`amplify.yml`](../../amplify.yml) and serves HTTPS globally. |
-| **REST API** | **Amazon API Gateway (HTTP API)** | Exposes CORS-enabled `GET /recipe`, `POST /coach`, `POST /scores`, and `GET /leaderboard`. |
-| **Serverless Compute** | **AWS Lambda (Node.js 22)** | Runs [`ScoresFunction`](../../infra/aws/lambdas/scores/index.mjs) with payload validation, DynamoDB queries, and Bedrock Converse SDK calls. |
-| **Database** | **Amazon DynamoDB** | `RexSurvivorScores` table (`PAY_PER_REQUEST`, `LeaderboardIndex` GSI sorted descending by remaining time). |
-| **Generative AI** | **Amazon Bedrock (`amazon.nova-micro-v1:0`)** | Generates live Spanish prehistoric recipes (`GET /recipe`) and post-match team-building debriefs (`POST /coach`). |
-| **Observability & IaC** | **AWS SAM + CloudWatch** | Declarative stack deployment ([`template.yaml`](../../infra/aws/template.yaml)), least-privilege IAM, and invocation logs. |
+| **Web Delivery** | **Amazon CloudFront + AWS Amplify Hosting** | Global HTTPS Edge CDN (`rexsurvivor.amplify.app`) + Vite `dist/` CI/CD via [`amplify.yml`](../../amplify.yml). |
+| **Source & IaC** | **GitHub + AWS SAM & CloudFormation** | `ChristianFrisancho/Rexsurvivor` (`main`) webhook builds + declarative stack ([`template.yaml`](../../infra/aws/template.yaml), `us-east-1`, least-privilege IAM). |
+| **Serverless API & Compute** | **Amazon API Gateway + AWS Lambda (Node.js 22)** | CORS HTTP API (`GET /recipe`, `POST /coach`, `POST /scores`, `GET /leaderboard`) → `ScoresFunction` (`256 MB`, `15s` in [`lambdas/scores/index.mjs`](../../infra/aws/lambdas/scores/index.mjs)). |
+| **Generative AI** | **Amazon Bedrock (`amazon.nova-micro-v1:0`)** | Converse API for on-demand recipes (`GET /recipe`, zero idle calls) and automatic post-match team-building coaching (`POST /coach`). |
+| **Persistence & Observability** | **Amazon DynamoDB + Amazon CloudWatch** | `RexSurvivorScores` (`PAY_PER_REQUEST`, `LeaderboardIndex` Top-5 GSI) + execution logs, latency metrics, and Bedrock diagnostics. |
 
 ## Step 1: Deploy or Update Backend via AWS SAM
 

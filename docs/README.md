@@ -4,13 +4,14 @@ Entry point to current project documentation.
 
 ## Core Documents
 
-- [Root README](../README.md) — Impact narrative, innovation metrics, visual AWS + Bedrock architecture, quickstart, modes, and controls.
+- [Root README](../README.md) — Impact narrative, official AWS serverless + Bedrock architecture, innovation metrics, game modes/controls, and quickstart.
 - [Game Design Document](../GDD.md) — Complete 3D mechanics, world quadrants, recipes, abilities, physics, and audio/AWS design.
 - [Implementation Checklist](../TASKS.md) — Milestone progress tracker (Phases 0–8).
 
 ## Architecture & Visual Assets
 
-- [AWS Serverless & Bedrock Diagram](./assets/aws-architecture.svg) — Official AWS-style component diagram covering CloudFront, Amplify, API Gateway, Lambda, Amazon Bedrock, DynamoDB, CloudWatch, GitHub, and AWS SAM.
+- [AWS Serverless & Bedrock Architecture (PNG)](./assets/aws-architecture.png) — High-resolution diagram covering all 5 cloud component groups (CloudFront, Amplify, GitHub, AWS SAM/CloudFormation, API Gateway, Lambda, Amazon Bedrock, DynamoDB, and CloudWatch).
+- [AWS Serverless & Bedrock Architecture (Vector PDF)](./assets/aws-architecture.pdf) — Original full-resolution Draw.io vector export.
 
 ## Sections
 

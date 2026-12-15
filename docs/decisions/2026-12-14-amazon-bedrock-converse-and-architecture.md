@@ -18,10 +18,10 @@ Furthermore, official AWS Bedrock guidance recommends using the unified **Conver
 2. **Standardize on the Bedrock Converse API (`ConverseCommand`):**
    - Upgrade `getDefaultBedrockClient()` in [the Scores Lambda handler](../../infra/aws/lambdas/scores/index.mjs) to invoke `ConverseCommand` dynamically (keeping `@aws-sdk/*` lazily imported inside helpers so local Vitest suites run without Lambda runtime packages installed in the root workspace) while retaining a compatibility path for legacy `invokeModel` test doubles.
 3. **Add Dual Generative AI Touchpoints (`GET /recipe` + `POST /coach`):**
-   - Upgrade `GET /recipe` to return structured JSON (`{ recipeName, tagline, source, modelId }`) so the title menu displays a live status pill (`⚡ EN VIVO`, `☁️ API FALLBACK`, or `💾 LOCAL`), flavor tagline, and interactive **Nueva Receta** button, synced to the in-game recipe card footer.
+   - Upgrade `GET /recipe` to return structured JSON (`{ recipeName, tagline, source, modelId }`) invoked **on demand** only when clicking **Nueva Receta** (guaranteeing zero idle Bedrock calls on menu load), updating the title menu pill (`⚡ EN VIVO`, `☁️ API FALLBACK`, or `💾 LOCAL`), flavor tagline, and synced in-game recipe card footer.
    - Add `POST /coach` validated by `validateCoachPayload` to analyze post-match team telemetry (`victory`, `mode`, `difficulty`, `timeRemaining`, `tacosDelivered`, `maxComboStreak`, `worldsConquered`, `relicsCollected`, `laserCharge`) and surface an actionable Spanish team-building debrief in the end-of-match modal ([`HudOverlay`](../../src/ui/HudOverlay.ts)) with seamless telemetry-aware local fallback when offline.
-4. **Publish Official AWS-Style Vector Architecture & Rubric-Aligned README:**
-   - Add [the AWS architecture diagram](../assets/aws-architecture.svg) alongside Mermaid data-flow diagrams and impact/efficiency documentation in [the root README](../../README.md).
+4. **Publish Official AWS Vector Architecture & Reorganized README:**
+   - Add [the official AWS architecture diagram](../assets/aws-architecture.png) and [its source vector PDF](../assets/aws-architecture.pdf) alongside the player-journey Mermaid diagram and impact/efficiency documentation in [the root README](../../README.md).
 
 ## Tradeoffs
 
@@ -40,6 +40,8 @@ Furthermore, official AWS Bedrock guidance recommends using the unified **Conver
 
 ## Affected Documents
 
+- [AWS Architecture Diagram (PNG)](../assets/aws-architecture.png)
+- [AWS Architecture Diagram (Vector PDF)](../assets/aws-architecture.pdf)
 - [AWS SAM Template](../../infra/aws/template.yaml)
 - [Scores Lambda Handler](../../infra/aws/lambdas/scores/index.mjs)
 - [Frontend AWS Service](../../src/services/awsService.ts)
